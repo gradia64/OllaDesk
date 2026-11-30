@@ -7,18 +7,14 @@
 
 # OllaDesk
 
-**OllaDesk** is a native Linux desktop application for interacting with and
-managing local LLM models through [Ollama](https://ollama.com), built with
-**Qt / PySide6**. Lightweight, ChatGPT-style, designed for Debian SID with
-KDE Plasma.
-
-> *A native Linux desktop application for interacting with and managing local
-> LLMs through Ollama, designed with Qt/PySide6.*
+**OllaDesk** is a Linux desktop app for chatting with local models through
+[Ollama](https://ollama.com) and managing them. It's written in Python with
+**Qt / PySide6** and developed on Debian sid with KDE Plasma.
 
 License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 
 <p align="center">
-  <img src="docs/screenshots/chat.png" alt="OllaDesk — chat" width="45%" />
+  <img src="docs/screenshots/chat.png" alt="OllaDesk: chat" width="45%" />
   <img src="docs/screenshots/web-search.png" alt="Web search" width="45%" />
 </p>
 <p align="center">
@@ -47,15 +43,15 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 - **Multilingual interface**: Italian, English, French, German and Spanish,
   in the web companion too. It follows the system language (languages not
   yet translated fall back to English) or can be chosen in Settings →
-  General → «Language»; it applies after a restart. The catalogs are in
+  General → "Language"; it applies after a restart. The catalogs are in
   `olladesk/locale/*.po` and are updated with `python3 scripts/i18n.py update`.
-- **Renewed interface**: line icons (Lucide) instead of emoji and symbols, following the theme color.
+- **Icons**: Lucide line icons that follow the theme color.
 - **Conversation history** in the sidebar (with the OllaDesk version in the
   header): new chat (also with "＋" in the top bar, visible with the sidebar
   closed), selection, rename (right-click) and deletion; persisted
   to disk. The list is grouped by date (Today, Yesterday, Last 7 days, Last 30
   days, Older) and a search field (Ctrl+K) filters the titles, ignoring case
-  and accents, in the archive too. Long titles are shortened with «…» to the
+  and accents, in the archive too. Long titles are shortened with "…" to the
   actual column width.
 - **Conversation archive** (right-click → "Archive"): the chat leaves the
   list without being deleted and is found again via "🗄 N" next to "New
@@ -74,7 +70,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   each with its relative path. JavaScript modules (`.mjs`, `.cjs`) and other
   common types (`.vue`, `.svelte`, `.swift`, `.dart`, `.cs`, `.proto`, `.tf`,
   `.nix`, `.lock`…) plus files such as `COPYING`, `CHANGELOG` and `PKGBUILD`
-  are now included too; files left out because their type is not supported
+  are included; files left out because their type is not supported
   are listed in the notice. Hidden files and folders, dependencies and
   caches (`node_modules`, `__pycache__`, `venv`, `build`, `dist`…), what the
   `.gitignore` at the top of the folder excludes (with `*`, `**` and slashes
@@ -189,7 +185,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 - **Third-party Ollama clients** (smartphone apps that talk to the Ollama
   API): sharing the API of versions 0.2.x was removed in 0.3, because the
   Ollama API has no authentication and the web companion does. When
-  upgrading from 0.2.x with sharing on, since 0.3.6 the «Ollama server»
+  upgrading from 0.2.x with sharing on, since 0.3.6 the "Ollama server"
   field that pointed to its port goes back to `http://localhost:11434` by
   itself. Anyone who still wants to expose Ollama on the network configures
   it in the system service, **at their own risk**:
@@ -202,7 +198,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   with a click on the icon (menu: Show/hide, Quit); optionally closing (X)
   minimizes to the tray instead of quitting, so the web companion and ongoing
   generations stay active.
-- **Model choice**: at startup and for every new conversation the selector shows “Select a model” and no model is chosen; sending without choosing one shows a notice. Reopening a saved conversation restores the model it was started with. The selector, on the phone too, lists only models that can chat: embedding, decision and speech models stay in the model manager.
+- **Model choice**: at startup and for every new conversation the selector shows "Select a model" and no model is chosen; sending without choosing one shows a notice. Reopening a saved conversation restores the model it was started with. The selector, on the phone too, lists only models that can chat: embedding, decision and speech models stay in the model manager.
 - **Model capabilities**: next to the selector, badges show whether the chosen model accepts images, reasons, or uses tools.
 - **Model management** ("Models" button in the sidebar, Ctrl+M): list of
   installed models with size/parameters/quantization, **downloading** new
@@ -221,12 +217,12 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   Under the reply the collapsible **"🌐 Sources"** block lists the results
   used, with the same numbering [1], [2]… seen by the model (also on the phone
   and in conversations saved earlier). **Provider of choice** in settings:
-  - *DuckDuckGo* — no API key (may be temporarily blocked by its anti-bot
+  - *DuckDuckGo*: no API key (may be temporarily blocked by its anti-bot
     protection: in that case the app reports it clearly);
-  - *Ollama Cloud* — official endpoint `ollama.com/api/web_search`, requires
+  - *Ollama Cloud*: official endpoint `ollama.com/api/web_search`, requires
     the API key of the ollama.com account;
-  - *SearXNG* — your personal instance (e.g. `http://localhost:8888`), via
-    JSON API: ideal locally. The instance must have JSON output enabled — in
+  - *SearXNG*: your personal instance (e.g. `http://localhost:8888`), via
+    JSON API. The instance must have JSON output enabled. In
     SearXNG's `settings.yml`:
 
     ```yaml
@@ -395,7 +391,7 @@ elsewhere). x86_64 only: no ARM builds.
 
 Releases also include `OllaDesk-<version>.flatpak`, a Flatpak bundle you can
 install without adding a repository. First verify its signature, like the
-other files (section “Signature verification”), then install it for your
+other files (section "Signature verification"), then install it for your
 user:
 
 ```bash
@@ -672,4 +668,4 @@ scripts/                    build (.deb, AppImage, sources, Arch), signing, AUR 
 ## License
 
 This project is distributed under the **GNU General Public License
-v3.0** — see the [LICENSE](LICENSE) file.
+v3.0**: see the [LICENSE](LICENSE) file.

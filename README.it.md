@@ -7,18 +7,14 @@
 
 # OllaDesk
 
-**OllaDesk** è un'applicazione desktop nativa per Linux per interagire con e
-gestire i modelli LLM locali tramite [Ollama](https://ollama.com), realizzata
-con **Qt / PySide6**. Leggera, in stile ChatGPT, pensata per Debian SID con
-KDE Plasma.
-
-> *A native Linux desktop application for interacting with and managing local
-> LLMs through Ollama, designed with Qt/PySide6.*
+**OllaDesk** è un'applicazione desktop per Linux per chattare con i modelli
+locali tramite [Ollama](https://ollama.com) e gestirli. È scritta in Python con
+**Qt / PySide6** e sviluppata su Debian sid con KDE Plasma.
 
 Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 
 <p align="center">
-  <img src="docs/screenshots/chat.png" alt="OllaDesk — chat" width="45%" />
+  <img src="docs/screenshots/chat.png" alt="OllaDesk: chat" width="45%" />
   <img src="docs/screenshots/web-search.png" alt="Ricerca web" width="45%" />
 </p>
 <p align="center">
@@ -51,7 +47,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   lingue non ancora tradotte usa l'inglese) oppure si sceglie in
   Impostazioni → Generale → «Lingua»; vale dal riavvio. I cataloghi sono
   in `olladesk/locale/*.po` e si aggiornano con `python3 scripts/i18n.py update`.
-- **Interfaccia rinnovata**: icone a linea (Lucide) al posto di emoji e simboli, che seguono il colore del tema.
+- **Icone**: icone a linea Lucide che seguono il colore del tema.
 - **Cronologia conversazioni** nella barra laterale (con la versione di
   OllaDesk nell'intestazione): nuova chat (anche con «＋» nella barra superiore,
   visibile a barra laterale chiusa), selezione, rinomina (tasto destro)
@@ -74,7 +70,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   Gli allegati compaiono come chip sopra l'input e nella bolla del messaggio.
 - **Cartella come contesto** (📎 → «Cartella…», oppure trascinandola
   nell'input): un solo allegato «📁 nome/» con i file di testo, codice, PDF e documenti
-  che contiene, ciascuno con il percorso relativo. Sono ora inclusi anche i
+  che contiene, ciascuno con il percorso relativo. Sono inclusi i
   moduli JavaScript (`.mjs`, `.cjs`) e altri tipi comuni (`.vue`, `.svelte`,
   `.swift`, `.dart`, `.cs`, `.proto`, `.tf`, `.nix`, `.lock`…) e file come
   `COPYING`, `CHANGELOG` e `PKGBUILD`; i file rimasti fuori perché di tipo non
@@ -233,13 +229,13 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   la stessa numerazione [1], [2]… che vede il modello (anche sul telefono e
   nelle conversazioni salvate in precedenza). **Provider a scelta** nelle
   impostazioni:
-  - *DuckDuckGo* — senza chiave API (può essere temporaneamente bloccato dalla
+  - *DuckDuckGo*: senza chiave API (può essere temporaneamente bloccato dalla
     sua protezione anti-bot: in quel caso l'app lo segnala chiaramente);
-  - *Ollama Cloud* — endpoint ufficiale `ollama.com/api/web_search`, richiede
+  - *Ollama Cloud*: endpoint ufficiale `ollama.com/api/web_search`, richiede
     la chiave API dell'account ollama.com;
-  - *SearXNG* — la tua istanza personale (es. `http://localhost:8888`), via
-    API JSON: ideale in locale. L'istanza deve avere l'output JSON abilitato —
-    in `settings.yml` di SearXNG:
+  - *SearXNG*: la tua istanza personale (es. `http://localhost:8888`), via
+    API JSON. L'istanza deve avere l'output JSON abilitato. In
+    `settings.yml` di SearXNG:
 
     ```yaml
     search:
@@ -689,4 +685,4 @@ scripts/                    build (.deb, AppImage, sorgenti, Arch), firma, pubbl
 ## Licenza
 
 Questo progetto è distribuito sotto licenza **GNU General Public License
-v3.0** — vedi il file [LICENSE](LICENSE).
+v3.0**: vedi il file [LICENSE](LICENSE).
