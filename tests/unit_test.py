@@ -3345,7 +3345,7 @@ def test_write_document():
             rels = z.read("word/_rels/document.xml.rels").decode()
         assert 'w:val="Heading1"' in body and "<w:b/>" in body and "x &amp; y" in body
         assert body.count("<w:numPr>") == 4 and numbering.count("<w:num ") == 2
-        assert "https://example.org" in rels and "[foto]" in body and "hosts" not in body
+        assert 'Target="https://example.org" TargetMode="External"' in rels and "[foto]" in body and "hosts" not in body
         assert "&lt;b&gt;niente html&lt;/b&gt;" in body
         # la tabella subito dopo l'elenco resta fuori dall'elenco (lo scrittore
         # ODF di Qt la metteva dentro e LibreOffice la scartava)
