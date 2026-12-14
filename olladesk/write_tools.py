@@ -59,7 +59,9 @@ WRITE_NOTE = (
     "current text; use write_file only for new files or to rewrite a whole short file. "
     "The user sees and approves every change: if a change is rejected, do not try the "
     "same change again. You cannot move, rename or delete files and you cannot run "
-    "commands. Never claim a change that a tool did not confirm."
+    "commands. You cannot create binary files (xlsx, docx, pdf, images, archives): for "
+    "a table write a CSV file, for a document a Markdown file. Never claim a change "
+    "that a tool did not confirm."
 )
 
 # con il livello «full»: anche spostare e cestinare
@@ -71,8 +73,33 @@ FULL_NOTE = (
     "of the current text; use write_file only for new files or to rewrite a whole short "
     "file. The user sees and approves every change: if a change is rejected, do not try "
     "the same change again. Move or delete only what the user asked for. You cannot run "
-    "commands. Never claim a change that a tool did not confirm."
+    "commands. You cannot create binary files (xlsx, docx, pdf, images, archives): for "
+    "a table write a CSV file, for a document a Markdown file. Never claim a change "
+    "that a tool did not confirm."
 )
+
+# formati binari che i modelli dicevano di aver creato (prova del 2026-11-29:
+# un .xlsx mai scritto): l'errore dice cosa scrivere al loro posto
+SPREADSHEET_EXTS = frozenset({".xlsx", ".xlsm", ".xls", ".ods"})
+DOCUMENT_EXTS = frozenset({".docx", ".docm", ".doc", ".odt", ".rtf", ".pdf", ".pptx", ".odp"})
+
+
+def binary_refusal(label: str, suffix: str) -> str:
+    """Errore per un file che non è di testo, con l'alternativa possibile."""
+    ext = suffix.lower()
+    if ext in SPREADSHEET_EXTS:
+        hint = ("For a table, call write_file again with a .csv path and comma-separated "
+                "rows: the user can open it in a spreadsheet program and save it as "
+                + ext + ".")
+    elif ext in DOCUMENT_EXTS:
+        hint = ("For a document, call write_file again with a .md path: the user can "
+                "convert it to " + ext + ".")
+    else:
+        hint = "Images, archives and other binary files cannot be created."
+    return (f"'{label}' is not a text or code file: you can only write text files, "
+            f"so this file was NOT created. {hint} Tell the user, and never say that a "
+            "file exists unless write_file confirmed it.")
+
 
 # modifiche coperte da «consenti per il resto della risposta»: spostare e
 # cestinare chiedono sempre
@@ -809,8 +836,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     def check_kind(real: Path, label: str) -> None:
         if context.classify(real) != "text":
-            raise ToolError(f"'{label}' is not a text or code file: only text files "
-                            "can be written.")
+            raise ToolError(binary_refusal(label, real.suffix))
 
     def apply(s: Shared, raw, real: Path, label: str, old: str | None, new: str,
               kind: str) -> None:

@@ -3201,6 +3201,43 @@ def test_tool_call_caps_and_split_markers():
     assert not tools.looks_like_call("<tool_call> è il marcatore che usa Qwen")
 
 
+def test_binary_files_refused_and_tool_names_suggested():
+    """ROADMAP_0_6 n. 1: i file binari non si scrivono e l'errore dice cosa
+    fare; un nome di tool sbagliato suggerisce quello giusto."""
+    from olladesk import file_tools, tools, write_tools
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        shared = [file_tools.Shared("doc", root, True)]
+        reg = tools.ToolRegistry(file_tools.make_tools(shared, writable=True)
+                                 + write_tools.make_write_tools(shared, lambda ch: True,
+                                                                write_tools.WriteJournal()))
+
+        def call(name, **args):
+            return tools.run_call(reg, {"name": name, "arguments": args})
+
+        for name, hint in (("tabella.xlsx", ".csv"), ("lettera.docx", ".md"),
+                           ("relazione.pdf", ".md"), ("foto.png", "cannot be created"),
+                           ("archivio.zip", "cannot be created")):
+            out, err = call("write_file", path=f"doc/{name}", content="x")
+            assert err and "NOT created" in out and hint in out, out
+            assert not (root / name).exists()
+        out, err = call("write_file", path="doc/tabella.csv", content="a;b\n1;2\n")
+        assert not err and (root / "tabella.csv").exists(), out
+
+        out, err = call("write", path="doc/x.txt", content="x")
+        assert err and "Did you mean write_file?" in out, out
+        out, err = call("web_fetch", url="https://x.test/")
+        assert err and "Did you mean" not in out, out          # fetch_page assente
+    for note in (write_tools.WRITE_NOTE, write_tools.FULL_NOTE):
+        assert "cannot create binary files" in note and "CSV" in note
+    names = ["read_file", "web_search", "fetch_page"]
+    assert tools.closest_tool("web_fetch", names) == "fetch_page"
+    assert tools.closest_tool("readfile", names) == "read_file"
+    assert tools.closest_tool("pizza", names) is None
+
+
 def test_write_tools():
     """Tool di scrittura (0.5, W2): dentro le voci condivise, con le esclusioni
     della lettura, conferma per ogni modifica e annullamento."""
@@ -3284,7 +3321,7 @@ def test_write_tools():
             "progetto/link.py": "is a link",
             "progetto/../fuori/x.txt": "'..'",
             "nota.txt/altro.txt": "single shared file",
-            "progetto/foto.png": "only text files",
+            "progetto/foto.png": "only write text files",
             "progetto": "shared folder itself",
             "altro/x.txt": "not shared",
         }

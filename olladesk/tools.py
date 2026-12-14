@@ -17,6 +17,7 @@ sono in inglese, la lingua che i modelli seguono meglio, e non passano da
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from collections.abc import Callable
@@ -328,6 +329,34 @@ def repeated_result(round_no: int) -> str:
             "is unchanged and already above. Do not repeat it: use that result or answer.")
 
 
+# nomi inventati visti nelle prove (lfm2.5:24b, 2026-11-29): «write» 5
+# volte e «web_fetch» 2, ognuno un giro perso
+TOOL_ALIASES = {
+    "write": "write_file", "create_file": "write_file", "save_file": "write_file",
+    "read": "read_file", "open_file": "read_file", "cat": "read_file",
+    "edit": "edit_file", "replace": "edit_file",
+    "ls": "list_files", "list_dir": "list_files", "list_directory": "list_files",
+    "grep": "search_text", "search": "search_text", "find": "search_text",
+    "web_fetch": "fetch_page", "fetch": "fetch_page", "fetch_url": "fetch_page",
+    "open_url": "fetch_page", "browse": "fetch_page",
+    "search_web": "web_search", "google": "web_search",
+    "mkdir": "make_dir", "create_dir": "make_dir",
+    "move": "move_file", "rename": "move_file", "mv": "move_file",
+    "delete": "delete_file", "remove": "delete_file", "rm": "delete_file",
+}
+
+
+def closest_tool(name: str, names: list[str]) -> str | None:
+    """Il tool che il modello voleva probabilmente chiamare, se c'è nel
+    registro: alias noti, poi il nome più simile."""
+    key = name.strip().lower().replace("-", "_")
+    alias = TOOL_ALIASES.get(key)
+    if alias in names:
+        return alias
+    found = difflib.get_close_matches(key, names, n=1, cutoff=0.6)
+    return found[0] if found else None
+
+
 def run_call(registry: ToolRegistry, call: dict) -> tuple[str, bool]:
     """Esegue una chiamata: (risultato per il modello, errore?).
 
@@ -337,7 +366,10 @@ def run_call(registry: ToolRegistry, call: dict) -> tuple[str, bool]:
     tool = registry.get(call.get("name", ""))
     if tool is None:
         available = ", ".join(registry.names()) or "none"
-        return f"Error: unknown tool '{call.get('name')}'. Available tools: {available}.", True
+        near = closest_tool(str(call.get("name") or ""), registry.names())
+        hint = f" Did you mean {near}?" if near else ""
+        return (f"Error: unknown tool '{call.get('name')}'.{hint} "
+                f"Available tools: {available}."), True
     args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
     if "_too_long" in args:
         limit = MAX_WRITE_ARGS_CHARS if tool.name in LARGE_ARGS_TOOLS else MAX_ARGS_CHARS
