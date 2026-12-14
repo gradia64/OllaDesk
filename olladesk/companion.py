@@ -35,7 +35,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
 
-from . import __version__, config, context, netinfo, tools, web_search
+from . import __version__, config, context, file_tools, netinfo, tools, web_search
 from . import i18n
 from .i18n import _
 from .md import md_to_html
@@ -535,6 +535,11 @@ def render_chat(chat: dict) -> dict:
         "model": chat.get("model", ""), "updated": chat.get("updated", 0),
         "archived": chat.get("archived") is True,
         "messages": msgs,
+        # cartelle e file condivisi, in sola lettura: solo i nomi, mai i
+        # percorsi del PC
+        "shared": [{"name": s.label, "dir": s.is_dir}
+                   for s in file_tools.shared_from_chat(chat)],
+        "tools_on": tools.normalize_level(chat.get("tools")) != "off",
     }
     for k in ("seq", "state"):
         if k in chat:
@@ -577,6 +582,9 @@ class EventHub(QObject):
         e.chats_changed.connect(lambda: self._push("", "chats", {}))
         # modifiche ai file annullate dal PC: il telefono ricarica la chat
         e.answer_undone.connect(lambda cid, _i: self._push(cid, "undone", {}))
+        # riga dei condivisi: tolta una voce dal PC o allegata in un messaggio
+        e.shared_changed.connect(lambda cid: self._push(cid, "shared", {}))
+        e.user_message_added.connect(lambda cid, _m: self._push(cid, "shared", {}))
 
     def _on_finished(self, chat_id: str, outcome: str, stats: str, err: str) -> None:
         # arriva prima del salvataggio della risposta: l'ultimo messaggio è

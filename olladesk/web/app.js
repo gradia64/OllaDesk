@@ -472,6 +472,7 @@ function openStream(id, after, noticesAfter) {
   on("notice", (d) => addNote(d.text));
   // modifiche ai file annullate sul PC: la conversazione si ricarica
   on("undone", () => { if (currentId === id && !pending) showChat(id).catch(() => {}); });
+  on("shared", () => { if (currentId === id) refreshShared(id); });
   let goneTimer = null;
   on("chats", () => {
     // la conversazione aperta è stata eliminata sul PC? (una nuova in
@@ -711,6 +712,28 @@ function updateComposer() {
   $("busy-note").hidden = !(busy && !activeHere);
 }
 
+// cartelle e file condivisi nella chat: solo da vedere, si tolgono dal PC
+function renderShared(chat) {
+  const box = $("shared");
+  const items = (chat && chat.shared) || [];
+  if (!items.length) { box.replaceChildren(); box.hidden = true; return; }
+  const head = el("span", "", tr("Condivisi in questa chat:"));
+  const chips = items.map((s) => el("span", "chip", (s.dir ? "📁 " : "📄 ") + s.name + (s.dir ? "/" : "")));
+  box.replaceChildren(head, ...chips);
+  box.classList.toggle("off", !chat.tools_on);
+  box.title = chat.tools_on
+    ? tr("Il modello può cercare e leggere qui con i 🔧 in ogni messaggio della chat.")
+    : tr("Con i 🔧 spenti il modello non rilegge queste voci: le ha viste solo nel messaggio in cui le hai allegate.");
+  box.hidden = false;
+}
+
+async function refreshShared(id) {
+  try {
+    const chat = await api("/api/chats/" + encodeURIComponent(id));
+    if (currentId === id) renderShared(chat);
+  } catch (e) { /* resta la riga di prima */ }
+}
+
 async function showChat(id) {
   closeStream();
   clearAtts();
@@ -723,6 +746,7 @@ async function showChat(id) {
   setArchived(chat.archived === true);
   $("chat-model").textContent = chat.model || "";
   $("messages").replaceChildren(...chat.messages.map(renderMessage));
+  renderShared(chat);
   if (chat.model && [...$("model").options].some((o) => o.value === chat.model)) {
     $("model").value = chat.model;
   }
@@ -748,6 +772,7 @@ async function showNewChat() {
   $("title").textContent = tr("Nuova conversazione");
   $("chat-model").textContent = "";
   $("messages").replaceChildren();
+  renderShared(null);
   show("chat");
   updateComposer();
   $("input").focus();

@@ -260,6 +260,7 @@ class MainWindow(QMainWindow):
         self.chat_area.toolsLevelChanged.connect(self._on_tools_level)
         self.chat_area.changeDecided.connect(self._on_change_decided)
         self.chat_area.undoRequested.connect(self._on_undo_requested)
+        self.chat_area.unshareRequested.connect(self._on_unshare)
 
         self.burger.clicked.connect(self._toggle_sidebar)
         self.new_chat_btn.clicked.connect(self._new_chat)
@@ -283,12 +284,15 @@ class MainWindow(QMainWindow):
         e.change_requested.connect(self._on_change_requested)
         e.change_resolved.connect(self._on_change_resolved)
         e.answer_undone.connect(self._on_answer_undone)
+        e.shared_changed.connect(
+            lambda cid: self._refresh_shared() if cid == self._view_id else None)
         e.generation_finished.connect(self._on_generation_finished)
         e.notice.connect(self._on_notice)
         e.status_changed.connect(self._on_status_changed)
         e.models_loading.connect(self._on_models_loading)
         e.models_changed.connect(self._set_models)
         e.caps_changed.connect(self._show_model_caps)
+        e.caps_changed.connect(self._refresh_shared)
 
     def _shortcuts(self) -> None:
         for seq, fn in (
@@ -553,6 +557,23 @@ class MainWindow(QMainWindow):
                 undo_index=i if is_answer and m.get("undo")
                 and self.engine.has_undo(chat["id"], m) else None,
             )
+        self._refresh_shared(chat)
+
+    def _refresh_shared(self, chat: dict | None = None) -> None:
+        """Riga «Condivisi in questa chat» della conversazione visualizzata:
+        chip attenuati se i 🔧 sono spenti o il modello non li usa."""
+        if chat is None:
+            chat = self.engine.chat(self._view_id) if self._view_id else None
+        if chat is None:
+            self.chat_area.set_shared([], False)
+            return
+        active = (chat_tools_level(chat) != "off"
+                  and self.engine.tools_supported(chat.get("model") or ""))
+        self.chat_area.set_shared(self.engine.shared_items(chat["id"]), active)
+
+    def _on_unshare(self, path: str) -> None:
+        if self._view_id:
+            self.engine.unshare(self._view_id, path)
 
     # durante una generazione si può navigare: la risposta continua in
     # background e si ritrova riaprendo la sua conversazione
@@ -567,6 +588,7 @@ class MainWindow(QMainWindow):
             self.model_combo.setCurrentIndex(-1)
         self.chat_area.clear_messages()
         self.chat_area.set_tools("off")   # spenti di default in ogni chat nuova
+        self._refresh_shared()
         self.sidebar.set_chats(self.engine.chats(), None)
         self._sync_busy_ui()
         self.chat_area.focus_input()
@@ -580,6 +602,7 @@ class MainWindow(QMainWindow):
                 self._view_id = None
                 self.chat_area.clear_messages()
                 self.chat_area.set_tools("off")
+                self._refresh_shared()
             self.sidebar.set_chats(self.engine.chats(), self._view_id)
             self.chat_area.add_system_note(_("⚠ Conversazione non leggibile dal disco: rimossa dall'elenco."))
             return
@@ -620,6 +643,7 @@ class MainWindow(QMainWindow):
             self._view_id = None
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
+            self._refresh_shared()
         self.sidebar.set_chats(self.engine.chats(), None)
 
     def _focus_chat_search(self) -> None:
@@ -716,6 +740,7 @@ class MainWindow(QMainWindow):
             self._view_id = None
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
+            self._refresh_shared()
             self._sync_busy_ui()
 
     def _on_user_message(self, chat_id: str, msg: dict) -> None:
@@ -727,6 +752,7 @@ class MainWindow(QMainWindow):
         if chat_id == self._clear_input_for:
             self._clear_input_for = None
             self.chat_area.clear_input()
+        self._refresh_shared()
 
     def _on_busy_changed(self, busy: bool) -> None:
         self._sync_busy_ui()
@@ -892,6 +918,7 @@ class MainWindow(QMainWindow):
         # riceve con il primo messaggio
         if self._view_id and self.engine.chat(self._view_id) is not None:
             self.engine.set_chat_tools(self._view_id, level)
+            self._refresh_shared()
 
     # ------------------------------------------------------- thinking on/off
 

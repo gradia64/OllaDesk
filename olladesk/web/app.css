@@ -454,6 +454,12 @@ body.composing.web-on main { padding-bottom: 224px; }
 .menu button:active { background: var(--border); }
 .menu .danger { color: var(--error); }
 
+/* ------------------------------------------- condivisi in questa chat (PC) */
+
+.shared { margin: 0 auto; align-items: center; color: var(--muted); }
+.shared .chip { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.shared.off .chip { opacity: 0.55; }
+
 /* ------------------------------------------------------- allegati in invio */
 
 .atts { margin: 0 auto; }

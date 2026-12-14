@@ -1722,6 +1722,82 @@ def test_sources_block_in_desktop_bubble():
             win.close()
 
 
+def test_shared_row_in_chat():
+    """ROADMAP_0_6 n. 4: «Condivisi in questa chat» sul PC e sul telefono,
+    × per smettere di condividere, chip attenuati con i 🔧 spenti."""
+    from olladesk import companion, config, file_tools
+    from olladesk.widgets.chat_area import ChatArea
+    from PySide6.QtWidgets import QLabel, QToolButton
+
+    with _isolated_config(), tempfile.TemporaryDirectory() as tmp:
+        cartella = Path(tmp) / "documenti"
+        cartella.mkdir()
+        nota = Path(tmp) / "nota.txt"
+        nota.write_text("x\n")
+        chat = {"id": "s1", "title": "t", "model": "m", "updated": 1, "tools": True,
+                "messages": [
+                    {"role": "user", "display": "a", "ts": 1, "attachments": ["documenti/"],
+                     "attachments_meta": [{"path": str(cartella), "name": "documenti/",
+                                           "kind": "folder"}]},
+                    {"role": "assistant", "content": "ok", "ts": 2},
+                    {"role": "user", "display": "b", "ts": 3, "attachments": ["nota.txt"],
+                     "attachments_meta": [{"path": str(nota), "name": "nota.txt",
+                                           "kind": "text"}]}]}
+        note = file_tools.shared_note(file_tools.shared_from_chat(chat))
+        assert "documenti/, nota.txt" in note and "search_text" in note, note
+
+        # telefono: solo i nomi, mai i percorsi del PC
+        out = companion.render_chat(chat)
+        assert out["shared"] == [{"name": "documenti", "dir": True},
+                                 {"name": "nota.txt", "dir": False}]
+        assert out["tools_on"] is True and tmp not in json.dumps(out)
+
+        # togliere e allegare di nuovo
+        assert file_tools.unshare_path(chat, str(nota))
+        assert not file_tools.unshare_path(chat, str(Path(tmp) / "mai"))
+        assert [s.label for s in file_tools.shared_from_chat(chat)] == ["documenti"]
+        file_tools.reshare_paths(chat, [str(nota)])
+        assert "unshared" not in chat and len(file_tools.shared_from_chat(chat)) == 2
+
+        # PC: riga della finestra, × che toglie dal motore
+        config.save_chat(chat)
+        win = _make_window()
+        try:
+            win.engine._cache.pop("s1", None)
+            win._view_id = "s1"
+            win._render_chat(config.load_chat("s1"))
+            ca = win.chat_area
+            assert [i["name"] for i in ca.shared()] == ["documenti", "nota.txt"]
+            assert ca.shared_row.isVisibleTo(win)
+            labels = [w.text() for w in ca.shared_row.findChildren(QLabel)]
+            assert labels[0] == "Condivisi in questa chat:" and "📁 documenti/" in labels
+            # modello senza capacità note: chip attenuati
+            assert {w.objectName() for w in ca.shared_row.findChildren(QLabel)
+                    if w.text() != labels[0]} == {"chipOff"}
+            rm = [b for b in ca.shared_row.findChildren(QToolButton) if b.text() == "✕"]
+            rm[1].click()
+            assert [s.label for s in file_tools.shared_from_chat(config.load_chat("s1"))] == [
+                "documenti"]
+            assert [i["name"] for i in ca.shared()] == ["documenti"]
+            win._new_chat()
+            assert ca.shared() == [] and not ca.shared_row.isVisibleTo(win)
+        finally:
+            win._really_quit = True
+            win.close()
+
+    ca = ChatArea("dark")
+    try:
+        ca.set_shared([{"name": "a", "path": "/x/a", "dir": True}], True)
+        assert {w.objectName() for w in ca.shared_row.findChildren(QLabel)} == {
+            "sharedHead", "chip"}
+        got = []
+        ca.unshareRequested.connect(got.append)
+        [b for b in ca.shared_row.findChildren(QToolButton) if b.text() == "✕"][0].click()
+        assert got == ["/x/a"]
+    finally:
+        ca.deleteLater()
+
+
 def _tags_ollama_040():
     """/api/tags di Ollama 0.40.0 dopo la «local compat GGUF migration»
     (ollama/ollama#18830): nome doppio più la voce interna llamacpp:<sha>."""

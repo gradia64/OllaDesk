@@ -226,6 +226,7 @@ class ChatArea(QWidget):
     toolsLevelChanged = Signal(str)   # livello dei tool: off, read, write, full
     changeDecided = Signal(int, str)  # richiesta di modifica: id, scelta dell'utente
     undoRequested = Signal(int)       # «Annulla le modifiche»: indice della risposta
+    unshareRequested = Signal(str)    # × su un chip dei condivisi: percorso
 
     def __init__(self, theme_name: str = "dark", show_ts: bool = False, parent=None):
         super().__init__(parent)
@@ -268,6 +269,19 @@ class ChatArea(QWidget):
         # viewport (il resize di ChatArea arriva prima della disposizione
         # della pagina dello stack: senza questo filtro il margine ritarda)
         self.scroll.viewport().installEventFilter(self)
+
+        # -- riga dei condivisi in questa chat ---------------------------
+        # cartelle e file allegati nei messaggi già inviati: restano a
+        # disposizione dei 🔧 per tutta la chat, finché non li togli
+        self.shared_row = QWidget(self)
+        shared_lay = QHBoxLayout(self.shared_row)
+        shared_lay.setContentsMargins(20, 6, 20, 0)
+        shared_lay.setSpacing(6)
+        self.shared_lay = shared_lay
+        self._shared: list[dict] = []
+        self._shared_active = False
+        self.shared_row.hide()
+        root.addWidget(self.shared_row)
 
         # -- riga chip degli allegati ------------------------------------
         self.attach_row = QWidget(self)
@@ -415,6 +429,7 @@ class ChatArea(QWidget):
         self.msgs.setContentsMargins(side, 12, side, 12)
         inp = self._input_margin(vw)
         self.attach_lay.setContentsMargins(inp, 6, inp, 0)
+        self.shared_lay.setContentsMargins(inp, 6, inp, 0)
         self._input_row.setContentsMargins(inp, 4, inp, 10)
 
     def eventFilter(self, obj, ev) -> bool:
@@ -788,6 +803,49 @@ class ChatArea(QWidget):
             self.attach_lay.addWidget(chip)
         self.attach_lay.addStretch(1)
         self.attach_row.setVisible(bool(self._attachments))
+
+    def set_shared(self, items: list[dict], active: bool) -> None:
+        """Riga «Condivisi in questa chat»: `items` da `Engine.shared_items`,
+        `active` False con i 🔧 spenti (chip attenuati: il modello non li
+        rilegge)."""
+        self._shared = list(items)
+        self._shared_active = bool(active)
+        while self.shared_lay.count():
+            item = self.shared_lay.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        if not self._shared:
+            self.shared_row.hide()
+            return
+        head = QLabel(_("Condivisi in questa chat:"), self.shared_row)
+        head.setObjectName("sharedHead")
+        self.shared_lay.addWidget(head)
+        tip = (_("Il modello può cercare e leggere qui con i 🔧 in ogni messaggio della chat.")
+               if active else
+               _("Con i 🔧 spenti il modello non rilegge queste voci: le ha viste solo nel "
+                 "messaggio in cui le hai allegate."))
+        for it in self._shared:
+            chip = QWidget(self.shared_row)
+            lay = QHBoxLayout(chip)
+            lay.setContentsMargins(8, 2, 4, 2)
+            lay.setSpacing(4)
+            name = it["name"] + ("/" if it.get("dir") else "")
+            shown = name if len(name) <= 28 else name[:27] + "…"
+            lab = QLabel(("📁 " if it.get("dir") else "📄 ") + shown, chip)
+            lab.setObjectName("chip" if active else "chipOff")
+            lab.setToolTip(it["path"] + "\n" + tip)
+            lay.addWidget(lab)
+            rm = QToolButton(chip)
+            rm.setText("✕")
+            rm.setToolTip(_("Smetti di condividere con il modello"))
+            rm.clicked.connect(lambda _=False, path=it["path"]: self.unshareRequested.emit(path))
+            lay.addWidget(rm)
+            self.shared_lay.addWidget(chip)
+        self.shared_lay.addStretch(1)
+        self.shared_row.show()
+
+    def shared(self) -> list[dict]:
+        return list(self._shared)
 
     def remove_attachment(self, idx: int) -> None:
         if 0 <= idx < len(self._attachments):

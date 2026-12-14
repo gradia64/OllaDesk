@@ -577,12 +577,18 @@ assert wait_until(lambda: not engine.busy())
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "list_files", "read_file", "search_text"]
 # con qualcosa di condiviso il prompt di sistema dice che è in sola lettura
+# e, con i tool, elenca cosa è condiviso e chiede di cercarci
 assert payloads[n0]["messages"][0] == {
-    "role": "system", "content": "sei un test\n\n" + file_tools.READ_ONLY_NOTE}
+    "role": "system",
+    "content": "sei un test\n\n" + file_tools.READ_ONLY_NOTE + "\n\n" + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h)))}
+assert "condivisa/" in payloads[n0]["messages"][0]["content"]
 n0 = len(payloads)
 engine.send(c9h, "e adesso?", "finto")                           # la cartella resta
 assert wait_until(lambda: not engine.busy())
 assert "list_files" in str(payloads[n0]["tools"])
+# anche dal secondo turno il modello sa cosa è condiviso (ROADMAP_0_6 n. 4)
+assert "condivisa/" in payloads[n0]["messages"][0]["content"]
+assert "search_text" in payloads[n0]["messages"][0]["content"]
 n0 = len(payloads)
 engine.set_chat_tools(c9h, False)                                # anche a tool spenti
 engine.send(c9h, "scrivi nel file", "finto")
@@ -607,7 +613,8 @@ assert wait_until(lambda: not engine.busy())
 assert config.load_chat(c9h)["tools"] == "write"
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "edit_file", "list_files", "make_dir", "read_file", "search_text", "write_file"]
-assert payloads[n0]["messages"][0]["content"] == "sei un test\n\n" + write_tools.WRITE_NOTE
+assert payloads[n0]["messages"][0]["content"] == (
+    "sei un test\n\n" + write_tools.WRITE_NOTE + "\n\n" + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))
 assert "read-only" not in str(payloads[n0]["tools"])
 n0 = len(payloads)
 engine.send(c9h, "e con un modello senza tool?", "finto-due")    # None: vale la chat
@@ -620,6 +627,28 @@ engine.set_chat_tools(c9h, "boh")                                # valore ignoto
 assert "tools" not in config.load_chat(c9h)
 engine.set_chat_tools(c9h, True)
 print("9h2. livelli dei tool per chat OK")
+
+# 9h2b. smettere di condividere (× nella riga dei condivisi): niente tool sui
+# file né nota; allegare di nuovo la cartella la condivide di nuovo
+changed: list[str] = []
+engine.shared_changed.connect(changed.append)
+assert [i["name"] for i in engine.shared_items(c9h)] == ["condivisa"]
+assert engine.unshare(c9h, str(shared_dir)) and changed == [c9h]
+assert not engine.unshare(c9h, str(shared_dir))                  # già tolta
+assert engine.shared_items(c9h) == []
+assert config.load_chat(c9h)["unshared"] == [str(shared_dir.resolve())]
+n0 = len(payloads)
+engine.send(c9h, "e la nota?", "finto")
+assert wait_until(lambda: not engine.busy())
+assert "list_files" not in str(payloads[n0].get("tools"))
+assert "condivisa" not in payloads[n0]["messages"][0]["content"]
+n0 = len(payloads)
+engine.send(c9h, "riguarda", "finto",
+            attachments=[{"path": str(shared_dir), "name": "condivisa/", "kind": "folder"}])
+assert wait_until(lambda: not engine.busy())
+assert "list_files" in str(payloads[n0]["tools"])
+assert "unshared" not in config.load_chat(c9h)
+print("9h2b. smettere di condividere e ricondividere OK")
 
 # 9h3. conferma delle modifiche (0.5, W2): la risposta aspetta la scelta
 # dell'utente; Applica, Rifiuta (e niente seconda richiesta identica),
@@ -742,7 +771,9 @@ assert wait_until(lambda: engine.pending_change() is not None)
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "delete_file", "edit_file", "list_files", "make_dir", "move_file", "read_file",
     "search_text", "write_file"]
-assert payloads[n0]["messages"][0]["content"] == "sei un test\n\n" + write_tools.FULL_NOTE
+assert payloads[n0]["messages"][0]["content"] == (
+    "sei un test\n\n" + write_tools.FULL_NOTE + "\n\n"
+    + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))
 assert engine.resolve_change(engine.pending_change()["id"], "allow_rest")
 assert wait_until(lambda: engine.pending_change() is not None)
 view = engine.pending_change()

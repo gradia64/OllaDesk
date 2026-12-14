@@ -42,6 +42,23 @@ READ_ONLY_NOTE = (
 )
 
 
+
+
+def shared_note(shared: list["Shared"]) -> str:
+    """Nota di sistema di ogni turno con i tool attivi: cosa è condiviso e
+    che va cercato lì. L'elenco dei file arriva solo col messaggio
+    dell'allegato; senza questa nota dal turno dopo il modello rispondeva a
+    memoria o cercava sul web (prova dell'utente, 2026-12-01)."""
+    names = ", ".join(s.label + ("/" if s.is_dir else "") for s in shared)
+    return (
+        f"Shared in this conversation (folders end with /): {names}. They stay "
+        "available for the whole conversation, also when they were attached in an "
+        "earlier message. When the question may concern their content, look there "
+        "first with search_text, list_files or read_file, before answering from "
+        "memory or searching the web."
+    )
+
+
 @dataclass(frozen=True)
 class Shared:
     """Una cartella o un file condiviso nella chat, con il nome per il modello."""
@@ -55,10 +72,13 @@ def shared_from_chat(chat: dict | None) -> list[Shared]:
     """Cartelle e file (non immagini) allegati nei messaggi della chat.
 
     Un percorso allegato più volte conta una volta; nomi uguali si
-    distinguono con « (2)», « (3)»… Le voci che non esistono più si saltano.
+    distinguono con « (2)», « (3)»… Le voci che non esistono più si saltano,
+    e così quelle che l'utente ha smesso di condividere (campo `unshared`
+    della chat, percorsi risolti: `unshare_path`).
     """
     out: list[Shared] = []
     seen: set[Path] = set()
+    unshared = {u for u in (chat or {}).get("unshared") or [] if isinstance(u, str)}
     labels: set[str] = set()
     try:
         cfg = config.config_dir().resolve()
@@ -74,7 +94,7 @@ def shared_from_chat(chat: dict | None) -> list[Shared]:
                 p = Path(att["path"]).resolve()
             except (OSError, RuntimeError):
                 continue
-            if p in seen or (cfg is not None and _private_config(p, cfg)):
+            if p in seen or str(p) in unshared or (cfg is not None and _private_config(p, cfg)):
                 continue
             is_dir = p.is_dir()
             if not is_dir and not p.is_file():
@@ -87,6 +107,37 @@ def shared_from_chat(chat: dict | None) -> list[Shared]:
             labels.add(label)
             out.append(Shared(label, p, is_dir))
     return out
+
+
+def unshare_path(chat: dict, path: str) -> bool:
+    """Smette di condividere `path` (cartella o file allegato) nella chat:
+    i tool non lo vedono più. False se non era condiviso."""
+    try:
+        real = str(Path(path).resolve())
+    except (OSError, RuntimeError):
+        return False
+    if real not in {str(s.path) for s in shared_from_chat(chat)}:
+        return False
+    chat.setdefault("unshared", []).append(real)
+    return True
+
+
+def reshare_paths(chat: dict, paths) -> None:
+    """Allegare di nuovo una voce tolta la condivide di nuovo."""
+    old = chat.get("unshared")
+    if not old:
+        return
+    again = set()
+    for p in paths:
+        try:
+            again.add(str(Path(p).resolve()))
+        except (OSError, RuntimeError):
+            pass
+    left = [u for u in old if u not in again]
+    if left:
+        chat["unshared"] = left
+    else:
+        chat.pop("unshared", None)
 
 
 def _private_config(p: Path, cfg: Path) -> bool:

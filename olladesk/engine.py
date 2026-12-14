@@ -98,6 +98,7 @@ class ChatEngine(QObject):
     chats_changed = Signal()                  # indice cambiato (titoli, ordine, eliminazioni)
     chat_deleted = Signal(str)                # chat_id eliminata (dal PC o dal telefono)
     answer_undone = Signal(str, int)          # chat_id, indice della risposta annullata
+    shared_changed = Signal(str)              # chat_id: una voce non è più condivisa
     user_message_added = Signal(str, dict)    # chat_id, messaggio utente salvato
     # --- elaborazione (una sola alla volta, globale)
     busy_changed = Signal(bool)
@@ -593,6 +594,23 @@ class ChatEngine(QObject):
         _set_tools_level(chat, level)
         self._persist(chat)
 
+    def shared_items(self, chat_id: str | None) -> list[dict]:
+        """Cartelle e file condivisi nella chat, per la riga «Condivisi in
+        questa chat»: nome, percorso, cartella o no."""
+        chat = self.chat(chat_id) if chat_id else None
+        return [{"name": s.label, "path": str(s.path), "dir": s.is_dir}
+                for s in file_tools.shared_from_chat(chat)]
+
+    def unshare(self, chat_id: str, path: str) -> bool:
+        """Smette di condividere una cartella o un file nella chat (× nella
+        riga dei condivisi). Vale dal turno successivo, anche dal telefono."""
+        chat = self.chat(chat_id)
+        if chat is None or not file_tools.unshare_path(chat, path):
+            return False
+        self._persist(chat)
+        self.shared_changed.emit(chat_id)
+        return True
+
     # ------------------------------------------------- conferma delle modifiche
 
     def pending_change(self) -> dict | None:
@@ -922,6 +940,8 @@ class ChatEngine(QObject):
             msg["web_block"] = p["web_block"]
         if p["image_paths"]:
             msg["image_paths"] = p["image_paths"]
+        file_tools.reshare_paths(chat, [a["path"] for a in p["attachments_meta"]
+                                        if a.get("kind") != "image"])
         chat["messages"].append(msg)
         chat["model"] = model
         chat["updated"] = ts
@@ -960,6 +980,9 @@ class ChatEngine(QObject):
                     else write_tools.FULL_NOTE if self._tools_level == "full"
                     else write_tools.WRITE_NOTE)
             system = (system + "\n\n" if system else "") + note
+            # con i tool, a ogni turno: cosa è condiviso e di cercarci
+            if tools_on:
+                system += "\n\n" + file_tools.shared_note(shared)
         if system:
             messages.append({"role": "system", "content": system})
         history = context.history_window(chat["messages"], s["history_limit"])

@@ -117,7 +117,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   annullata. La chiave inglese è grigia,
   blu o ambra secondo il livello. Sempre e solo ciò che è stato allegato, con
   le stesse esclusioni della cartella come contesto anche per scrivere
-  (nascosti, dipendenze, `.gitignore`, credenziali, collegamenti che escono, la cartella di OllaDesk anche dentro una cartella condivisa); niente comandi né git.
+  (nascosti, dipendenze, `.gitignore`, credenziali, collegamenti che escono, la cartella di OllaDesk anche dentro una cartella condivisa); niente comandi né git. Ciò che alleghi resta condiviso per tutta la conversazione: la riga «Condivisi in questa chat» sopra la casella lo elenca, con ✕ per smettere di condividere una voce (allegarla di nuovo la condivide di nuovo), e a ogni messaggio il modello sa cosa è condiviso e che deve cercarci prima di rispondere a memoria o cercare sul web. Con i 🔧 spenti la riga è attenuata; sul telefono è in sola lettura.
   Con la ricerca web (🌐) accesa il modello cerca
   anche sul web quando gli serve, con il provider delle impostazioni e una
   query scritta da lui, invece della ricerca automatica prima della risposta,

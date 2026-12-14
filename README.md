@@ -112,7 +112,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   undone. The wrench is grey, blue or
   amber depending on the level. Always limited to what was attached, with the
   same exclusions as a folder as context, for writing too (hidden files,
-  dependencies, `.gitignore`, credentials, links that leave the folder, OllaDesk's own folder even inside a shared folder); no commands and no git.
+  dependencies, `.gitignore`, credentials, links that leave the folder, OllaDesk's own folder even inside a shared folder); no commands and no git. What you attach stays shared for the whole conversation: the "Shared in this chat" row above the input lists it, with ✕ to stop sharing an item (attaching it again shares it again), and at every message the model is told what is shared and to look there before answering from memory or searching the web. With 🔧 off the row is dimmed; on the phone it is read-only.
   With web search (🌐) on, the model also searches the web when
   it needs to, with the provider from the settings and a query it writes
   itself, instead of the automatic search before the answer,

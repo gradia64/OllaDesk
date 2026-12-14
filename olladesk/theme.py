@@ -210,6 +210,11 @@ def build_qss(theme_name: str) -> str:
         color: {text}; background: rgba(128,128,128,0.28);
         border-radius: 9px; padding: 2px 8px;
     }}
+    QLabel#chipOff {{
+        color: rgba(128,128,128,0.9); background: rgba(128,128,128,0.12);
+        border-radius: 9px; padding: 2px 8px;
+    }}
+    QLabel#sharedHead {{ color: rgba(128,128,128,0.95); }}
 
     /* ---- barra superiore ---- */
     QFrame#topBar {{ background: {window}; border: none; }}
