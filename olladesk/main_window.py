@@ -281,6 +281,8 @@ class MainWindow(QMainWindow):
         e.text_chunk.connect(self._on_text_chunk)
         e.think_chunk.connect(self._on_think_chunk)
         e.tool_activity.connect(self._on_tool_activity)
+        e.quiet.connect(
+            lambda cid, secs: self.chat_area.stream_quiet(secs) if self._viewing(cid) else None)
         e.change_requested.connect(self._on_change_requested)
         e.change_resolved.connect(self._on_change_resolved)
         e.answer_undone.connect(self._on_answer_undone)

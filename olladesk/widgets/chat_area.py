@@ -622,6 +622,12 @@ class ChatArea(QWidget):
             self._stream_widget.set_tool_calls(calls)
             QTimer.singleShot(0, self, self._follow_stream)
 
+    def stream_quiet(self, secs: int) -> None:
+        if self._stream_widget is not None:
+            self._stream_widget.set_quiet(secs)
+            if secs:
+                QTimer.singleShot(0, self, self._follow_stream)
+
     def show_change(self, view: dict) -> None:
         """Richiesta di conferma di una modifica nella risposta in corso."""
         if self._stream_widget is None:

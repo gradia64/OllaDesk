@@ -612,7 +612,7 @@ engine.send(c9h, "correggi la nota", "finto", tools="write")
 assert wait_until(lambda: not engine.busy())
 assert config.load_chat(c9h)["tools"] == "write"
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
-    "edit_file", "list_files", "make_dir", "read_file", "search_text", "write_file"]
+    "edit_file", "list_files", "make_dir", "read_file", "search_text", "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
     "sei un test\n\n" + write_tools.WRITE_NOTE + "\n\n" + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))
 assert "read-only" not in str(payloads[n0]["tools"])
@@ -768,6 +768,22 @@ assert len(pretend_notes(c9h)) == 2
 engine.set_chat_tools(c9h, True)
 print("9h3b. avviso per le azioni finte OK")
 
+# 9h3c. chiamata in preparazione (prova del 2026-12-14): con i tool, dopo
+# QUIET_SECONDS senza frammenti la bolla lo dice; tetto num_predict e avviso
+# quando la risposta si ferma lì
+import olladesk.engine as engine_mod  # noqa: E402
+quiet_before, engine_mod.QUIET_SECONDS = engine_mod.QUIET_SECONDS, 1
+quiet = []
+engine.quiet.connect(lambda cid, s: quiet.append((cid, s)))
+n0 = len(payloads)
+engine.send(c9h, "silenzio", "finto", tools="write")
+assert wait_until(lambda: not engine.busy())
+assert payloads[n0]["options"]["num_predict"] == engine_mod.TOOLS_MAX_TOKENS
+assert any(s >= 1 for cid, s in quiet if cid == c9h) and quiet[-1] == (c9h, 0), quiet
+assert any(e[0] == "notice" and e[1] == c9h and "limite di 16384 token" in e[2] for e in events)
+engine_mod.QUIET_SECONDS = quiet_before
+print("9h3c. silenzio della chiamata e tetto dei token OK")
+
 # 9h4. «Accesso completo» (0.5, W3): anche move_file e delete_file, nota
 # apposita; spostare e cestinare chiedono anche dopo «consenti per il resto».
 # Il cestino è finto: i test non toccano quello vero
@@ -788,7 +804,7 @@ engine.send(c9h, "modifica, sposta e cancella", "finto", tools="full")
 assert wait_until(lambda: engine.pending_change() is not None)
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "delete_file", "edit_file", "list_files", "make_dir", "move_file", "read_file",
-    "search_text", "write_file"]
+    "search_text", "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
     "sei un test\n\n" + write_tools.FULL_NOTE + "\n\n"
     + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))

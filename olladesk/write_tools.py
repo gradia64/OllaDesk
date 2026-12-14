@@ -35,11 +35,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import context
+from . import context, spreadsheet
 from .file_tools import Shared, _Files, _label_path
+from .i18n import _
 from .tools import Tool, ToolError
 
 MAX_WRITE_BYTES = 512 * 1024     # dimensione massima di un file scritto
+MAX_SHEET_BYTES = 5 * 1024 * 1024   # foglio di calcolo costruito o sostituito
 MAX_DIFF_LINES = 400             # righe del diff mostrate per la conferma
 DIFF_CUT_MARK = "[... "          # inizio dell'ultima riga di un diff tagliato
 MAX_REPLY_CONTEXT = 3            # righe di contesto nella risposta di edit_file
@@ -59,9 +61,9 @@ WRITE_NOTE = (
     "current text; use write_file only for new files or to rewrite a whole short file. "
     "The user sees and approves every change: if a change is rejected, do not try the "
     "same change again. You cannot move, rename or delete files and you cannot run "
-    "commands. You cannot create binary files (xlsx, docx, pdf, images, archives): for "
-    "a table write a CSV file, for a document a Markdown file. Never claim a change "
-    "that a tool did not confirm."
+    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet. You cannot "
+    "create other binary files (docx, pdf, images, archives): for a document write a "
+    "Markdown file. Never claim a change that a tool did not confirm."
 )
 
 # con il livello «full»: anche spostare e cestinare
@@ -73,9 +75,9 @@ FULL_NOTE = (
     "of the current text; use write_file only for new files or to rewrite a whole short "
     "file. The user sees and approves every change: if a change is rejected, do not try "
     "the same change again. Move or delete only what the user asked for. You cannot run "
-    "commands. You cannot create binary files (xlsx, docx, pdf, images, archives): for "
-    "a table write a CSV file, for a document a Markdown file. Never claim a change "
-    "that a tool did not confirm."
+    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet. You cannot "
+    "create other binary files (docx, pdf, images, archives): for a document write a "
+    "Markdown file. Never claim a change that a tool did not confirm."
 )
 
 # formati binari che i modelli dicevano di aver creato (prova del 2026-11-29:
@@ -84,13 +86,19 @@ SPREADSHEET_EXTS = frozenset({".xlsx", ".xlsm", ".xls", ".ods"})
 DOCUMENT_EXTS = frozenset({".docx", ".docm", ".doc", ".odt", ".rtf", ".pdf", ".pptx", ".odp"})
 
 
+def sheet_replaced() -> str:
+    return _("(il file esistente viene sostituito per intero)") + "\n"
+
+
 def binary_refusal(label: str, suffix: str) -> str:
     """Errore per un file che non è di testo, con l'alternativa possibile."""
     ext = suffix.lower()
-    if ext in SPREADSHEET_EXTS:
-        hint = ("For a table, call write_file again with a .csv path and comma-separated "
-                "rows: the user can open it in a spreadsheet program and save it as "
-                + ext + ".")
+    if ext in spreadsheet.EXTS:
+        hint = ("For a spreadsheet use write_spreadsheet with the same path: it builds the "
+                + ext + " file from sheets and rows.")
+    elif ext in SPREADSHEET_EXTS:
+        hint = ("For a table use write_spreadsheet with a .xlsx path, or write_file with a "
+                ".csv path.")
     elif ext in DOCUMENT_EXTS:
         hint = ("For a document, call write_file again with a .md path: the user can "
                 "convert it to " + ext + ".")
@@ -844,7 +852,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if len(data) > MAX_WRITE_BYTES:
             raise ToolError(f"the new content is too large ({len(data)} bytes, at most "
                             f"{MAX_WRITE_BYTES}).")
-        ask(Change(kind, label, real, _diff(label, old or "", new)))
+        apply_data(s, raw, real, label, old.encode("utf-8") if old is not None else None,
+                   data, kind, _diff(label, old or "", new))
+
+    def apply_data(s: Shared, raw, real: Path, label: str, old: bytes | None, data: bytes,
+                   kind: str, diff: str) -> None:
+        """Conferma e scrittura atomica di `data` al posto di `old` (None:
+        file nuovo); `diff` è ciò che l'utente vede nella scheda."""
+        ask(Change(kind, label, real, diff))
         again(raw, real)
         root, parts = dir_of(s, real)
         with jr.lock:
@@ -863,7 +878,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 except OSError:
                     raise changed(label) from None
                 # il file è ancora quello del diff mostrato all'utente?
-                if now != (old.encode("utf-8") if old is not None else None):
+                if now != old:
                     raise changed(label)
                 jr.remember(real, label, now)
                 _atomic_write_at(dfd, real.name, data)
@@ -941,6 +956,53 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         snippet = "\n".join(f"{i:>5}  {lines[i - 1]}" for i in range(lo, hi + 1))
         times = f"{count} occurrences" if replace_all and count > 1 else "1 occurrence"
         return f"Replaced {times} in {label}{note}. Lines {lo}-{hi} now:\n{snippet}"
+
+    def write_spreadsheet(args: dict) -> str:
+        raw = args.get("path")
+        s, rel, real = targets.resolve(raw)
+        label = _label_path(s, rel)
+        ext = real.suffix.lower()
+        if ext not in spreadsheet.EXTS:
+            raise ToolError(f"'{label}' must end with .xlsx or .ods (for a .csv use write_file).")
+        try:
+            raw_sheets = args.get("sheets")
+            if isinstance(raw_sheets, str):
+                # alcuni modelli passano la lista come testo JSON (prova con
+                # mimo-v2.6:9b: due giri persi prima di riuscire)
+                try:
+                    raw_sheets = json.loads(raw_sheets)
+                except ValueError:
+                    pass
+            sheets = spreadsheet.normalize(raw_sheets)
+            data = spreadsheet.build(ext, sheets, args.get("header") is not False)
+        except spreadsheet.SheetError as e:
+            raise ToolError(str(e)) from None
+        if len(data) > MAX_SHEET_BYTES:
+            raise ToolError(f"the spreadsheet is too large ({len(data)} bytes, at most "
+                            f"{MAX_SHEET_BYTES}).")
+        old = None
+        if real.exists():
+            st = real.stat()
+            if not stat.S_ISREG(st.st_mode):
+                raise ToolError(f"'{label}' is not a regular file.")
+            if st.st_size > MAX_SHEET_BYTES:
+                raise ToolError(f"'{label}' is too large to replace ({st.st_size} bytes).")
+            if not os.access(real, os.W_OK):
+                raise ToolError(f"'{label}' is read-only: it cannot be changed. Tell the user.")
+            old = real.read_bytes()
+        missing = _missing_dirs(real.parent, s.path.resolve())
+        if any(p.exists() for p in missing):
+            raise ToolError(f"the folder of '{label}' is a file.")
+        view = spreadsheet.preview(sheets)
+        # la scheda di conferma è per l'utente: al posto del vecchio contenuto
+        before = sheet_replaced() if old is not None else ""
+        apply_data(s, raw, real, label, old, data, "replace" if old is not None else "create",
+                   _diff(label, before, view))
+        rows = sum(len(sh["rows"]) for sh in sheets)
+        verb = "Replaced" if old is not None else "Created"
+        return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
+                f"{rows} rows). Formulas are saved as written: the program that opens the "
+                "file calculates them.")
 
     def make_dirs(s: Shared, real: Path, label: str) -> None:
         """Crea `real` e le cartelle che mancano, senza seguire link."""
@@ -1137,6 +1199,31 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                  "new_text": {"type": "string", "description": "Replacement text"},
                  "replace_all": {"type": "boolean",
                                  "description": "Replace every occurrence (default false)"},
+             }},
+             read_only=False),
+        Tool("write_spreadsheet",
+             f"Create a spreadsheet file (.xlsx or .ods) in the shared folders ({names}), or "
+             "replace a whole existing one. Give the sheets with their rows; a cell is text, "
+             "a number or a formula starting with = (like =B2*C2 or =SUM(D2:D9)). Each sheet "
+             "is a separate object in the sheets list; a formula that uses cells of another "
+             "sheet names it, like =SUM('Expenses'!D2:D9). The first "
+             "row is bold when header is true. Existing spreadsheets cannot be edited: write "
+             "the whole file again. The user approves every file.",
+             write_spreadsheet,
+             {"type": "object", "required": ["path", "sheets"], "properties": {
+                 "path": {"type": "string",
+                          "description": "Path ending in .xlsx or .ods, starting with a shared "
+                                         f"name. Shared: {names}"},
+                 "sheets": {"type": "array", "description": "The sheets, in order", "items": {
+                     "type": "object", "required": ["name", "rows"], "properties": {
+                         "name": {"type": "string", "description": "Sheet name"},
+                         "rows": {"type": "array",
+                                  "description": "Rows, each a list of cells (text, number "
+                                                 "or =formula)",
+                                  "items": {"type": "array", "items": {
+                                      "description": "Text, number or =formula"}}}}}},
+                 "header": {"type": "boolean",
+                            "description": "First row in bold (default true)"},
              }},
              read_only=False),
         Tool("make_dir",

@@ -18,6 +18,7 @@ giri, impostata dal test); finiti i giri risponde come sopra.
 """
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELS = ["finto", "finto-due"]
@@ -165,6 +166,11 @@ class FakeOllama:
                         self._line({"message": {"content": "Ho letto: " + last}})
                         self._line({"done": True, "eval_count": 5,
                                     "eval_duration": 1_000_000_000})
+                    elif "silenzio" in last:
+                        # testo, poi silenzio (chiamata in preparazione) e tetto dei token
+                        self._line({"message": {"content": "Preparo il foglio. "}})
+                        time.sleep(2.5)
+                        self._line({"done": True, "done_reason": "length"})
                     elif "finta" in last:
                         # dichiara un file e un'esecuzione senza nessuna chiamata
                         self._line({"message": {"content": "Ho creato il file polenta.xlsx. "}})

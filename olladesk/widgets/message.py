@@ -300,6 +300,12 @@ class MessageWidget(QFrame):
         # disponibile, senza dover prima selezionare il testo
         self.label.installEventFilter(self)
         inner.addWidget(self.label)
+        # la generazione continua ma non arriva nulla (chiamata a uno strumento
+        # in preparazione): senza questa riga la risposta sembrava finita
+        self.quiet_label = QLabel(self)
+        self.quiet_label.setObjectName("metaLabel")
+        self.quiet_label.hide()
+        inner.addWidget(self.quiet_label)
 
         # -- fonti della ricerca web, richiudibili (sotto al contenuto) ----
         self._sources: list[dict] = []
@@ -468,8 +474,19 @@ class MessageWidget(QFrame):
         self._think_expanded = not self._think_expanded
         self._sync_think_widgets()
 
+    def set_quiet(self, secs: int) -> None:
+        """Secondi di silenzio della generazione in corso (0 = nasconde)."""
+        if secs <= 0:
+            self.quiet_label.hide()
+            return
+        self.quiet_label.setText("🔧 " + _(
+            "Il modello sta preparando uno strumento… ({secs} s). "
+            "Se dura troppo, interrompi con ■.").format(secs=secs))
+        self.quiet_label.show()
+
     def finish(self, stats: str | None = None, show_ts: bool = False) -> None:
         self.stop_animation()
+        self.quiet_label.hide()
         if self._think_streaming:
             # interrotto durante il ragionamento senza contenuto: richiudi
             self._think_streaming = False

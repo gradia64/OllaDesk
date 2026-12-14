@@ -915,6 +915,9 @@ def test_failure_hint():
     assert failure_hint("Modello non trovato sul server: scaricalo con `ollama pull <modello>`.") == ""
     # connessione: il consiglio sul server resta
     assert "ollama serve" in failure_hint("Timeout di connessione con il server Ollama.")
+    # lettura scaduta dopo 10 minuti: non è il server spento
+    hint = failure_hint("timed out")
+    assert "10 minuti" in hint and "ollama serve" not in hint
     assert context_size_from_error("modello esploso") is None
     assert "ragionato" in empty_answer_note(True) and "senza scrivere" in empty_answer_note(False)
 
@@ -3228,6 +3231,85 @@ def test_pretended_actions():
     assert [n[:2] for n in pretend_notices({"file", "run"})] == ["⚠ ", "⚠ "]
 
 
+def test_write_spreadsheet():
+    """ROADMAP_0_6 n. 3, passo 1: fogli .xlsx e .ods costruiti da OllaDesk,
+    con conferma (anteprima a colonne) e annullamento."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    from olladesk import file_tools, spreadsheet, tools, write_tools
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        shared = [file_tools.Shared("doc", root, True)]
+        seen = []
+        journal = write_tools.WriteJournal()
+        reg = tools.ToolRegistry(write_tools.make_write_tools(
+            shared, lambda ch: seen.append(ch) or True, journal))
+
+        def call(**args):
+            return tools.run_call(reg, {"name": "write_spreadsheet", "arguments": args})
+
+        sheets = [{"name": "Spesa", "rows": [["Voce", "Euro"], ["Pane", 2.5], ["Latte", 1],
+                                             ["Totale", "=SUM(B2:B3)"]]},
+                  {"name": "Note", "rows": [["a & <b>", "=Spesa!B4*2"]]}]
+        for ext in (".xlsx", ".ods"):
+            out, err = call(path=f"doc/sub/conti{ext}", sheets=sheets)
+            assert not err and "Created doc/sub/conti" in out and "2 sheets" in out, out
+            data = (root / "sub" / f"conti{ext}").read_bytes()
+            with zipfile.ZipFile(__import__("io").BytesIO(data)) as z:
+                for name in z.namelist():
+                    if name.endswith(".xml") or name.endswith(".rels"):
+                        ET.fromstring(z.read(name))        # XML ben formato
+                if ext == ".ods":
+                    assert z.namelist()[0] == "mimetype"
+                    assert z.getinfo("mimetype").compress_type == zipfile.ZIP_STORED
+                    content = z.read("content.xml").decode()
+                    assert "of:=SUM([.B2:.B3])" in content
+                    assert "of:=[$'Spesa'.B4]*2" in content
+                else:
+                    assert "<f>SUM(B2:B3)</f>" in z.read("xl/worksheets/sheet1.xml").decode()
+        # conferma: anteprima a colonne, non il binario
+        assert seen[0].kind == "create" and "Pane   | 2.5" in seen[0].diff, seen[0].diff
+        assert "[Spesa]  (4 righe)" in seen[0].diff
+
+        # sostituire un foglio esistente: si conferma e si annulla
+        before = (root / "sub" / "conti.xlsx").read_bytes()
+        out, err = call(path="doc/sub/conti.xlsx", sheets=[{"name": "X", "rows": [["solo"]]}],
+                        header=False)
+        assert not err and out.startswith("Replaced"), out
+        assert seen[-1].kind == "replace" and write_tools.sheet_replaced().strip() in seen[-1].diff
+        assert (root / "sub" / "conti.xlsx").read_bytes() != before
+        journal.undo([root])
+        assert not (root / "sub" / "conti.xlsx").exists() and not (root / "sub").exists()
+
+        # la lista dei fogli come testo JSON si accetta
+        out, err = call(path="doc/testo.ods", sheets=json.dumps([{"name": "A", "rows": [[1]]}]))
+        assert not err and (root / "testo.ods").exists(), out
+
+        # errori per il modello
+        for args, msg in (({"path": "doc/x.csv", "sheets": sheets}, ".xlsx or .ods"),
+                          ({"path": "doc/x.xlsx", "sheets": []}, "non-empty list"),
+                          ({"path": "doc/x.xlsx", "sheets": [{"name": "A", "rows": [["a"]]},
+                                                             {"name": "a", "rows": []}]},
+                           "must be different"),
+                          ({"path": "doc/x.xlsx", "sheets": [{"name": "A", "rows": "a"}]},
+                           "rows must be a list"),
+                          ({"path": "doc/x.xlsx", "sheets": [{"name": "A", "rows": [["a"]],
+                                                              "name2": "B", "rows2": []}]},
+                           "unknown keys (name2, rows2)"),
+                          ({"path": "fuori/x.xlsx", "sheets": sheets}, "not shared")):
+            out, err = call(**args)
+            assert err and msg in out, (args, out)
+        assert not (root / "x.xlsx").exists()
+
+    # nomi dei fogli e formule OpenFormula
+    clean = spreadsheet.normalize([{"name": "a/b:c*" + "x" * 40, "rows": [[None, True, 3]]}])
+    assert clean[0]["name"] == "a_b_c_" + "x" * 25 and clean[0]["rows"] == [["", "True", 3]]
+    assert spreadsheet.ods_formula('=IF(A1>1,"a, b",B$2)') == 'of:=IF([.A1]>1;"a, b";[.B$2])'
+    assert spreadsheet.col_name(0) == "A" and spreadsheet.col_name(27) == "AB"
+
+
 def test_binary_files_refused_and_tool_names_suggested():
     """ROADMAP_0_6 n. 1: i file binari non si scrivono e l'errore dice cosa
     fare; un nome di tool sbagliato suggerisce quello giusto."""
@@ -3244,7 +3326,9 @@ def test_binary_files_refused_and_tool_names_suggested():
         def call(name, **args):
             return tools.run_call(reg, {"name": name, "arguments": args})
 
-        for name, hint in (("tabella.xlsx", ".csv"), ("lettera.docx", ".md"),
+        for name, hint in (("tabella.xlsx", "write_spreadsheet with the same path"),
+                           ("vecchio.xls", "write_spreadsheet with a .xlsx path"),
+                           ("lettera.docx", ".md"),
                            ("relazione.pdf", ".md"), ("foto.png", "cannot be created"),
                            ("archivio.zip", "cannot be created")):
             out, err = call("write_file", path=f"doc/{name}", content="x")
@@ -3258,7 +3342,7 @@ def test_binary_files_refused_and_tool_names_suggested():
         out, err = call("web_fetch", url="https://x.test/")
         assert err and "Did you mean" not in out, out          # fetch_page assente
     for note in (write_tools.WRITE_NOTE, write_tools.FULL_NOTE):
-        assert "cannot create binary files" in note and "CSV" in note
+        assert "write_spreadsheet" in note and "Markdown" in note
     names = ["read_file", "web_search", "fetch_page"]
     assert tools.closest_tool("web_fetch", names) == "fetch_page"
     assert tools.closest_tool("readfile", names) == "read_file"

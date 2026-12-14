@@ -30,7 +30,7 @@ import time
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import config, context, file_tools, secrets_store, tools, web_search, write_tools
 from .i18n import _
@@ -54,6 +54,12 @@ def context_size_from_error(err: str) -> int | None:
     return int(m.group(2)) if m else None
 
 
+# secondi senza nulla dalla generazione, con i tool, prima di dirlo nella bolla
+QUIET_SECONDS = 12
+# tetto di token per richiesta con i tool, se l'utente non ha impostato num_predict
+TOOLS_MAX_TOKENS = 16_384
+
+
 def failure_hint(err: str) -> str:
     """Suggerimento da mostrare sotto un errore della generazione, o "".
 
@@ -71,6 +77,10 @@ def failure_hint(err: str) -> str:
                      used=m.group(1), limit=m.group(2))
     if _server_replied(err):
         return ""
+    if "timed out" in (err or "").lower():
+        return _("Suggerimento: Ollama non ha mandato nulla per 10 minuti. Il modello si è "
+                 "probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara "
+                 "uno strumento: riprova, oppure prova un altro modello.")
     return _("Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL "
              "nelle impostazioni (Ctrl+,).")
 
@@ -99,6 +109,9 @@ class ChatEngine(QObject):
     chat_deleted = Signal(str)                # chat_id eliminata (dal PC o dal telefono)
     answer_undone = Signal(str, int)          # chat_id, indice della risposta annullata
     shared_changed = Signal(str)              # chat_id: una voce non è più condivisa
+    # chat_id, secondi senza testo né ragionamento con i tool nella richiesta
+    # (0 = di nuovo attivo): il modello prepara una chiamata che non si vede
+    quiet = Signal(str, int)
     user_message_added = Signal(str, dict)    # chat_id, messaggio utente salvato
     # --- elaborazione (una sola alla volta, globale)
     busy_changed = Signal(bool)
@@ -168,6 +181,11 @@ class ChatEngine(QObject):
         self._held = ""                       # chiamata scritta come testo, non mostrata
         self._tail = ""                       # fine di un frammento che può iniziare un marcatore
         self._think_mark = 0
+        self._last_activity = 0.0            # ultimo frammento dalla generazione
+        self._quiet_shown = False
+        self._quiet_timer = QTimer(self)
+        self._quiet_timer.setInterval(1000)
+        self._quiet_timer.timeout.connect(self._check_quiet)
         self._closed = False
         self._status_worker: ApiWorker | None = None
         self._models_worker: ApiWorker | None = None
@@ -1076,6 +1094,10 @@ class ChatEngine(QObject):
         self._max_rounds = tools.MAX_ROUNDS
         if self._use_tools and len(self._turn_tools) and self.tools_supported(model):
             payload["tools"] = self._turn_tools.schemas()
+            if "num_predict" not in options:
+                # un modello che si ripete mentre scrive una chiamata non manda
+                # nulla fino alla fine: senza tetto andava avanti fino al timeout
+                options["num_predict"] = TOOLS_MAX_TOKENS
             if self._gate is not None:
                 self._max_rounds = tools.MAX_WRITE_ROUNDS
             if self._turn_tools.get("web_search") is not None:
@@ -1102,12 +1124,35 @@ class ChatEngine(QObject):
         self._worker = w
         self._workers.track(w)
         w.start()
+        self._last_activity = time.monotonic()
+        self._quiet_timer.start()
+
+    def _mark_activity(self) -> None:
+        self._last_activity = time.monotonic()
+        if self._quiet_shown:
+            self._quiet_shown = False
+            self.quiet.emit(self._active_id or "", 0)
+
+    def _check_quiet(self) -> None:
+        """Con i tool, Ollama consegna una chiamata solo quando è completa:
+        mentre il modello la scrive non arriva nulla e la risposta sembra
+        ferma (prova del 2026-12-14, 10 minuti di silenzio fino al timeout)."""
+        w = self._worker
+        if w is None or not w.isRunning() or self._chat_stopped:
+            self._quiet_timer.stop()
+            self._mark_activity()
+            return
+        secs = time.monotonic() - self._last_activity
+        if "tools" in (self._payload or {}) and secs >= QUIET_SECONDS:
+            self._quiet_shown = True
+            self.quiet.emit(self._active_id or "", int(secs))
 
     # ------------------------------------------------------------------ stream
 
     def _on_chunk(self, chunk: str) -> None:
         if self._chat_stopped or self.sender() is not self._worker:
             return
+        self._mark_activity()
         # da una chiamata scritta come testo in poi non si mostra nulla. Un
         # marcatore può arrivare spezzato tra due frammenti: la fine di un
         # frammento che potrebbe iniziarne uno aspetta il frammento dopo
@@ -1146,12 +1191,14 @@ class ChatEngine(QObject):
     def _on_think_chunk(self, chunk: str) -> None:
         if self._chat_stopped or self.sender() is not self._worker:
             return
+        self._mark_activity()
         self._pending_think += chunk
         self.think_chunk.emit(self._active_id, chunk)
 
     def _on_done(self, done: dict) -> None:
         if self._chat_stopped or self.sender() is not self._worker:
             return
+        self._mark_activity()
         # chiamate ai tool solo se la richiesta li offriva: un modello che le
         # inventa senza tool ha comunque finito di rispondere
         calls = tools.parse_calls(done.get("tool_calls")) if "tools" in self._payload else []
@@ -1169,6 +1216,12 @@ class ChatEngine(QObject):
             # risposta (stop sbagliati) o che col ragionamento non scrivono
             self.notice.emit(self._active_id, "⚠ " + empty_answer_note(
                 bool(self._pending_think[self._think_mark:].strip())))
+        if done.get("done_reason") == "length":
+            limit = (self._payload.get("options") or {}).get("num_predict")
+            self.notice.emit(self._active_id, "⚠ " + _(
+                "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi "
+                "ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in "
+                "Impostazioni → Parametri modelli.").format(n=limit or "?"))
         for text in self._pretend_notices():
             self.notice.emit(self._active_id, text)
         self._finalize("done", format_stats(done))
@@ -1361,6 +1414,7 @@ class ChatEngine(QObject):
     def _on_failed(self, err: str) -> None:
         if self._chat_stopped or self.sender() is not self._worker:
             return
+        self._mark_activity()
         self._release_held()
         n = context_size_from_error(err)
         if n and self._payload and self._payload.get("model"):
