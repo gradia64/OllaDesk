@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import context, spreadsheet
+from . import context, document, spreadsheet
 from .file_tools import Shared, _Files, _label_path
 from .i18n import _
 from .tools import Tool, ToolError
@@ -61,9 +61,9 @@ WRITE_NOTE = (
     "current text; use write_file only for new files or to rewrite a whole short file. "
     "The user sees and approves every change: if a change is rejected, do not try the "
     "same change again. You cannot move, rename or delete files and you cannot run "
-    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet. You cannot "
-    "create other binary files (docx, pdf, images, archives): for a document write a "
-    "Markdown file. Never claim a change that a tool did not confirm."
+    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet; for a .pdf, .docx "
+    "or .odt document use write_document. You cannot create other binary files (images, "
+    "archives, presentations). Never claim a change that a tool did not confirm."
 )
 
 # con il livello «full»: anche spostare e cestinare
@@ -75,9 +75,9 @@ FULL_NOTE = (
     "of the current text; use write_file only for new files or to rewrite a whole short "
     "file. The user sees and approves every change: if a change is rejected, do not try "
     "the same change again. Move or delete only what the user asked for. You cannot run "
-    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet. You cannot "
-    "create other binary files (docx, pdf, images, archives): for a document write a "
-    "Markdown file. Never claim a change that a tool did not confirm."
+    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet; for a .pdf, .docx "
+    "or .odt document use write_document. You cannot create other binary files (images, "
+    "archives, presentations). Never claim a change that a tool did not confirm."
 )
 
 # formati binari che i modelli dicevano di aver creato (prova del 2026-11-29:
@@ -99,9 +99,12 @@ def binary_refusal(label: str, suffix: str) -> str:
     elif ext in SPREADSHEET_EXTS:
         hint = ("For a table use write_spreadsheet with a .xlsx path, or write_file with a "
                 ".csv path.")
+    elif ext in document.EXTS:
+        hint = ("For a document use write_document with the same path: it builds the "
+                + ext + " file from Markdown text.")
     elif ext in DOCUMENT_EXTS:
-        hint = ("For a document, call write_file again with a .md path: the user can "
-                "convert it to " + ext + ".")
+        hint = ("For a document use write_document with a .docx, .odt or .pdf path, or "
+                "write_file with a .md path.")
     else:
         hint = "Images, archives and other binary files cannot be created."
     return (f"'{label}' is not a text or code file: you can only write text files, "
@@ -472,8 +475,10 @@ class Request:
                 "added": added, "removed": removed,
                 # diff (o elenco) tagliato: la scheda lo dice chiaramente
                 "truncated": any(line.startswith(DIFF_CUT_MARK) for line in lines[-1:]),
-                # righe lunghe o accorciate attorno alla modifica
-                "long_lines": EXCERPT_MARK in diff or any(len(line) > LONG_LINE for line in lines),
+                # righe cambiate accorciate attorno alla modifica: le altre righe
+                # lunghe si vedono intere (vanno a capo), e un paragrafo di un
+                # documento nuovo dava l'avviso per niente (prova del 2026-12-14)
+                "long_lines": EXCERPT_MARK in diff,
                 "hidden": n_diff + n_label + n_target,
                 # spostare e cestinare chiedono sempre: niente «consenti per il resto»
                 "allow_rest": self.change.kind in ALLOW_REST_KINDS}
@@ -980,19 +985,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if len(data) > MAX_SHEET_BYTES:
             raise ToolError(f"the spreadsheet is too large ({len(data)} bytes, at most "
                             f"{MAX_SHEET_BYTES}).")
-        old = None
-        if real.exists():
-            st = real.stat()
-            if not stat.S_ISREG(st.st_mode):
-                raise ToolError(f"'{label}' is not a regular file.")
-            if st.st_size > MAX_SHEET_BYTES:
-                raise ToolError(f"'{label}' is too large to replace ({st.st_size} bytes).")
-            if not os.access(real, os.W_OK):
-                raise ToolError(f"'{label}' is read-only: it cannot be changed. Tell the user.")
-            old = real.read_bytes()
-        missing = _missing_dirs(real.parent, s.path.resolve())
-        if any(p.exists() for p in missing):
-            raise ToolError(f"the folder of '{label}' is a file.")
+        old = existing_binary(real, label)
+        check_parent(s, real, label)
         view = spreadsheet.preview(sheets)
         # la scheda di conferma è per l'utente: al posto del vecchio contenuto
         before = sheet_replaced() if old is not None else ""
@@ -1003,6 +997,52 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
                 f"{rows} rows). Formulas are saved as written: the program that opens the "
                 "file calculates them.")
+
+    def write_document(args: dict) -> str:
+        raw = args.get("path")
+        s, rel, real = targets.resolve(raw)
+        label = _label_path(s, rel)
+        ext = real.suffix.lower()
+        if ext not in document.EXTS:
+            raise ToolError(f"'{label}' must end with .pdf, .docx or .odt (for Markdown or "
+                            "plain text use write_file).")
+        content = args.get("content")
+        title = args.get("title") if isinstance(args.get("title"), str) else ""
+        try:
+            data = document.build(ext, content, title.strip()[:200] or real.stem)
+        except document.DocumentError as e:
+            raise ToolError(str(e)) from None
+        if len(data) > MAX_SHEET_BYTES:
+            raise ToolError(f"the document is too large ({len(data)} bytes, at most "
+                            f"{MAX_SHEET_BYTES}).")
+        old = existing_binary(real, label)
+        check_parent(s, real, label)
+        # la scheda mostra il Markdown che diventa il documento
+        before = sheet_replaced() if old is not None else ""
+        apply_data(s, raw, real, label, old, data, "replace" if old is not None else "create",
+                   _diff(label, before, document.preview(content)))
+        verb = "Replaced" if old is not None else "Created"
+        return f"{verb} {label} ({len(data) // 1024 or 1} KB) from the Markdown text."
+
+    def existing_binary(real: Path, label: str) -> bytes | None:
+        """Contenuto di un file binario da sostituire per intero (per l'annullamento)."""
+        if not real.exists():
+            old = None
+        else:
+            st = real.stat()
+            if not stat.S_ISREG(st.st_mode):
+                raise ToolError(f"'{label}' is not a regular file.")
+            if st.st_size > MAX_SHEET_BYTES:
+                raise ToolError(f"'{label}' is too large to replace ({st.st_size} bytes).")
+            if not os.access(real, os.W_OK):
+                raise ToolError(f"'{label}' is read-only: it cannot be changed. Tell the user.")
+            old = real.read_bytes()
+        return old
+
+    def check_parent(s: Shared, real: Path, label: str) -> None:
+        missing = _missing_dirs(real.parent, s.path.resolve())
+        if any(p.exists() for p in missing):
+            raise ToolError(f"the folder of '{label}' is a file.")
 
     def make_dirs(s: Shared, real: Path, label: str) -> None:
         """Crea `real` e le cartelle che mancano, senza seguire link."""
@@ -1224,6 +1264,24 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                                       "description": "Text, number or =formula"}}}}}},
                  "header": {"type": "boolean",
                             "description": "First row in bold (default true)"},
+             }},
+             read_only=False),
+        Tool("write_document",
+             f"Create a document file (.pdf, .docx or .odt) in the shared folders ({names}), "
+             "or replace a whole existing one, from Markdown text: headings, paragraphs, "
+             "bold, italic, links, bullet and numbered lists, tables, quotes and code blocks. "
+             "Images and page layout (headers, footers, columns) are not supported. Existing "
+             "documents cannot be edited: write the whole file again. The user approves "
+             "every file.",
+             write_document,
+             {"type": "object", "required": ["path", "content"], "properties": {
+                 "path": {"type": "string",
+                          "description": "Path ending in .pdf, .docx or .odt, starting with a "
+                                         f"shared name. Shared: {names}"},
+                 "content": {"type": "string",
+                             "description": "The whole document in Markdown"},
+                 "title": {"type": "string",
+                           "description": "Document title in the file properties (optional)"},
              }},
              read_only=False),
         Tool("make_dir",

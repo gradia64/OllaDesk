@@ -870,89 +870,93 @@ msgstr "Impossible de joindre le serveur Ollama ({host}) : {reason}"
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "téléchargement interrompu : le serveur a fermé la connexion"
 
-#: olladesk/spreadsheet.py:362
+#: olladesk/spreadsheet.py:370
 msgid "1 riga"
 msgstr "1 ligne"
 
-#: olladesk/spreadsheet.py:362
+#: olladesk/spreadsheet.py:370
 #, python-brace-format
 msgid "{n} righe"
 msgstr "{n} lignes"
 
-#: olladesk/spreadsheet.py:371
+#: olladesk/spreadsheet.py:379
 #, python-brace-format
 msgid "altre {n} righe"
 msgstr "{n} lignes de plus"
 
-#: olladesk/tools.py:194
+#: olladesk/tools.py:195
 msgid "ricerca web"
 msgstr "recherche web"
 
-#: olladesk/tools.py:195
+#: olladesk/tools.py:196
 msgid "lettura pagina"
 msgstr "lecture de page"
 
-#: olladesk/tools.py:196
+#: olladesk/tools.py:197
 msgid "elenco cartella"
 msgstr "liste du dossier"
 
-#: olladesk/tools.py:197
+#: olladesk/tools.py:198
 msgid "lettura file"
 msgstr "lecture de fichier"
 
-#: olladesk/tools.py:198
+#: olladesk/tools.py:199
 msgid "ricerca nei file"
 msgstr "recherche dans les fichiers"
 
-#: olladesk/tools.py:199
+#: olladesk/tools.py:200
 msgid "foglio di calcolo"
 msgstr "feuille de calcul"
 
-#: olladesk/tools.py:199
+#: olladesk/tools.py:200
 msgid "scrittura file"
 msgstr "écriture de fichier"
 
-#: olladesk/tools.py:200
+#: olladesk/tools.py:201
+msgid "documento"
+msgstr "document"
+
+#: olladesk/tools.py:202
 msgid "modifica file"
 msgstr "modification de fichier"
 
-#: olladesk/tools.py:201
+#: olladesk/tools.py:203
 msgid "creazione cartella"
 msgstr "création de dossier"
 
-#: olladesk/tools.py:202
+#: olladesk/tools.py:204
 msgid "spostamento file"
 msgstr "déplacement de fichier"
 
-#: olladesk/tools.py:203
+#: olladesk/tools.py:205
 msgid "eliminazione file"
 msgstr "suppression de fichier"
 
-#: olladesk/tools.py:229
+#: olladesk/tools.py:231
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr "Limite de {count} tours d'outils atteinte : le modèle répond avec ce qu'il a recueilli."
 
-#: olladesk/tools.py:233
+#: olladesk/tools.py:235
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Le modèle a utilisé l'outil {tools} jusqu'à la limite de {count} tours : il répond avec ce qu'il a recueilli."
 
-#: olladesk/tools.py:236
+#: olladesk/tools.py:238
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr "{items} et {last}"
 
-#: olladesk/tools.py:237
+#: olladesk/tools.py:239
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Le modèle a utilisé les outils {tools} jusqu'à la limite de {count} tours : il répond avec ce qu'il a recueilli."
 
-#: olladesk/tools.py:414
+#: olladesk/tools.py:418
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr "Le modèle dit avoir créé ou modifié un fichier, mais il n'a utilisé aucun outil d'écriture dans cette réponse : aucun fichier n'a été créé ni modifié."
 
-#: olladesk/tools.py:418
+#: olladesk/tools.py:422
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr "Le modèle dit avoir exécuté du code, mais il ne peut pas exécuter de commandes : rien n'a été exécuté."
 

@@ -42,10 +42,11 @@ MAX_CALLS_PER_ROUND = 8
 MAX_ARGS_CHARS = 4_000
 # i tool di scrittura portano il testo del file negli argomenti
 MAX_WRITE_ARGS_CHARS = 200_000
-LARGE_ARGS_TOOLS = frozenset({"write_file", "edit_file", "write_spreadsheet"})
+LARGE_ARGS_TOOLS = frozenset({"write_file", "edit_file", "write_spreadsheet",
+                              "write_document"})
 # tool che cambiano i file (0.5): la vista ne mostra l'esito
 WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file", "make_dir", "move_file",
-                              "delete_file", "write_spreadsheet"})
+                              "delete_file", "write_spreadsheet", "write_document"})
 # tetto del risultato di una chiamata, nel turno corrente e nel file della chat
 MAX_RESULT_CHARS = 16_000
 # nei messaggi vecchi (prima dell'ultima risposta) i risultati si accorciano:
@@ -197,6 +198,7 @@ TOOL_LABELS = {
     "read_file": N_("lettura file"),
     "search_text": N_("ricerca nei file"),
     "write_file": N_("scrittura file"), "write_spreadsheet": N_("foglio di calcolo"),
+    "write_document": N_("documento"),
     "edit_file": N_("modifica file"),
     "make_dir": N_("creazione cartella"),
     "move_file": N_("spostamento file"),
@@ -335,6 +337,8 @@ TOOL_ALIASES = {
     "write": "write_file", "create_file": "write_file", "save_file": "write_file",
     "write_xlsx": "write_spreadsheet", "create_spreadsheet": "write_spreadsheet",
     "write_excel": "write_spreadsheet", "spreadsheet": "write_spreadsheet",
+    "write_pdf": "write_document", "write_docx": "write_document",
+    "create_document": "write_document", "write_word": "write_document",
     "read": "read_file", "open_file": "read_file", "cat": "read_file",
     "edit": "edit_file", "replace": "edit_file",
     "ls": "list_files", "list_dir": "list_files", "list_directory": "list_files",

@@ -612,7 +612,8 @@ engine.send(c9h, "correggi la nota", "finto", tools="write")
 assert wait_until(lambda: not engine.busy())
 assert config.load_chat(c9h)["tools"] == "write"
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
-    "edit_file", "list_files", "make_dir", "read_file", "search_text", "write_file", "write_spreadsheet"]
+    "edit_file", "list_files", "make_dir", "read_file", "search_text", "write_document",
+    "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
     "sei un test\n\n" + write_tools.WRITE_NOTE + "\n\n" + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))
 assert "read-only" not in str(payloads[n0]["tools"])
@@ -804,7 +805,7 @@ engine.send(c9h, "modifica, sposta e cancella", "finto", tools="full")
 assert wait_until(lambda: engine.pending_change() is not None)
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "delete_file", "edit_file", "list_files", "make_dir", "move_file", "read_file",
-    "search_text", "write_file", "write_spreadsheet"]
+    "search_text", "write_document", "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
     "sei un test\n\n" + write_tools.FULL_NOTE + "\n\n"
     + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))

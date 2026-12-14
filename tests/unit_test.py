@@ -3310,6 +3310,71 @@ def test_write_spreadsheet():
     assert spreadsheet.col_name(0) == "A" and spreadsheet.col_name(27) == "AB"
 
 
+def test_write_document():
+    """ROADMAP_0_6 n. 3: .pdf, .docx e .odt dal Markdown, con conferma e
+    annullamento; le immagini non si caricano dai file locali."""
+    import zipfile
+    from olladesk import document, file_tools, tools, write_tools
+    from olladesk.context import extract_text
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+
+    md = ("# Spesa àè €\n\nTesto con **grassetto** e [link](https://example.org).\n\n"
+          "- uno\n- due\n\n1. primo\n2. secondo\n\n| A | B |\n|---|--:|\n| x & y | 2 |\n\n"
+          "![foto](/etc/hosts) <b>niente html</b>\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        seen = []
+        journal = write_tools.WriteJournal()
+        reg = tools.ToolRegistry(write_tools.make_write_tools(
+            [file_tools.Shared("doc", root, True)], lambda ch: seen.append(ch) or True, journal))
+
+        def call(**args):
+            return tools.run_call(reg, {"name": "write_document", "arguments": args})
+
+        for ext in document.EXTS:
+            out, err = call(path=f"doc/sub/spesa{ext}", content=md, title="Spesa")
+            assert not err and out.startswith("Created doc/sub/spesa" + ext), out
+        assert seen[0].kind == "create" and "+# Spesa àè €" in seen[0].diff, seen[0].diff
+        pdf = (root / "sub" / "spesa.pdf").read_bytes()
+        assert pdf.startswith(b"%PDF") and b"%%EOF" in pdf[-1024:]
+        with zipfile.ZipFile(root / "sub" / "spesa.docx") as z:
+            body = z.read("word/document.xml").decode()
+            numbering = z.read("word/numbering.xml").decode()
+            rels = z.read("word/_rels/document.xml.rels").decode()
+        assert 'w:val="Heading1"' in body and "<w:b/>" in body and "x &amp; y" in body
+        assert body.count("<w:numPr>") == 4 and numbering.count("<w:num ") == 2
+        assert "https://example.org" in rels and "[foto]" in body and "hosts" not in body
+        assert "&lt;b&gt;niente html&lt;/b&gt;" in body
+        # la tabella subito dopo l'elenco resta fuori dall'elenco (lo scrittore
+        # ODF di Qt la metteva dentro e LibreOffice la scartava)
+        with zipfile.ZipFile(root / "sub" / "spesa.odt") as z:
+            assert z.namelist()[0] == "mimetype"
+            content = z.read("content.xml").decode()
+        assert content.rindex("</text:list>") < content.index("<table:table ")
+        # OllaDesk stesso rilegge docx e odt
+        for ext in (".docx", ".odt"):
+            text = extract_text(root / "sub" / f"spesa{ext}")[0]
+            assert "Spesa àè €" in text and "secondo" in text and "x & y" in text, (ext, text)
+
+        # sostituire e annullare
+        out, err = call(path="doc/sub/spesa.docx", content="solo testo")
+        assert not err and out.startswith("Replaced"), out
+        assert seen[-1].kind == "replace"
+        journal.undo([root])
+        assert not (root / "sub").exists()
+
+        for args, msg in (({"path": "doc/x.md", "content": md}, "must end with .pdf"),
+                          ({"path": "doc/x.pdf", "content": "  "}, "not empty"),
+                          ({"path": "doc/x.pdf"}, "Markdown"),
+                          ({"path": "doc/x.pdf", "content": "x" * (document.MAX_CHARS + 1)},
+                           "too long")):
+            out, err = call(**args)
+            assert err and msg in out, (args, out)
+        assert not (root / "x.pdf").exists()
+
+
 def test_binary_files_refused_and_tool_names_suggested():
     """ROADMAP_0_6 n. 1: i file binari non si scrivono e l'errore dice cosa
     fare; un nome di tool sbagliato suggerisce quello giusto."""
@@ -3328,8 +3393,10 @@ def test_binary_files_refused_and_tool_names_suggested():
 
         for name, hint in (("tabella.xlsx", "write_spreadsheet with the same path"),
                            ("vecchio.xls", "write_spreadsheet with a .xlsx path"),
-                           ("lettera.docx", ".md"),
-                           ("relazione.pdf", ".md"), ("foto.png", "cannot be created"),
+                           ("lettera.docx", "write_document with the same path"),
+                           ("relazione.pdf", "write_document with the same path"),
+                           ("vecchia.doc", "write_document with a .docx"),
+                           ("foto.png", "cannot be created"),
                            ("archivio.zip", "cannot be created")):
             out, err = call("write_file", path=f"doc/{name}", content="x")
             assert err and "NOT created" in out and hint in out, out
@@ -3342,7 +3409,7 @@ def test_binary_files_refused_and_tool_names_suggested():
         out, err = call("web_fetch", url="https://x.test/")
         assert err and "Did you mean" not in out, out          # fetch_page assente
     for note in (write_tools.WRITE_NOTE, write_tools.FULL_NOTE):
-        assert "write_spreadsheet" in note and "Markdown" in note
+        assert "write_spreadsheet" in note and "write_document" in note
     names = ["read_file", "web_search", "fetch_page"]
     assert tools.closest_tool("web_fetch", names) == "fetch_page"
     assert tools.closest_tool("readfile", names) == "read_file"
@@ -4368,6 +4435,10 @@ def test_write_review_050():
         assert view["added"] == 1 and view["removed"] == 1
         card = message.ChangeCard(view, "dark")
         assert not card.long_note.isHidden()
+        # riga lunga in un file nuovo: si vede intera, niente avviso
+        ch = write_tools.Change("create", "p/r.md", root / "r.md",
+                                write_tools._diff("p/r.md", "", "parola " * 200 + "\n"))
+        assert not write_tools.Request(3, ch).view()["long_lines"]
         # cestinare una cartella con molte voci: elenco tagliato e detto
         (root / "molti").mkdir()
         for i in range(70):
