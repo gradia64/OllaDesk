@@ -31,7 +31,8 @@ MAX_PREVIEW_ROWS = 40         # righe di ogni foglio mostrate nella conferma
 MAX_PREVIEW_CELL = 24         # caratteri di una cella nell'anteprima
 _BAD_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
 # caratteri che l'XML 1.0 non ammette (tranne tab, a capo e ritorno)
-_BAD_XML_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+_BAD_XML_CHARS = dict.fromkeys([c for c in range(0x20) if c not in (0x09, 0x0A, 0x0D)]
+                               + [0xFFFE, 0xFFFF])
 # riferimenti di cella (A1, $B$2, A1:C3), fuori dalle stringhe della formula
 _REF_RE = re.compile(r"(?<![A-Za-z0-9_.])(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?"
                      r"(?![A-Za-z0-9_(])")
@@ -66,7 +67,7 @@ def normalize(raw_sheets) -> list[dict]:
                              "only {name, rows}. For more sheets put one object per sheet in "
                              "the sheets list.")
         name = str(sh.get("name") or f"Sheet{n}").strip()
-        name = _BAD_SHEET_CHARS.sub("_", _BAD_XML_CHARS.sub("", name)).strip("'")[:31] \
+        name = _BAD_SHEET_CHARS.sub("_", name.translate(_BAD_XML_CHARS)).strip("'")[:31] \
             or f"Sheet{n}"
         if name.lower() in names:
             raise SheetError(f"two sheets are named '{name}': sheet names must be different.")
@@ -96,7 +97,7 @@ def _cell(value, sheet: str, row: int):
     if isinstance(value, float) and value != value or value in (float("inf"), float("-inf")):
         return str(value)
     if isinstance(value, str):
-        value = _BAD_XML_CHARS.sub("", value)
+        value = value.translate(_BAD_XML_CHARS)
         if len(value) > MAX_CELL_CHARS:
             raise SheetError(f"sheet '{sheet}', row {row}: a cell is too long "
                              f"({len(value)} characters, at most {MAX_CELL_CHARS}).")
