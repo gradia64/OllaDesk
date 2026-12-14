@@ -81,7 +81,7 @@ Lizenz: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   Ein **optionaler Reserve-Provider** (Standard: keiner; niemals derselbe wie der Haupt-Provider) wird versucht, wenn der Haupt-Provider fehlschlägt oder nichts findet, und eine Notiz im Chat sagt, welcher geantwortet hat. Die Nachricht erscheint sofort in der Chat, während die Suche läuft.
   Als Abfrage wird nur die erste Zeile der Nachricht verwendet (maximal 200 Zeichen), nicht der gesamte Text. Die Anzahl der Ergebnisse ist konfigurierbar. Die Ergebnisse werden von der GUI in den Prompt injiziert (e2e verifiziert); mit eingeschalteten Werkzeugen (🔧) und einem Modell, das sie unterstützt, sucht dagegen das Modell selbst, wenn es nötig ist (siehe oben).
 - **Ollama-Aktualisierungen**: beim Start höchstens einmal am Tag prüft die App das letzte Release auf GitHub; ist es neuer als der verwendete Server, zeigt die Statusanzeige oben rechts «⬆ Version». Ein Klick darauf öffnet das Menü mit der **Aktualisierung per Klick** über das offizielle Skript (ausgeführt mit `pkexec`, also mit dem Administratorpasswort von KDE), den Modellen und der Serveradresse. Dieselbe Prüfung ist in Einstellungen → Aktualisierungen, wo sich die Prüfung beim Start abschalten lässt. Nur mit einem Ollama-Server auf diesem Rechner.
-- **OllaDesk-Aktualisierungen**: beim Start, höchstens einmal am Tag, prüft die App auf GitHub, ob eine neue Version erschienen ist, und zeigt in dem Fall einen Hinweis in der oberen Leiste mit Anweisungen, die zur Installationsart passen (.deb, AUR, AppImage, pip oder Quellen). Nur ein Hinweis: kein automatischer Download und keine Installation. Eine Version kann übersprungen, manuell geprüft oder die Prüfung in Einstellungen → Aktualisierungen deaktiviert werden.
+- **OllaDesk-Aktualisierungen**: beim Start, höchstens einmal am Tag, prüft die App auf GitHub, ob eine neue Version erschienen ist, und zeigt in dem Fall einen Hinweis in der oberen Leiste mit Anweisungen, die zur Installationsart passen (.deb, .rpm, AUR, AppImage, pip oder Quellen). Nur ein Hinweis: kein automatischer Download und keine Installation. Eine Version kann übersprungen, manuell geprüft oder die Prüfung in Einstellungen → Aktualisierungen deaktiviert werden.
 - **Einstellungen** (Seiten Allgemein, Erscheinungsbild, Websuche, Aktualisierungen, Hilfe und Info, im Menü links; F1 öffnet die Hilfe mit den wichtigsten Funktionen und Tastenkürzeln; Info enthält Versionen, Lizenz, Links und «Systeminformationen kopieren» für Fehlermeldungen): URL des Ollama-Servers, dunkles/helles/**System**-Thema (folgt KDE Plasma, auch live beim Wechsel), Schriftgröße, Streaming an/aus, Senden mit Enter, Uhrzeit in Nachrichten, Beispielfragen auf der Startseite (ausblendbar), Tray-Icon, Menge des Kontexts, der an das Modell gesendet wird, automatische Archivierung inaktiver Chats, Standard-Systemprompt, Ergebnisse der Websuche.
 - **Einstellungen → «Modellparameter»**: separates Parameterprofil für jedes Modell (Temperatur, top_k, top_p, min_p, num_ctx, num_predict, Wiederholungs-/Präsenz-/Frequenz-Strafe, Seed, Stop-Sequenzen, mirostat, num_gpu, num_thread…). Nur die angehakten Parameter werden an Ollama gesendet: die anderen bleiben bei den Server-Standards. Jedes Profil kann **gespeichert** und mit einem Klick **auf die Standardwerte zurückgesetzt** werden. Ohne num_ctx gilt das Kontextfenster des Servers (zum Beispiel `OLLAMA_CONTEXT_LENGTH`): OllaDesk liest es nach der ersten Antwort aus Ollama und warnt damit, wenn eine Anfrage zu lang ist, wobei auch die Definitionen der Werkzeuge mitzählen; bis dahin sagt der Hinweis, dass das Fenster noch nicht bekannt ist. Lehnt Ollama eine Anfrage ab, die das Fenster überschreitet, sagt die Meldung das und rät, num_ctx zu erhöhen; eine Antwort, die ohne Text endet, bekommt einen Hinweis statt einer leeren Blase.
 - Verbindungsstatus immer sichtbar (grün/rot) mit automatischer Neuprüfung alle 30 s.
@@ -147,7 +147,7 @@ rm -r squashfs-root
 
 Die Releases bis 0.5.2 enthielten ein Flatpak-Bundle
 (`OllaDesk-<version>.flatpak`). Ab 0.6 wird es nicht mehr gebaut, und OllaDesk
-kommt nicht auf Flathub: Verwenden Sie die AppImage, das `.deb` oder das AUR-Paket.
+kommt nicht auf Flathub: Verwenden Sie die AppImage, das `.deb`, das `.rpm` oder das AUR-Paket.
 
 Wenn Sie das Bundle installiert haben, liegen Chats und Einstellungen in
 `~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`. Um sie zu behalten,
@@ -166,6 +166,33 @@ Gekoppelte Telefone kommen mit dem Ordner mit, und der API-Schlüssel liegt
 bereits im Schlüsselbund des Systems. Eingefügte Bilder alter Chats werden
 weiterhin aus dem Flatpak-Ordner gelesen: `flatpak uninstall` lässt ihn
 bestehen, löschen Sie ihn nicht.
+
+## Installation auf Fedora und openSUSE
+
+Laden Sie `olladesk-<Version>-1.noarch.rpm` aus der neuesten
+[Release auf GitHub](https://github.com/gradia64/OllaDesk/releases/latest)
+herunter und installieren Sie es: Die Abhängigkeiten (Python 3.10+, PySide6
+und das SVG-Plugin von Qt) kommen aus den Paketquellen der Distribution. Ein
+einziges Paket für Fedora, openSUSE Tumbleweed und Leap 16; Leap 15.6 ist zu
+alt (Python 3.6).
+
+```bash
+sudo dnf install ./olladesk-*-1.noarch.rpm                           # Fedora
+sudo zypper install --allow-unsigned-rpm ./olladesk-*-1.noarch.rpm    # openSUSE
+```
+
+Das Paket enthält keine eigene Signatur, deshalb verlangt zypper
+`--allow-unsigned-rpm`: Prüfen Sie die `.sig`-Datei wie weiter unten im
+Abschnitt zu Debian beschrieben. Es installiert dieselben Dateien wie das
+`.deb`; deinstallieren mit `sudo dnf remove olladesk` oder
+`sudo zypper remove olladesk`.
+
+Paket bauen und ausprobieren (benötigt git und docker):
+
+```bash
+scripts/build-rpm.sh        # erzeugt dist/olladesk-<Version>-1.noarch.rpm
+scripts/test-rpm.sh         # installiert und startet es auf Fedora und openSUSE
+```
 
 ## Installation auf Debian
 
@@ -307,7 +334,7 @@ python3 tests/sync_test.py            # Live-Synchronisation Telefon-PC (ohne Ne
 python3 tests/companion_models_test.py  # Web-Companion: Modelle herunterladen und löschen (ohne Netz)
 ```
 
-Die CI (`.github/workflows/release.yml`) führt Unit-Tests und Offline-Tests bei jedem Push und Pull Request aus; bei Tags `v*` baut sie Tarball, `.deb`, AppImage und Arch-Paket, signiert sie und veröffentlicht die GitHub-Release (AUR veröffentlicht der Maintainer mit `scripts/aur-release.sh`). Die AppImage wird mit `packaging/appimage/smoke-test.sh` getestet, das die Offline-Tests mit ihrem Python ausführt. Details für Veröffentlichende: [packaging/README.md](packaging/README.md).
+Die CI (`.github/workflows/release.yml`) führt Unit-Tests und Offline-Tests bei jedem Push und Pull Request aus; bei Tags `v*` baut sie Tarball, `.deb`, `.rpm`, AppImage und Arch-Paket, signiert sie und veröffentlicht die GitHub-Release (AUR veröffentlicht der Maintainer mit `scripts/aur-release.sh`). Die AppImage wird mit `packaging/appimage/smoke-test.sh` getestet, das die Offline-Tests mit ihrem Python ausführt. Details für Veröffentlichende: [packaging/README.md](packaging/README.md).
 
 Zum Lesen von PDFs als Anhänge:
 
@@ -374,8 +401,8 @@ tests/companion_client.py   HTTP/SSE-Client für die Companion-Tests
 tests/release_tools_test.py Release-Skripte (Schlüssel und temporäre Repositorys)
 io.github.gradia64.OllaDesk.desktop  Eintrag für das Anwendungsmenü (App-ID)
 io.github.gradia64.OllaDesk.metainfo.xml  AppStream-Metadaten (Softwarezentren)
-packaging/                  gemeinsame Dateien für .deb/Arch, PKGBUILD-Vorlage, AppImage, Release-Schlüssel
-scripts/                    Build (.deb, AppImage, Quellen, Arch), Signatur, AUR-Veröffentlichung,
+packaging/                  gemeinsame Dateien für .deb/Arch, rpm-Spec, PKGBUILD-Vorlage, AppImage, Release-Schlüssel
+scripts/                    Build (.deb, .rpm, AppImage, Quellen, Arch), Signatur, AUR-Veröffentlichung,
                             Web-Icons, Screenshots (docs/screenshots/, für AppStream),
                             i18n (Aktualisierung/Prüfung der gettext-Kataloge)
 ```

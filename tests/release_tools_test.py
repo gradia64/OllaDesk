@@ -484,6 +484,10 @@ def test_workflow_verifica_il_tag_e_isola_i_secret(tmp, keys):
     assert "verify" in jobs["appimage"].split("\n")[0]
     assert "smoke-test.sh" in jobs["appimage"]
     assert "appimage" in jobs["publish"].split("\n")[0] and "name: appimage" in jobs["publish"]
+    # l'rpm: costruito, provato su Fedora e openSUSE, firmato in publish
+    assert "verify" in jobs["rpm"].split("\n")[0]
+    assert "scripts/build-rpm.sh" in jobs["rpm"] and "scripts/test-rpm.sh" in jobs["rpm"]
+    assert "rpm" in jobs["publish"].split("\n")[0] and "name: rpm" in jobs["publish"]
     # niente più bundle Flatpak (dal 2026-12-01)
     assert "flatpak" not in jobs and "flatpak" not in text.lower()
     # nessun job firma tag o esporta chiavi
@@ -498,6 +502,21 @@ def test_workflow_verifica_il_tag_e_isola_i_secret(tmp, keys):
     # ogni action esterna è fissata per SHA
     for ref in re.findall(r"uses:\s*([^\s#]+)", text):
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), ref
+
+
+def test_spec_rpm_come_il_deb(tmp, keys):
+    """La spec rpm installa gli stessi file del .deb, con il marcatore «rpm»
+    e dipendenze valide su Fedora e openSUSE (verificate nei container)."""
+    spec = (ROOT / "packaging/rpm/olladesk.spec.in").read_text(encoding="utf-8")
+    deb = (ROOT / "scripts/build-deb.sh").read_text(encoding="utf-8")
+    for path in ("io.github.gradia64.OllaDesk.desktop", "io.github.gradia64.OllaDesk.svg",
+                 "io.github.gradia64.OllaDesk.metainfo.xml", "launcher.py", "olladesk.1"):
+        assert path in deb and path in spec, path
+    assert "printf 'rpm\\n'" in spec and "BuildArch:      noarch" in spec
+    for req in ("/usr/bin/python3", "python(abi) >= 3.10", "python3-pyside6",
+                "(qt6-qtsvg or libQt6Svg6)"):
+        assert re.search(rf"^Requires:\s+{re.escape(req)}$", spec, re.M), req
+    assert set(re.findall(r"@(\w+)@", spec)) == {"VERSION", "DATE", "CHANGELOG_DATE"}
 
 
 def test_ruoli_delle_chiavi_coerenti_con_la_chiave_pubblica(tmp, keys):
@@ -560,3 +579,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

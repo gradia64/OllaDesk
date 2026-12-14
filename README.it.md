@@ -284,7 +284,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 - **Aggiornamenti di OllaDesk**: all'avvio, al massimo una volta al giorno,
   l'app controlla su GitHub se è uscita una nuova versione e, in quel caso,
   mostra un avviso nella barra superiore con le istruzioni adatte a come è
-  stata installata (.deb, AUR, AppImage, pip o sorgenti). Solo un avviso: nessun
+  stata installata (.deb, .rpm, AUR, AppImage, pip o sorgenti). Solo un avviso: nessun
   download né installazione automatica. Si può saltare una versione, verificare
   a mano o disattivare il controllo in Impostazioni → Aggiornamenti.
 - **Impostazioni** (pagine Generale, Aspetto, Ricerca web, Aggiornamenti, Aiuto e Info, scelte dal menu a sinistra; F1 apre l'Aiuto, con le funzioni principali e le scorciatoie; Info ha versioni, licenza, collegamenti e «Copia informazioni di sistema» per le segnalazioni): URL del server Ollama, tema
@@ -407,7 +407,7 @@ GNOME Keyring altrove). Solo x86_64: niente build per ARM.
 
 Le release fino alla 0.5.2 includevano un bundle Flatpak
 (`OllaDesk-<versione>.flatpak`). Dalla 0.6 non si costruisce più e OllaDesk
-non andrà su Flathub: usa l'AppImage, il `.deb` o il pacchetto AUR.
+non andrà su Flathub: usa l'AppImage, il `.deb`, l'`.rpm` o il pacchetto AUR.
 
 Se avevi installato il bundle, chat e impostazioni sono in
 `~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`. Per tenerle,
@@ -426,6 +426,31 @@ I telefoni abbinati seguono la cartella e la chiave API è già nel portachiavi
 di sistema. Le immagini incollate nelle vecchie chat si leggono ancora dalla
 cartella del Flatpak: `flatpak uninstall` la lascia al suo posto, non
 cancellarla.
+
+## Installazione su Fedora e openSUSE
+
+Scarica `olladesk-<versione>-1.noarch.rpm` dall'ultima
+[release su GitHub](https://github.com/gradia64/OllaDesk/releases/latest)
+e installalo: le dipendenze (Python 3.10+, PySide6 e il plugin SVG di Qt)
+arrivano dai repository della distribuzione. Un solo pacchetto per Fedora,
+openSUSE Tumbleweed e Leap 16; Leap 15.6 è troppo vecchia (Python 3.6).
+
+```bash
+sudo dnf install ./olladesk-*-1.noarch.rpm                           # Fedora
+sudo zypper install --allow-unsigned-rpm ./olladesk-*-1.noarch.rpm    # openSUSE
+```
+
+Il pacchetto non ha la firma al suo interno, per questo zypper chiede
+`--allow-unsigned-rpm`: controlla il file `.sig` come spiegato più sotto nella
+sezione su Debian. Installa gli stessi file del `.deb`; per disinstallarlo
+`sudo dnf remove olladesk` o `sudo zypper remove olladesk`.
+
+Per costruire e provare il pacchetto (servono git e docker):
+
+```bash
+scripts/build-rpm.sh        # produce dist/olladesk-<versione>-1.noarch.rpm
+scripts/test-rpm.sh         # lo installa e lo avvia su Fedora e openSUSE
+```
 
 ## Installazione su Debian
 
@@ -599,8 +624,8 @@ python3 tests/companion_models_test.py  # companion web: scarica ed elimina mode
 ```
 
 La CI (`.github/workflows/release.yml`) esegue unit test e test offline a ogni
-push e pull request; sui tag `v*` costruisce tarball, `.deb`, AppImage
-e pacchetto Arch, li firma e pubblica la release GitHub (AUR lo pubblica il maintainer con `scripts/aur-release.sh`). L'AppImage si
+push e pull request; sui tag `v*` costruisce tarball, `.deb`, `.rpm`,
+AppImage e pacchetto Arch, li firma e pubblica la release GitHub (AUR lo pubblica il maintainer con `scripts/aur-release.sh`). L'AppImage si
 prova con `packaging/appimage/smoke-test.sh`, che esegue i test offline con
 il suo Python. Dettagli per chi pubblica:
 [packaging/README.md](packaging/README.md).
@@ -670,8 +695,8 @@ tests/companion_client.py   client HTTP/SSE per i test della companion
 tests/release_tools_test.py script di rilascio (chiavi e repository temporanei)
 io.github.gradia64.OllaDesk.desktop  voce per il menu applicazioni (ID dell'app)
 io.github.gradia64.OllaDesk.metainfo.xml  metadati AppStream (centri software)
-packaging/                  file comuni .deb/Arch, modello PKGBUILD, AppImage, chiave di release
-scripts/                    build (.deb, AppImage, sorgenti, Arch), firma, pubblicazione AUR,
+packaging/                  file comuni .deb/Arch, spec rpm, modello PKGBUILD, AppImage, chiave di release
+scripts/                    build (.deb, .rpm, AppImage, sorgenti, Arch), firma, pubblicazione AUR,
                             icone web, screenshot (docs/screenshots/, per AppStream),
                             i18n (aggiornamento/controllo cataloghi gettext)
 ```

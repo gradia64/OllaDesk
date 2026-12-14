@@ -1010,7 +1010,7 @@ def test_app_update_install_method_and_hint():
     assert app_update.install_method(pkg) == "pip"
     (d / ".git").mkdir()
     assert app_update.install_method(pkg) == "source"
-    for m in ("deb", "arch", "flatpak", "flathub"):
+    for m in ("deb", "rpm", "arch", "flatpak", "flathub"):
         (pkg / app_update.MARKER_NAME).write_text(m + "\n", encoding="utf-8")
         assert app_update.install_method(pkg) == m
     assert "flatpak update io.github.gradia64.OllaDesk" in app_update.update_hint("flathub", "0.4.0")
@@ -1020,6 +1020,8 @@ def test_app_update_install_method_and_hint():
     assert app_update.install_method(pkg) == "source"
     assert "olladesk_0.2.3_all.deb" in app_update.update_hint("deb", "0.2.3")
     assert "AUR" in app_update.update_hint("arch", "0.2.3")
+    hint = app_update.update_hint("rpm", "0.6.0")
+    assert "dnf install ./olladesk-0.6.0-1.noarch.rpm" in hint and "--allow-unsigned-rpm" in hint
     assert app_update.download_page("arch") == app_update.AUR_PAGE
     assert app_update.download_page("deb") == app_update.RELEASES_PAGE
 

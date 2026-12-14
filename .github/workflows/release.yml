@@ -179,6 +179,33 @@ jobs:
           name: appimage
           path: dist/*.AppImage
 
+  rpm:
+    needs: [test, verify]
+    # come dist: sui tag dopo verify, a mano senza
+    if: >-
+      !cancelled() && needs.test.result == 'success'
+      && (needs.verify.result == 'success'
+          || (github.event_name == 'workflow_dispatch' && needs.verify.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0   # tarball dal commit e SOURCE_DATE_EPOCH
+
+      # un solo noarch per Fedora e openSUSE, costruito in un container
+      # Fedora dal tarball dei sorgenti; rpmlint senza errori
+      - name: Pacchetto rpm
+        run: scripts/build-rpm.sh
+
+      # dipendenze dai repository di ogni distribuzione e avvio offscreen
+      - name: Installazione su Fedora, openSUSE Tumbleweed e Leap 16
+        run: scripts/test-rpm.sh
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: rpm
+          path: dist/*.rpm
+
   arch:
     needs: verify
     runs-on: ubuntu-24.04
@@ -204,7 +231,7 @@ jobs:
             build/aur/.SRCINFO
 
   publish:
-    needs: [dist, arch, appimage]
+    needs: [dist, arch, appimage, rpm]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     # unico job con i secret, e solo dopo l'approvazione del maintainer:
@@ -240,6 +267,11 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         with:
           name: appimage
+          path: dist/
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: rpm
           path: dist/
 
       - name: Firma degli artefatti con la sottochiave della CI

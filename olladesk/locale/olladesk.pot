@@ -8,41 +8,46 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Source-Language: it\n"
 
-#: olladesk/app_update.py:103
+#: olladesk/app_update.py:100
+msgid "Aggiorna dal pacchetto AUR «olladesk» con il tuo helper (es. yay -Syu olladesk) oppure ricostruiscilo con makepkg."
+msgstr ""
+
+#: olladesk/app_update.py:107
+#, python-brace-format
+msgid "Scarica OllaDesk-{version}-{machine}.AppImage dalla pagina della release, rendilo eseguibile (chmod +x) e usalo al posto dell'AppImage attuale{where}."
+msgstr ""
+
+#: olladesk/app_update.py:113
 #, python-brace-format
 msgid "Installa il bundle Flatpak della versione {version} con: flatpak install --user OllaDesk-{version}.flatpak (oppure flatpak update, se l'hai installato da un repository)."
 msgstr ""
 
-#: olladesk/app_update.py:108
+#: olladesk/app_update.py:118
 msgid "Aggiorna da Discover o GNOME Software, oppure con: flatpak update io.github.gradia64.OllaDesk"
 msgstr ""
 
-#: olladesk/app_update.py:111
+#: olladesk/app_update.py:121
 msgid "Aggiorna il checkout: git pull, poi riavvia OllaDesk."
 msgstr ""
 
-#: olladesk/app_update.py:112
+#: olladesk/app_update.py:122
 msgid "Aggiorna il pacchetto Python: pipx upgrade olladesk (oppure pip install -U)."
 msgstr ""
 
-#: olladesk/app_update.py:202
+#: olladesk/app_update.py:212
 #: olladesk/updater.py:136
 #, python-brace-format
 msgid "GitHub non raggiungibile ({reason})"
 msgstr ""
 
-#: olladesk/app_update.py:85
+#: olladesk/app_update.py:86
 #, python-brace-format
 msgid "Scarica olladesk_{version}_all.deb dalla pagina della release e installalo con: sudo apt install ./olladesk_{version}_all.deb"
 msgstr ""
 
-#: olladesk/app_update.py:90
-msgid "Aggiorna dal pacchetto AUR «olladesk» con il tuo helper (es. yay -Syu olladesk) oppure ricostruiscilo con makepkg."
-msgstr ""
-
-#: olladesk/app_update.py:97
+#: olladesk/app_update.py:93
 #, python-brace-format
-msgid "Scarica OllaDesk-{version}-{machine}.AppImage dalla pagina della release, rendilo eseguibile (chmod +x) e usalo al posto dell'AppImage attuale{where}."
+msgid "Scarica olladesk-{version}-1.noarch.rpm dalla pagina della release e installalo con: sudo dnf install ./olladesk-{version}-1.noarch.rpm (Fedora) oppure sudo zypper install --allow-unsigned-rpm ./olladesk-{version}-1.noarch.rpm (openSUSE)"
 msgstr ""
 
 #: olladesk/companion.py:1007

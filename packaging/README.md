@@ -62,19 +62,21 @@ esegue, in ordine:
 | `verify`  | il tag è annotato e firmato dalla sottochiave dei tag (`scripts/verify-tag.sh`); tag = `__version__`; note di rilascio presenti (`scripts/release-notes.sh`) |
 | `dist`    | tarball sorgente, `.deb`, lintian. Niente firme: qui non ci sono secret |
 | `appimage` | `scripts/build-appimage.sh`, poi `packaging/appimage/smoke-test.sh`: controlli con il Python dell'AppImage, test offline, avvio offscreen e su X11 (xvfb). SHA-256 nel riepilogo del job, da confrontare con una build locale |
+| `rpm`     | `scripts/build-rpm.sh`: un solo noarch per Fedora e openSUSE, costruito in un container `fedora:43` dal tarball sorgente, rpmlint senza errori; poi `scripts/test-rpm.sh`: installazione con le dipendenze dei repository e avvio offscreen su Fedora 43, openSUSE Tumbleweed e Leap 16 |
 | `arch`    | in un container `archlinux:base-devel`: PKGBUILD che clona il tag da GitHub e ne **verifica la firma**, `check()`, namcap, installazione e avvio di prova |
 | `publish` | **attende la tua approvazione** (environment `release`), poi: firma di tutti gli artefatti con la sottochiave della CI, release GitHub con la descrizione da `packaging/release-notes/X.Y.Z.md` |
 
 AUR si pubblica dopo, dalla macchina del maintainer (`scripts/aur-release.sh`, passo 4 del rilascio).
 
 Solo `publish` vede i secret. Avviato a mano (`workflow_dispatch`) il
-workflow esegue `test`, `dist` e `appimage`: `verify`, `arch` e `publish` servono un tag.
+workflow esegue `test`, `dist`, `appimage` e `rpm`: `verify`, `arch` e `publish` servono un tag.
 
 File allegati alla release:
 
 ```
 olladesk-X.Y.Z.tar.gz             sorgenti del tag (git archive)
 olladesk_X.Y.Z_all.deb            pacchetto Debian
+olladesk-X.Y.Z-1.noarch.rpm       pacchetto per Fedora e openSUSE (senza firma interna)
 olladesk-X.Y.Z-1-any.pkg.tar.zst  pacchetto Arch (lo stesso che AUR costruisce)
 OllaDesk-X.Y.Z-x86_64.AppImage    AppImage
 *.sig                             firma GPG staccata di ciascun file
@@ -82,9 +84,13 @@ SHA256SUMS, SHA256SUMS.sig        checksum di tutto, firmati
 olladesk-release-key.asc          chiave pubblica di release
 ```
 
-In tutto 11 file. Fino alla 0.5.2 c'era anche il bundle Flatpak
-(`OllaDesk-X.Y.Z.flatpak` e la sua firma, 13 file): tolto il 2026-12-01
-insieme al progetto di Flathub.
+In tutto 13 file dalla 0.6, con l'rpm e la sua firma. Fino alla 0.5.2
+c'era il bundle Flatpak (`OllaDesk-X.Y.Z.flatpak` e la sua firma, sempre 13
+file, 11 senza): tolto il 2026-12-01 insieme al progetto di Flathub.
+
+L'rpm non ha la firma interna (`rpm --checksig`): la garanzia è il `.sig`
+staccato, come per gli altri file. Per questo zypper chiede
+`--allow-unsigned-rpm`; dnf installa un file locale senza controllarla.
 
 ## Configurazione (una volta sola)
 
@@ -335,6 +341,8 @@ Tutti gli script funzionano anche in locale, con gli stessi risultati della CI.
 | `scripts/build-source.sh [commit]` | `dist/olladesk-X.Y.Z.tar.gz` da `git archive` (riproducibile) |
 | `scripts/build-deb.sh` | `dist/olladesk_X.Y.Z_all.deb` (riproducibile) |
 | `scripts/build-appimage.sh [--lock]` | `dist/OllaDesk-X.Y.Z-x86_64.AppImage` (riproducibile; dipendenze in `packaging/appimage/`, `--lock` rigenera gli hash) |
+| `scripts/build-rpm.sh` | `dist/olladesk-X.Y.Z-1.noarch.rpm` da `packaging/rpm/olladesk.spec.in`, in un container Fedora (servono git e docker); rpmlint |
+| `scripts/test-rpm.sh [immagine…]` | installazione e avvio dell'rpm in container Fedora e openSUSE |
 | `scripts/sign-release.sh [dir]` | firme `.sig` + `SHA256SUMS` con la sottochiave della CI; verifica con la sola chiave pubblica del repository |
 | `scripts/prepare-aur.sh` | `build/aur/PKGBUILD` da `packaging/arch/PKGBUILD.in` |
 | `scripts/build-arch.sh` | build dal tag firmato e controlli del pacchetto Arch (come root in un container Arch) |
@@ -346,6 +354,7 @@ essere già pubblicato):
 
 ```bash
 scripts/build-source.sh && scripts/build-deb.sh
+scripts/build-rpm.sh && scripts/test-rpm.sh
 scripts/sign-release.sh           # serve la sottochiave della CI nel portachiavi
 scripts/prepare-aur.sh
 docker run --rm -v "$PWD":/src -w /src archlinux:base-devel scripts/build-arch.sh

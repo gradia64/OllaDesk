@@ -82,7 +82,7 @@ Licence : **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   Un **fournisseur de réserve** facultatif (par défaut : aucun ; jamais le même que le principal) est essayé lorsque le principal échoue ou ne trouve rien, et une note dans la discussion indique lequel a répondu. Le message apparaît dans la discussion tout de suite, pendant que la recherche est en cours.
   Comme requête on utilise seulement la première ligne du message (maximum 200 caractères), pas tout le texte. Le nombre de résultats est configurable. Les résultats sont injectés dans le prompt par la GUI (vérifié e2e) ; avec les Outils (🔧) activés et un modèle qui les prend en charge, c'est en revanche le modèle qui cherche quand il en a besoin (voir plus haut).
 - **Mises à jour d'Ollama** : au démarrage, au plus une fois par jour, l'application vérifie la dernière release sur GitHub ; si elle est plus récente que le serveur utilisé, l'indicateur d'état en haut à droite affiche « ⬆ version ». Un clic sur l'indicateur ouvre le menu avec la **mise à jour en un clic** via le script officiel (exécuté avec `pkexec`, donc avec le mot de passe administrateur de KDE), les modèles et l'adresse du serveur. La même vérification est dans Paramètres → Mises à jour, où l'on désactive le contrôle au démarrage. Seulement avec un serveur Ollama sur cet ordinateur.
-- **Mises à jour d'OllaDesk** : au démarrage, au maximum une fois par jour, l'application vérifie sur GitHub si une nouvelle version est sortie et, dans ce cas, affiche un avertissement dans la barre supérieure avec les instructions adaptées à la façon dont elle a été installée (.deb, AUR, AppImage, pip ou sources). Simple avertissement : aucun téléchargement ni installation automatique. On peut ignorer une version, vérifier à la main ou désactiver le contrôle dans Paramètres → Mises à jour.
+- **Mises à jour d'OllaDesk** : au démarrage, au maximum une fois par jour, l'application vérifie sur GitHub si une nouvelle version est sortie et, dans ce cas, affiche un avertissement dans la barre supérieure avec les instructions adaptées à la façon dont elle a été installée (.deb, .rpm, AUR, AppImage, pip ou sources). Simple avertissement : aucun téléchargement ni installation automatique. On peut ignorer une version, vérifier à la main ou désactiver le contrôle dans Paramètres → Mises à jour.
 - **Paramètres** (pages Général, Apparence, Recherche web, Mises à jour, Aide et À propos, choisies dans le menu de gauche ; F1 ouvre l'Aide, avec les fonctions principales et les raccourcis ; À propos contient les versions, la licence, les liens et « Copier les informations système » pour les signalements) : URL du serveur Ollama, thème sombre/clair/**système** (suit KDE Plasma, même à chaud quand on le change), taille de la police, streaming on/off, envoi avec Entrée, heure dans les messages, exemples de questions sur la page d'accueil (masquables), icône dans la zone de notification, quantité de contexte envoyée au modèle, archivage automatique des discussions inactives, prompt système par défaut, résultats de recherche web.
 - **Paramètres → « Paramètres des modèles »** : profil de paramètres distinct pour chaque modèle (température, top_k, top_p, min_p, num_ctx, num_predict, pénalités de répétition/présence/fréquence, seed, séquences d'arrêt, mirostat, num_gpu, num_thread…). Seuls les paramètres cochés sont envoyés à Ollama : les autres restent aux valeurs par défaut du serveur. Chaque profil peut être **sauvegardé** et **rétabli aux valeurs par défaut** d'un clic. Sans num_ctx, la fenêtre de contexte est celle du serveur (par exemple `OLLAMA_CONTEXT_LENGTH`) : OllaDesk la lit depuis Ollama après la première réponse et l'utilise pour avertir quand une requête est trop longue, en comptant aussi les définitions des outils ; jusque-là, l'avertissement indique que la fenêtre n'est pas encore connue. Quand Ollama refuse une requête qui dépasse la fenêtre, le message le dit et conseille d'augmenter num_ctx ; une réponse qui se termine sans texte reçoit un avertissement au lieu d'une bulle vide.
 - État de la connexion toujours visible (vert/rouge) avec revérification automatique toutes les 30 s.
@@ -148,7 +148,7 @@ rm -r squashfs-root
 
 Les releases jusqu'à la 0.5.2 incluaient un bundle Flatpak
 (`OllaDesk-<version>.flatpak`). Depuis la 0.6 il n'est plus construit et
-OllaDesk n'ira pas sur Flathub : utilisez l'AppImage, le `.deb` ou le paquet AUR.
+OllaDesk n'ira pas sur Flathub : utilisez l'AppImage, le `.deb`, le `.rpm` ou le paquet AUR.
 
 Si vous aviez installé le bundle, conversations et réglages sont dans
 `~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`. Pour les garder,
@@ -167,6 +167,31 @@ Les téléphones appairés suivent le dossier, et la clé API est déjà dans le
 trousseau du système. Les images collées dans les anciennes conversations se
 lisent encore depuis le dossier du Flatpak : `flatpak uninstall` le laisse en
 place, ne le supprimez pas.
+
+## Installation sur Fedora et openSUSE
+
+Téléchargez `olladesk-<version>-1.noarch.rpm` depuis la dernière
+[release sur GitHub](https://github.com/gradia64/OllaDesk/releases/latest)
+et installez-le : les dépendances (Python 3.10+, PySide6 et le plugin SVG de
+Qt) viennent des dépôts de la distribution. Un seul paquet pour Fedora,
+openSUSE Tumbleweed et Leap 16 ; Leap 15.6 est trop ancienne (Python 3.6).
+
+```bash
+sudo dnf install ./olladesk-*-1.noarch.rpm                           # Fedora
+sudo zypper install --allow-unsigned-rpm ./olladesk-*-1.noarch.rpm    # openSUSE
+```
+
+Le paquet ne contient pas de signature, c'est pourquoi zypper demande
+`--allow-unsigned-rpm` : vérifiez le fichier `.sig` comme expliqué plus bas
+dans la section sur Debian. Il installe les mêmes fichiers que le `.deb` ;
+pour le désinstaller, `sudo dnf remove olladesk` ou `sudo zypper remove olladesk`.
+
+Pour construire et essayer le paquet (git et docker nécessaires) :
+
+```bash
+scripts/build-rpm.sh        # produit dist/olladesk-<version>-1.noarch.rpm
+scripts/test-rpm.sh         # l'installe et le lance sur Fedora et openSUSE
+```
 
 ## Installation sur Debian
 
@@ -308,7 +333,7 @@ python3 tests/sync_test.py            # synchronisation téléphone-PC en direct
 python3 tests/companion_models_test.py  # companion web : télécharge et supprime des modèles (hors ligne)
 ```
 
-La CI (`.github/workflows/release.yml`) exécute les tests unitaires et les tests hors ligne à chaque push et pull request ; sur les tags `v*` elle construit tarball, `.deb`, AppImage et paquet Arch, les signe et publie la release GitHub (AUR, c'est le maintainer qui le publie avec `scripts/aur-release.sh`). L'AppImage se teste avec `packaging/appimage/smoke-test.sh`, qui exécute les tests hors ligne avec son Python. Détails pour qui publie : [packaging/README.md](packaging/README.md).
+La CI (`.github/workflows/release.yml`) exécute les tests unitaires et les tests hors ligne à chaque push et pull request ; sur les tags `v*` elle construit tarball, `.deb`, `.rpm`, AppImage et paquet Arch, les signe et publie la release GitHub (AUR, c'est le maintainer qui le publie avec `scripts/aur-release.sh`). L'AppImage se teste avec `packaging/appimage/smoke-test.sh`, qui exécute les tests hors ligne avec son Python. Détails pour qui publie : [packaging/README.md](packaging/README.md).
 
 Pour lire les PDF comme pièces jointes :
 
@@ -375,8 +400,8 @@ tests/companion_client.py   client HTTP/SSE pour les tests du companion
 tests/release_tools_test.py scripts de release (clés et dépôts temporaires)
 io.github.gradia64.OllaDesk.desktop entrée du menu des applications (ID de l'app)
 io.github.gradia64.OllaDesk.metainfo.xml métadonnées AppStream (centres de logiciels)
-packaging/                  fichiers communs .deb/Arch, modèle PKGBUILD, AppImage, clé de release
-scripts/                    build (.deb, AppImage, sources, Arch), signature, publication AUR,
+packaging/                  fichiers communs .deb/Arch, spec rpm, modèle PKGBUILD, AppImage, clé de release
+scripts/                    build (.deb, .rpm, AppImage, sources, Arch), signature, publication AUR,
                             icônes web, captures (docs/screenshots/, pour AppStream),
                             i18n (mise à jour/contrôle des catalogues gettext)
 ```

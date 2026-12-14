@@ -4,6 +4,7 @@ Confronta la versione in esecuzione con l'ultima release pubblicata su
 GitHub e suggerisce come aggiornare in base a come l'app è stata installata:
 
 - ``deb``    pacchetto .deb (scripts/build-deb.sh scrive il marcatore)
+- ``rpm``    pacchetto rpm per Fedora e openSUSE (lo scrive la spec)
 - ``arch``   pacchetto Arch/AUR (il PKGBUILD scrive il marcatore)
 - ``appimage`` AppImage: il runtime imposta APPIMAGE e APPDIR, e il
   pacchetto deve stare dentro APPDIR (scripts/build-appimage.sh scrive
@@ -39,7 +40,7 @@ AUR_PAGE = "https://aur.archlinux.org/packages/olladesk"
 CHECK_INTERVAL = 24 * 3600   # secondi tra due controlli automatici
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
-MARKER_NAME = "_packaging"   # contenuto: "deb" | "arch" | "appimage" | "flatpak" | "flathub"
+MARKER_NAME = "_packaging"   # contenuto: "deb" | "rpm" | "arch" | "appimage" | "flatpak" | "flathub"
 # installazioni aggiornate dal loro repository (Flathub: Discover, GNOME
 # Software, flatpak update): niente controllo né avviso dell'app, che
 # arriverebbe prima che la nuova versione sia pubblicata lì
@@ -63,7 +64,7 @@ def _inside_appimage(package_dir: Path, env) -> bool:
 
 
 def install_method(package_dir: Path = _PACKAGE_DIR, env=None) -> str:
-    """Come è stata installata l'app: "deb" | "arch" | "appimage" | "flatpak"
+    """Come è stata installata l'app: "deb" | "rpm" | "arch" | "appimage" | "flatpak"
     (bundle della release) | "flathub" | "source" | "pip"."""
     if _inside_appimage(package_dir, os.environ if env is None else env):
         return "appimage"
@@ -71,7 +72,7 @@ def install_method(package_dir: Path = _PACKAGE_DIR, env=None) -> str:
         marker = (package_dir / MARKER_NAME).read_text(encoding="utf-8").strip()
     except OSError:
         marker = ""
-    if marker in ("deb", "arch", "appimage", "flatpak", "flathub"):
+    if marker in ("deb", "rpm", "arch", "appimage", "flatpak", "flathub"):
         return marker
     if (package_dir.parent / ".git").exists():
         return "source"
@@ -84,6 +85,15 @@ def update_hint(method: str, version: str) -> str:
         return (
             _('Scarica olladesk_{version}_all.deb dalla pagina della release e '
               'installalo con: sudo apt install ./olladesk_{version}_all.deb').format(version=version)
+        )
+    if method == "rpm":
+        # il file locale non ha la firma dentro (c'è il .sig della release):
+        # zypper la chiede, dnf no
+        return (
+            _("Scarica olladesk-{version}-1.noarch.rpm dalla pagina della release e "
+              "installalo con: sudo dnf install ./olladesk-{version}-1.noarch.rpm (Fedora) "
+              "oppure sudo zypper install --allow-unsigned-rpm "
+              "./olladesk-{version}-1.noarch.rpm (openSUSE)").format(version=version)
         )
     if method == "arch":
         return (
