@@ -28,28 +28,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import config, context, icons, portal, theme, tools
+from .. import config, context, icons, theme, tools
 from .. import __version__
 from ..i18n import N_, _
 from .message import MessageWidget, SystemNoteWidget
 
 def paths_from_mime(mime) -> tuple[list[str], list[str]]:
-    """File trascinati o incollati: (percorsi leggibili, nomi illeggibili).
-
-    In Flatpak i percorsi del text/uri-list sono quelli dell'host e nella
-    sandbox non esistono: se il file manager li ha passati anche al portale
-    FileTransfer, si usano quelli del portale (vedi portal.py).
-    """
+    """File trascinati o incollati: (percorsi leggibili, nomi illeggibili)."""
     local = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
     if not local or all(Path(p).exists() for p in local):
         return local, []
-    # fuori dalla sandbox un percorso mancante è solo un file sparito: niente
-    # chiamata al portale (bloccherebbe il drop fino al suo timeout)
-    if portal.in_flatpak() and mime.hasFormat(portal.FILETRANSFER_MIME):
-        key = bytes(mime.data(portal.FILETRANSFER_MIME).data()).decode("utf-8", "replace")
-        got = portal.retrieve_files(key)
-        if got:
-            return got, []
     readable = [p for p in local if Path(p).exists()]
     missing = [Path(p).name or p for p in local if not Path(p).exists()]
     return readable, missing
@@ -57,10 +45,6 @@ def paths_from_mime(mime) -> tuple[list[str], list[str]]:
 
 def unreadable_note(names: list[str]) -> str:
     """Avviso per i file trascinati che l'app non può leggere."""
-    if portal.in_flatpak():
-        return (_("⚠ Impossibile leggere i file trascinati dalla sandbox Flatpak: ")
-                + ", ".join(names)
-                + _(". Allegali con 📎, che passa dal selettore file del sistema."))
     return _("⚠ File non trovati: ") + ", ".join(names)
 
 

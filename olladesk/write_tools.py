@@ -251,8 +251,9 @@ class WriteJournal:
         """Rimette tutto com'era; restituisce le etichette dei percorsi che non
         è riuscito a ripristinare (una destinazione occupata nel frattempo, un
         cestino svuotato, un percorso fuori da `roots`, le cartelle condivise
-        dalla chat). I file cestinati senza posto noto nel cestino (portale
-        del Flatpak) finiscono in `in_trash`: si ripristinano dal cestino."""
+        dalla chat). I file cestinati senza posto noto nel cestino (dal
+        portale del Flatpak, fino alla 0.5.2: possono stare nelle chat copiate
+        da lì) finiscono in `in_trash`: si ripristinano dal cestino."""
         failed = []
         self.in_trash = []
         for op in reversed(self.ops):
@@ -327,8 +328,7 @@ def _valid_op(op) -> bool:
 
 def _inside(path: Path, roots: list[Path]) -> bool:
     """`path` è una delle voci condivise o sta dentro una cartella condivisa,
-    confrontando i percorsi veri (nel Flatpak /run/user/<uid>/doc è un
-    link a /run/flatpak/doc)."""
+    confrontando i percorsi veri (una cartella condivisa può essere un link)."""
     try:
         path = Path(os.path.realpath(path.parent)) / path.name
         roots = [Path(os.path.realpath(r)) for r in roots]
@@ -365,64 +365,15 @@ def _stat_key(path: Path) -> tuple | None:
     return (st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns)
 
 
-class TrashRefused(OSError):
-    """Il portale Trash del Flatpak rifiuta il file. Con xdg-desktop-portal
-    1.22 succede a ogni file arrivato dal portale dei documenti (cioè a
-    tutto ciò che si allega alla chat), anche a GLib: il limite è del
-    portale, non dell'app."""
-
-
 def move_to_trash(path: Path) -> Path | None:
-    """Manda `path` nel cestino del sistema; restituisce dove è finito (None
-    se il cestino non lo dice, come il portale del Flatpak). OSError se non
-    riesce: non si cancella mai per sempre."""
-    if _in_flatpak():
-        _portal_trash(path)
-        return None
+    """Manda `path` nel cestino del sistema; restituisce dove è finito.
+    OSError se non riesce: non si cancella mai per sempre."""
     from PySide6.QtCore import QFile
 
     f = QFile(str(path))
     if not f.moveToTrash():
         raise OSError(f.errorString() or "the trash is not available")
     return Path(f.fileName())
-
-
-def _in_flatpak() -> bool:
-    return os.path.exists("/.flatpak-info")
-
-
-def _portal_trash(path: Path) -> None:
-    """Cestino attraverso il portale Trash (Flatpak): dentro la sandbox il
-    cestino dell'host non si raggiunge con i file."""
-    try:
-        from jeepney import DBusAddress, MessageType, new_method_call
-        from jeepney.io.blocking import open_dbus_connection
-    except ImportError:
-        raise OSError("the trash portal is not available") from None
-    # come GLib (gtrashportal.c): un file aperto in scrittura, una cartella
-    # con O_PATH; il portale rifiuta ciò che l'app non può scrivere
-    if path.is_dir():
-        fd = os.open(path, os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_DIRECTORY)
-    else:
-        fd = os.open(path, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
-    addr = DBusAddress("/org/freedesktop/portal/desktop",
-                       bus_name="org.freedesktop.portal.Desktop",
-                       interface="org.freedesktop.portal.Trash")
-    try:
-        with open_dbus_connection(bus="SESSION", enable_fds=True) as conn:
-            reply = conn.send_and_get_reply(
-                new_method_call(addr, "TrashFile", "h", (fd,)), timeout=10)
-    except OSError:
-        raise
-    except Exception as e:  # noqa: BLE001 — bus assente, tempo scaduto
-        raise OSError(str(e) or "the trash portal did not answer") from None
-    finally:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-    if reply.header.message_type == MessageType.error or not reply.body or reply.body[0] != 1:
-        raise TrashRefused("the trash portal refused the file")
 
 
 def _restore_from_trash(path: Path, where: Path | None) -> None:
@@ -1202,12 +1153,6 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 raise ToolError(stopped)
             try:
                 where = trash_fn(real)
-            except TrashRefused:
-                raise ToolError(
-                    f"the system trash refused '{label}': in this sandboxed (Flatpak) version "
-                    "the trash does not accept files shared with the app. Nothing was deleted. "
-                    "Do not try again: tell the user to delete it themselves if they want "
-                    "to.") from None
             except OSError as e:
                 raise ToolError(f"cannot move '{label}' to the trash: {e}. Nothing was "
                                 "deleted.") from None

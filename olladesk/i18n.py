@@ -2,8 +2,8 @@
 tedesco e spagnolo.
 
 I cataloghi sono file gettext ``olladesk/locale/<lingua>.po`` letti
-direttamente all'avvio: niente .mo da compilare, quindi deb, AppImage, AUR e
-Flatpak li usano così come sono. La lingua si sceglie nelle impostazioni
+direttamente all'avvio: niente .mo da compilare, quindi deb, rpm, AppImage e
+AUR li usano così come sono. La lingua si sceglie nelle impostazioni
 («language»); con "auto" segue quella del sistema e, se OllaDesk non la
 conosce, usa l'inglese. ``OLLADESK_LANG`` la impone (test, screenshot).
 

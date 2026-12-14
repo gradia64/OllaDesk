@@ -107,7 +107,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   move them to the system trash (never deleted permanently): these always ask
   for confirmation, one by one, even after "Allow for the rest of the
   answer", and a folder with hidden or excluded files, links or special files inside cannot be moved or deleted. Under the answer, "↶ Undo the changes" puts the files back as they were
-  (also after a restart or if you close the app during the answer; it warns if a file changed in the meantime; with several answers on the same files you undo from the most recent). The copies for undoing stay in the configuration folder until you undo or delete the conversation; in the Flatpak the trash portal (xdg-desktop-portal 1.22) refuses files attached to the conversation: there, moving them to the trash fails and nothing is deleted; where it works, the file does not come back with "Undo" but can be restored from the system trash. and the
+  (also after a restart or if you close the app during the answer; it warns if a file changed in the meantime; with several answers on the same files you undo from the most recent). The copies for undoing stay in the configuration folder until you undo or delete the conversation, and the
   "🔧 Tools used" block says for each change whether it was rejected or
   undone. The wrench is grey, blue or
   amber depending on the level. Always limited to what was attached, with the
@@ -631,8 +631,6 @@ olladesk/
   icons.py                  Lucide icons (SVG in assets/icons, ISC license)
   context.py                attachments: text/PDF/images as context
   office.py                 text of .docx/.doc/.xlsx/.xls/.odt/.ods
-  portal.py                 FileTransfer portal for drag & drop in Flatpak
-  migrate.py                data import from another installation (Flatpak)
   web_search.py             web search (DuckDuckGo/Ollama Cloud/SearXNG) + worker, web_search and fetch_page tools
   updater.py                Ollama updates (GitHub release + pkexec)
   app_update.py             OllaDesk updates (check and notice only)
@@ -658,7 +656,6 @@ olladesk/
     steppers.py             numeric fields with round −/+ buttons
     model_manager.py        model download/deletion dialog
     ollama_update.py        Ollama update (settings and status indicator)
-    profile_import.py       import window and first-launch offer
     settings_dialog.py      settings window (2 tabs + updates)
     companion_dialog.py     companion window: service, pairing, devices
 tests/gui_smoke.py          offscreen automated check (base)

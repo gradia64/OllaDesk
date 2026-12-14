@@ -8,47 +8,38 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Source-Language: it\n"
 
-#: olladesk/app_update.py:100
-msgid "Aggiorna dal pacchetto AUR «olladesk» con il tuo helper (es. yay -Syu olladesk) oppure ricostruiscilo con makepkg."
-msgstr "Update from the AUR package «olladesk» with your helper (e.g. yay -Syu olladesk) or rebuild it with makepkg."
-
-#: olladesk/app_update.py:107
+#: olladesk/app_update.py:103
 #, python-brace-format
 msgid "Scarica OllaDesk-{version}-{machine}.AppImage dalla pagina della release, rendilo eseguibile (chmod +x) e usalo al posto dell'AppImage attuale{where}."
 msgstr "Download OllaDesk-{version}-{machine}.AppImage from the release page, make it executable (chmod +x) and use it instead of the current AppImage{where}."
 
-#: olladesk/app_update.py:113
-#, python-brace-format
-msgid "Installa il bundle Flatpak della versione {version} con: flatpak install --user OllaDesk-{version}.flatpak (oppure flatpak update, se l'hai installato da un repository)."
-msgstr "Install the Flatpak bundle of version {version} with: flatpak install --user OllaDesk-{version}.flatpak (or flatpak update, if you installed it from a repository)."
-
-#: olladesk/app_update.py:118
-msgid "Aggiorna da Discover o GNOME Software, oppure con: flatpak update io.github.gradia64.OllaDesk"
-msgstr "Update from Discover or GNOME Software, or with: flatpak update io.github.gradia64.OllaDesk"
-
-#: olladesk/app_update.py:121
+#: olladesk/app_update.py:108
 msgid "Aggiorna il checkout: git pull, poi riavvia OllaDesk."
 msgstr "Update the checkout: git pull, then restart OllaDesk."
 
-#: olladesk/app_update.py:122
+#: olladesk/app_update.py:109
 msgid "Aggiorna il pacchetto Python: pipx upgrade olladesk (oppure pip install -U)."
 msgstr "Update the Python package: pipx upgrade olladesk (or pip install -U)."
 
-#: olladesk/app_update.py:212
+#: olladesk/app_update.py:199
 #: olladesk/updater.py:136
 #, python-brace-format
 msgid "GitHub non raggiungibile ({reason})"
 msgstr "GitHub unreachable ({reason})"
 
-#: olladesk/app_update.py:86
+#: olladesk/app_update.py:82
 #, python-brace-format
 msgid "Scarica olladesk_{version}_all.deb dalla pagina della release e installalo con: sudo apt install ./olladesk_{version}_all.deb"
 msgstr "Download olladesk_{version}_all.deb from the release page and install it with: sudo apt install ./olladesk_{version}_all.deb"
 
-#: olladesk/app_update.py:93
+#: olladesk/app_update.py:89
 #, python-brace-format
 msgid "Scarica olladesk-{version}-1.noarch.rpm dalla pagina della release e installalo con: sudo dnf install ./olladesk-{version}-1.noarch.rpm (Fedora) oppure sudo zypper install --allow-unsigned-rpm ./olladesk-{version}-1.noarch.rpm (openSUSE)"
 msgstr "Download olladesk-{version}-1.noarch.rpm from the release page and install it with: sudo dnf install ./olladesk-{version}-1.noarch.rpm (Fedora) or sudo zypper install --allow-unsigned-rpm ./olladesk-{version}-1.noarch.rpm (openSUSE)"
+
+#: olladesk/app_update.py:96
+msgid "Aggiorna dal pacchetto AUR «olladesk» con il tuo helper (es. yay -Syu olladesk) oppure ricostruiscilo con makepkg."
+msgstr "Update from the AUR package «olladesk» with your helper (e.g. yay -Syu olladesk) or rebuild it with makepkg."
 
 #: olladesk/companion.py:1007
 msgid "nome del modello non valido"
@@ -215,7 +206,7 @@ msgstr "title empty or longer than {max} characters"
 msgid "«archived» deve essere true o false"
 msgstr "«archived» must be true or false"
 
-#: olladesk/config.py:349
+#: olladesk/config.py:346
 #: olladesk/engine.py:558
 #: olladesk/widgets/sidebar.py:225
 #: olladesk/web/app.js:164
@@ -573,37 +564,37 @@ msgstr ""
 "⚠ Web companion not started: {detail}.\n"
 "Choose another port in the «Companion» window (Ctrl+D)."
 
-#: olladesk/main_window.py:1082
+#: olladesk/main_window.py:1080
 #, python-brace-format
 msgid "È disponibile OllaDesk {new} (in uso: {current})"
 msgstr "OllaDesk {new} is available (in use: {current})"
 
-#: olladesk/main_window.py:1092
+#: olladesk/main_window.py:1090
 msgid "Aggiornamento di OllaDesk"
 msgstr "OllaDesk update"
 
-#: olladesk/main_window.py:1095
+#: olladesk/main_window.py:1093
 #, python-brace-format
 msgid "È disponibile OllaDesk {new} (in uso: {current})."
 msgstr "OllaDesk {new} is available (in use: {current})."
 
-#: olladesk/main_window.py:1098
+#: olladesk/main_window.py:1096
 msgid "Apri la pagina di download"
 msgstr "Open the download page"
 
-#: olladesk/main_window.py:1099
+#: olladesk/main_window.py:1097
 msgid "Salta questa versione"
 msgstr "Skip this version"
 
-#: olladesk/main_window.py:1100
+#: olladesk/main_window.py:1098
 msgid "Più tardi"
 msgstr "Later"
 
-#: olladesk/main_window.py:1118
+#: olladesk/main_window.py:1116
 msgid "Attendi la fine della risposta (o premi ■ per interrompere) prima di aprire le impostazioni."
 msgstr "Wait for the answer to finish (or press ■ to stop) before opening the settings."
 
-#: olladesk/main_window.py:1173
+#: olladesk/main_window.py:1166
 msgid "Resta attivo nella tray: clic sull'icona per mostrare o nascondere la finestra, «Esci» dal menu per chiudere."
 msgstr "Still running in the system tray: click the icon to show or hide the window, «Quit» from the menu to close."
 
@@ -1421,7 +1412,7 @@ msgid "Companion web"
 msgstr "Web companion"
 
 #: olladesk/widgets/about.py:135
-#: olladesk/widgets/settings_dialog.py:746
+#: olladesk/widgets/settings_dialog.py:719
 #: olladesk/widgets/sidebar.py:164
 msgid "Impostazioni"
 msgstr "Settings"
@@ -1473,6 +1464,10 @@ msgstr ".deb package"
 #: olladesk/widgets/about.py:35
 msgid "pacchetto AUR"
 msgstr "AUR package"
+
+#: olladesk/widgets/about.py:36
+msgid "pacchetto .rpm"
+msgstr ".rpm package"
 
 #: olladesk/widgets/about.py:36
 msgid "pacchetto Python"
@@ -1532,40 +1527,24 @@ msgstr ""
 "• a whole folder, with the text, code, PDF and document files it contains.\n"
 "Files are read when you send; a very large document is attached in part, with a warning."
 
-#: olladesk/widgets/chat_area.py:101
-msgid "Un mattone pesa un chilo più mezzo mattone: quanto pesa un mattone?"
-msgstr "A brick weighs one kilo plus half a brick: how much does a brick weigh?"
-
-#: olladesk/widgets/chat_area.py:102
-msgid "Quali sono i pro e i contro di lavorare da casa?"
-msgstr "What are the pros and cons of working from home?"
-
-#: olladesk/widgets/chat_area.py:103
-msgid "Confronta SQLite e PostgreSQL per una piccola applicazione"
-msgstr "Compare SQLite and PostgreSQL for a small application"
-
-#: olladesk/widgets/chat_area.py:104
-msgid "Stima quante parole si leggono in un anno leggendo mezz'ora al giorno"
-msgstr "Estimate how many words you read in a year reading half an hour a day"
-
-#: olladesk/widgets/chat_area.py:127
+#: olladesk/widgets/chat_area.py:111
 msgid "Documenti e immagini (*.txt *.md *.py *.json *.csv *.log *.yaml *.yml *.pdf *.doc *.docx *.docm *.xls *.xlsx *.xlsm *.odt *.ods *.png *.jpg *.jpeg *.webp *.gif);;Tutti i file (*)"
 msgstr "Documents and images (*.txt *.md *.py *.json *.csv *.log *.yaml *.yml *.pdf *.doc *.docx *.docm *.xls *.xlsx *.xlsm *.odt *.ods *.png *.jpg *.jpeg *.webp *.gif);;All files (*)"
 
-#: olladesk/widgets/chat_area.py:142
+#: olladesk/widgets/chat_area.py:126
 #: olladesk/web/index.html:101
 msgid "Scrivi un messaggio…"
 msgstr "Write a message…"
 
-#: olladesk/widgets/chat_area.py:309
+#: olladesk/widgets/chat_area.py:293
 msgid "Allega come contesto file (testo, codice, PDF, immagini) o una cartella"
 msgstr "Attach files (text, code, PDF, images) or a folder as context"
 
-#: olladesk/widgets/chat_area.py:319
+#: olladesk/widgets/chat_area.py:303
 msgid "Ricerca web: allega i risultati di una ricerca online al prossimo messaggio"
 msgstr "Web search: attach the results of an online search to the next message"
 
-#: olladesk/widgets/chat_area.py:332
+#: olladesk/widgets/chat_area.py:316
 msgid ""
 "Ragionamento (thinking): attivo (icona colorata), i modelli che sanno farlo ragionano prima di rispondere e il pensiero è visibile in chat;\n"
 "spento (icona grigia), il ragionamento viene disattivato inviando \"think\": false alla richiesta.\n"
@@ -1575,206 +1554,214 @@ msgstr ""
 "off (gray icon), reasoning is disabled by sending \"think\": false with the request.\n"
 "Note: gpt-oss does not accept disabling it (for it Ollama only accepts the low/medium/high levels)."
 
-#: olladesk/widgets/chat_area.py:380
-#: olladesk/widgets/chat_area.py:986
+#: olladesk/widgets/chat_area.py:364
+#: olladesk/widgets/chat_area.py:970
 msgid "Invia messaggio"
 msgstr "Send message"
 
-#: olladesk/widgets/chat_area.py:464
+#: olladesk/widgets/chat_area.py:448
 msgid "⚠ File ignorati (tipo non supportato o non trovati): "
 msgstr "⚠ Files ignored (unsupported type or not found): "
 
-#: olladesk/widgets/chat_area.py:476
+#: olladesk/widgets/chat_area.py:460
 #, python-brace-format
 msgid "Chatta in locale con i tuoi modelli Ollama · v{version}"
 msgstr "Chat locally with your Ollama models · v{version}"
 
-#: olladesk/widgets/chat_area.py:61
-msgid "⚠ Impossibile leggere i file trascinati dalla sandbox Flatpak: "
-msgstr "⚠ Cannot read the dragged files from the Flatpak sandbox: "
-
-#: olladesk/widgets/chat_area.py:63
-msgid ". Allegali con 📎, che passa dal selettore file del sistema."
-msgstr ". Attach them with 📎, which uses the system file picker."
-
-#: olladesk/widgets/chat_area.py:64
+#: olladesk/widgets/chat_area.py:48
 msgid "⚠ File non trovati: "
 msgstr "⚠ Files not found: "
 
-#: olladesk/widgets/chat_area.py:71
+#: olladesk/widgets/chat_area.py:55
 msgid "Scrivi uno script Python che ordina un elenco di file per data"
 msgstr "Write a Python script that sorts a list of files by date"
 
-#: olladesk/widgets/chat_area.py:72
+#: olladesk/widgets/chat_area.py:56
 msgid "Spiegami cosa fa questa espressione regolare e come semplificarla"
 msgstr "Explain what this regular expression does and how to simplify it"
 
-#: olladesk/widgets/chat_area.py:73
+#: olladesk/widgets/chat_area.py:57
 msgid "Trasforma questo ciclo for in una list comprehension, se conviene"
 msgstr "Turn this for loop into a list comprehension, if it is worth it"
 
-#: olladesk/widgets/chat_area.py:74
+#: olladesk/widgets/chat_area.py:58
 msgid "Scrivi una funzione Bash che fa il backup di una cartella con la data nel nome"
 msgstr "Write a Bash function that backs up a folder with the date in the name"
 
-#: olladesk/widgets/chat_area.py:752
-msgid "📄  File…"
-msgstr "📄  Files…"
-
-#: olladesk/widgets/chat_area.py:753
-msgid "📁  Cartella…"
-msgstr "📁  Folder…"
-
-#: olladesk/widgets/chat_area.py:758
-msgid "Allega cartella"
-msgstr "Attach folder"
-
-#: olladesk/widgets/chat_area.py:763
-msgid "Allega file"
-msgstr "Attach files"
-
-#: olladesk/widgets/chat_area.py:768
-msgid "⚠ Tipi di file non supportati: "
-msgstr "⚠ Unsupported file types: "
-
-#: olladesk/widgets/chat_area.py:77
+#: olladesk/widgets/chat_area.py:61
 msgid "Spiegami in modo semplice come funziona un LLM"
 msgstr "Explain simply how an LLM works"
 
-#: olladesk/widgets/chat_area.py:78
+#: olladesk/widgets/chat_area.py:62
 msgid "Qual è la differenza tra un processo e un thread?"
 msgstr "What is the difference between a process and a thread?"
 
-#: olladesk/widgets/chat_area.py:79
+#: olladesk/widgets/chat_area.py:63
 msgid "Spiegami la fotosintesi come se avessi dieci anni"
 msgstr "Explain photosynthesis as if I were ten years old"
 
-#: olladesk/widgets/chat_area.py:80
+#: olladesk/widgets/chat_area.py:64
 msgid "Come funziona la crittografia a chiave pubblica?"
 msgstr "How does public-key cryptography work?"
 
-#: olladesk/widgets/chat_area.py:806
+#: olladesk/widgets/chat_area.py:67
+msgid "Scrivi un'email cortese per rimandare una riunione a settimana prossima"
+msgstr "Write a polite email to postpone a meeting to next week"
+
+#: olladesk/widgets/chat_area.py:68
+msgid "Correggi e rendi più scorrevole questo testo"
+msgstr "Proofread this text and make it flow better"
+
+#: olladesk/widgets/chat_area.py:69
+msgid "Riassumi in cinque punti il testo che incollo qui sotto"
+msgstr "Summarize the text I paste below in five points"
+
+#: olladesk/widgets/chat_area.py:70
+msgid "Traduci in inglese mantenendo un tono professionale"
+msgstr "Translate into French keeping a professional tone"
+
+#: olladesk/widgets/chat_area.py:73
+msgid "Aiutami a organizzare una settimana di studio per un esame"
+msgstr "Help me plan a week of study for an exam"
+
+#: olladesk/widgets/chat_area.py:736
+msgid "📄  File…"
+msgstr "📄  Files…"
+
+#: olladesk/widgets/chat_area.py:737
+msgid "📁  Cartella…"
+msgstr "📁  Folder…"
+
+#: olladesk/widgets/chat_area.py:74
+msgid "Proponimi un menù vegetariano per tre giorni con la lista della spesa"
+msgstr "Suggest a three-day vegetarian menu with a shopping list"
+
+#: olladesk/widgets/chat_area.py:742
+msgid "Allega cartella"
+msgstr "Attach folder"
+
+#: olladesk/widgets/chat_area.py:747
+msgid "Allega file"
+msgstr "Attach files"
+
+#: olladesk/widgets/chat_area.py:75
+msgid "Dammi cinque idee per un regalo a chi ama la montagna"
+msgstr "Give me five gift ideas for someone who loves the mountains"
+
+#: olladesk/widgets/chat_area.py:752
+msgid "⚠ Tipi di file non supportati: "
+msgstr "⚠ Unsupported file types: "
+
+#: olladesk/widgets/chat_area.py:76
+msgid "Preparami una scaletta per una presentazione di dieci minuti"
+msgstr "Draft an outline for a ten-minute presentation"
+
+#: olladesk/widgets/chat_area.py:79
+msgid "Riassumi le caratteristiche principali di Debian"
+msgstr "Summarize the main features of Debian"
+
+#: olladesk/widgets/chat_area.py:790
 msgid "Rimuovi allegato"
 msgstr "Remove attachment"
 
-#: olladesk/widgets/chat_area.py:826
+#: olladesk/widgets/chat_area.py:80
+msgid "Come trovo quali processi occupano più memoria su Linux?"
+msgstr "How do I find which processes use the most memory on Linux?"
+
+#: olladesk/widgets/chat_area.py:81
+msgid "Spiegami come funzionano i servizi di systemd"
+msgstr "Explain how systemd services work"
+
+#: olladesk/widgets/chat_area.py:810
 #: olladesk/web/app.js:720
 msgid "Condivisi in questa chat:"
 msgstr "Shared in this chat:"
 
-#: olladesk/widgets/chat_area.py:829
+#: olladesk/widgets/chat_area.py:813
 #: olladesk/web/app.js:725
 msgid "Il modello può cercare e leggere qui con i 🔧 in ogni messaggio della chat."
 msgstr "The model can search and read here with the 🔧 tools in every message of the chat."
 
-#: olladesk/widgets/chat_area.py:83
-msgid "Scrivi un'email cortese per rimandare una riunione a settimana prossima"
-msgstr "Write a polite email to postpone a meeting to next week"
-
-#: olladesk/widgets/chat_area.py:831
+#: olladesk/widgets/chat_area.py:815
 #: olladesk/web/app.js:726
 msgid "Con i 🔧 spenti il modello non rilegge queste voci: le ha viste solo nel messaggio in cui le hai allegate."
 msgstr "With the 🔧 tools off the model does not read these again: it saw them only in the message where you attached them."
 
-#: olladesk/widgets/chat_area.py:84
-msgid "Correggi e rendi più scorrevole questo testo"
-msgstr "Proofread this text and make it flow better"
+#: olladesk/widgets/chat_area.py:82
+msgid "Come libero spazio su disco in modo sicuro su Linux?"
+msgstr "How do I safely free up disk space on Linux?"
 
-#: olladesk/widgets/chat_area.py:846
+#: olladesk/widgets/chat_area.py:830
 msgid "Smetti di condividere con il modello"
 msgstr "Stop sharing with the model"
 
 #: olladesk/widgets/chat_area.py:85
-msgid "Riassumi in cinque punti il testo che incollo qui sotto"
-msgstr "Summarize the text I paste below in five points"
+msgid "Un mattone pesa un chilo più mezzo mattone: quanto pesa un mattone?"
+msgstr "A brick weighs one kilo plus half a brick: how much does a brick weigh?"
 
 #: olladesk/widgets/chat_area.py:86
-msgid "Traduci in inglese mantenendo un tono professionale"
-msgstr "Translate into French keeping a professional tone"
+msgid "Quali sono i pro e i contro di lavorare da casa?"
+msgstr "What are the pros and cons of working from home?"
 
-#: olladesk/widgets/chat_area.py:89
-msgid "Aiutami a organizzare una settimana di studio per un esame"
-msgstr "Help me plan a week of study for an exam"
+#: olladesk/widgets/chat_area.py:87
+msgid "Confronta SQLite e PostgreSQL per una piccola applicazione"
+msgstr "Compare SQLite and PostgreSQL for a small application"
 
-#: olladesk/widgets/chat_area.py:90
-msgid "Proponimi un menù vegetariano per tre giorni con la lista della spesa"
-msgstr "Suggest a three-day vegetarian menu with a shopping list"
+#: olladesk/widgets/chat_area.py:88
+msgid "Stima quante parole si leggono in un anno leggendo mezz'ora al giorno"
+msgstr "Estimate how many words you read in a year reading half an hour a day"
 
-#: olladesk/widgets/chat_area.py:91
-msgid "Dammi cinque idee per un regalo a chi ama la montagna"
-msgstr "Give me five gift ideas for someone who loves the mountains"
-
-#: olladesk/widgets/chat_area.py:92
-msgid "Preparami una scaletta per una presentazione di dieci minuti"
-msgstr "Draft an outline for a ten-minute presentation"
-
-#: olladesk/widgets/chat_area.py:933
+#: olladesk/widgets/chat_area.py:917
 msgid "Il modello risponde come sempre."
 msgstr "The model answers as usual."
 
-#: olladesk/widgets/chat_area.py:933
+#: olladesk/widgets/chat_area.py:917
 msgid "Strumenti spenti"
 msgstr "Tools off"
 
-#: olladesk/widgets/chat_area.py:934
+#: olladesk/widgets/chat_area.py:918
 msgid "Solo lettura"
 msgstr "Read only"
 
-#: olladesk/widgets/chat_area.py:935
+#: olladesk/widgets/chat_area.py:919
 msgid "Il modello può leggere le cartelle e i file allegati alla conversazione e, con la ricerca web accesa, cercare da solo sul web."
 msgstr "The model can read the folders and files attached to the conversation and, with web search on, search the web by itself."
 
-#: olladesk/widgets/chat_area.py:937
+#: olladesk/widgets/chat_area.py:921
 msgid "Scrivere file"
 msgstr "Write files"
 
-#: olladesk/widgets/chat_area.py:938
+#: olladesk/widgets/chat_area.py:922
 msgid "Come «Solo lettura», e in più il modello può creare e modificare file di testo nelle cartelle e nei file allegati. Ogni modifica va confermata."
 msgstr "Like “Read only”, and the model can also create and change text files in the attached folders and files. You confirm every change."
 
-#: olladesk/widgets/chat_area.py:940
+#: olladesk/widgets/chat_area.py:924
 msgid "Accesso completo"
 msgstr "Full access"
 
-#: olladesk/widgets/chat_area.py:941
+#: olladesk/widgets/chat_area.py:925
 msgid "Come «Scrivere file», e in più il modello può spostare, rinominare e cancellare file (nel cestino). Ogni modifica va confermata."
 msgstr "Like “Write files”, and the model can also move, rename and delete files (to the trash). You confirm every change."
 
-#: olladesk/widgets/chat_area.py:95
-msgid "Riassumi le caratteristiche principali di Debian"
-msgstr "Summarize the main features of Debian"
-
-#: olladesk/widgets/chat_area.py:96
-msgid "Come trovo quali processi occupano più memoria su Linux?"
-msgstr "How do I find which processes use the most memory on Linux?"
-
-#: olladesk/widgets/chat_area.py:963
+#: olladesk/widgets/chat_area.py:947
 #, python-brace-format
 msgid "Strumenti: {level}"
 msgstr "Tools: {level}"
 
-#: olladesk/widgets/chat_area.py:964
+#: olladesk/widgets/chat_area.py:948
 msgid "Vale per questa conversazione."
 msgstr "Applies to this conversation."
 
-#: olladesk/widgets/chat_area.py:97
-msgid "Spiegami come funzionano i servizi di systemd"
-msgstr "Explain how systemd services work"
-
-#: olladesk/widgets/chat_area.py:98
-msgid "Come libero spazio su disco in modo sicuro su Linux?"
-msgstr "How do I safely free up disk space on Linux?"
-
-#: olladesk/widgets/chat_area.py:986
+#: olladesk/widgets/chat_area.py:970
 #: olladesk/web/app.js:705
 msgid "Interrompi"
 msgstr "Stop"
 
-#: olladesk/widgets/chat_area.py:995
+#: olladesk/widgets/chat_area.py:979
 msgid "Invio: invia · Shift+Invio: a capo"
 msgstr "Enter: send · Shift+Enter: new line"
 
-#: olladesk/widgets/chat_area.py:997
+#: olladesk/widgets/chat_area.py:981
 msgid "Ctrl+Invio: invia · Invio: a capo"
 msgstr "Ctrl+Enter: send · Enter: new line"
 
@@ -1829,7 +1816,7 @@ msgstr "Close"
 
 #: olladesk/widgets/companion_dialog.py:217
 #: olladesk/widgets/message.py:383
-#: olladesk/widgets/settings_dialog.py:484
+#: olladesk/widgets/settings_dialog.py:464
 msgid "Copiato ✓"
 msgstr "Copied ✓"
 
@@ -2389,61 +2376,48 @@ msgstr "Frequency penalty"
 msgid "Penalizza i token in base a quante volte sono già comparsi."
 msgstr "Penalizes tokens based on how many times they have already appeared."
 
-#: olladesk/widgets/ollama_update.py:100
-msgid "Versione attuale non nota: avvia Ollama o premi «Verifica aggiornamenti»."
-msgstr "Current version unknown: start Ollama or press «Check for updates»."
-
-#: olladesk/widgets/ollama_update.py:112
+#: olladesk/widgets/ollama_update.py:107
 msgid "Verifica…"
 msgstr "Checking…"
 
-#: olladesk/widgets/ollama_update.py:122
+#: olladesk/widgets/ollama_update.py:117
 msgid "Ricontatto il server Ollama e GitHub…"
 msgstr "Contacting the Ollama server and GitHub again…"
 
-#: olladesk/widgets/ollama_update.py:144
+#: olladesk/widgets/ollama_update.py:139
 #, python-brace-format
 msgid "Versione installata: <b>{version}</b>"
 msgstr "Installed version: <b>{version}</b>"
 
-#: olladesk/widgets/ollama_update.py:151
+#: olladesk/widgets/ollama_update.py:146
 #, python-brace-format
 msgid "Ultima versione disponibile: <b>{tag}</b>"
 msgstr "Latest available version: <b>{tag}</b>"
 
-#: olladesk/widgets/ollama_update.py:167
+#: olladesk/widgets/ollama_update.py:162
 msgid "✓ Ollama è aggiornato."
 msgstr "✓ Ollama is up to date."
 
-#: olladesk/widgets/ollama_update.py:173
+#: olladesk/widgets/ollama_update.py:168
 #, python-brace-format
 msgid "✦ Aggiornamento disponibile ({installed} → {latest}), ma il server configurato non è su questa macchina: aggiorna Ollama sull'host remoto."
 msgstr "✦ Update available ({installed} → {latest}), but the configured server is not on this machine: update Ollama on the remote host."
 
-#: olladesk/widgets/ollama_update.py:180
-#, python-brace-format
-msgid ""
-"✦ Aggiornamento disponibile: {installed} → {latest}. OllaDesk in Flatpak non può aggiornare Ollama: esegui da un terminale\n"
-"    {command}"
-msgstr ""
-"✦ Update available: {installed} → {latest}. OllaDesk in Flatpak cannot update Ollama: run in a terminal\n"
-"    {command}"
-
-#: olladesk/widgets/ollama_update.py:189
+#: olladesk/widgets/ollama_update.py:175
 #, python-brace-format
 msgid "✦ Aggiornamento disponibile: {installed} → {latest}. Premi «Aggiorna ora» (serve la password di amministratore)."
 msgstr "✦ Update available: {installed} → {latest}. Press «Update now» (the administrator password is required)."
 
-#: olladesk/widgets/ollama_update.py:195
+#: olladesk/widgets/ollama_update.py:181
 #, python-brace-format
 msgid "⚠ Verifica non riuscita: {error}"
 msgstr "⚠ Check failed: {error}"
 
-#: olladesk/widgets/ollama_update.py:199
+#: olladesk/widgets/ollama_update.py:185
 msgid "⚠ Verifica non riuscita: controlla la connessione a internet o il server Ollama."
 msgstr "⚠ Check failed: check the internet connection or the Ollama server."
 
-#: olladesk/widgets/ollama_update.py:205
+#: olladesk/widgets/ollama_update.py:191
 #, python-brace-format
 msgid ""
 "⚠ `pkexec` non disponibile. Aggiorna manualmente da terminale:\n"
@@ -2452,20 +2426,20 @@ msgstr ""
 "⚠ `pkexec` not available. Update manually from a terminal:\n"
 "    {command}"
 
-#: olladesk/widgets/ollama_update.py:211
+#: olladesk/widgets/ollama_update.py:197
 msgid "Scarico lo script ufficiale di installazione…"
 msgstr "Downloading the official installation script…"
 
-#: olladesk/widgets/ollama_update.py:228
+#: olladesk/widgets/ollama_update.py:214
 msgid "⚠ `pkexec` non disponibile sul sistema."
 msgstr "⚠ `pkexec` not available on the system."
 
-#: olladesk/widgets/ollama_update.py:234
+#: olladesk/widgets/ollama_update.py:220
 #, python-brace-format
 msgid "Script ufficiale scaricato ({size} byte): passa a sh via stdin, esecuzione con privilegi di amministratore — inserisci la password quando richiesto…"
 msgstr "Official script downloaded ({size} bytes): passed to sh via stdin, run with administrator privileges — enter the password when asked…"
 
-#: olladesk/widgets/ollama_update.py:255
+#: olladesk/widgets/ollama_update.py:241
 #, python-brace-format
 msgid ""
 "⚠ Impossibile avviare `pkexec`. Aggiorna manualmente da terminale:\n"
@@ -2474,7 +2448,7 @@ msgstr ""
 "⚠ Could not start `pkexec`. Update manually from a terminal:\n"
 "    {command}"
 
-#: olladesk/widgets/ollama_update.py:262
+#: olladesk/widgets/ollama_update.py:248
 #, python-brace-format
 msgid ""
 "⚠ Impossibile scaricare lo script ({err}). Aggiorna manualmente da terminale:\n"
@@ -2483,28 +2457,28 @@ msgstr ""
 "⚠ Could not download the script ({err}). Update manually from a terminal:\n"
 "    {command}"
 
-#: olladesk/widgets/ollama_update.py:278
+#: olladesk/widgets/ollama_update.py:264
 msgid "✓ Aggiornamento completato. Riavvia il server Ollama per usare la nuova versione."
 msgstr "✓ Update completed. Restart the Ollama server to use the new version."
 
-#: olladesk/widgets/ollama_update.py:283
+#: olladesk/widgets/ollama_update.py:269
 #, python-brace-format
 msgid "⚠ Aggiornamento non riuscito (codice {code}). Vedi l'output qui sopra."
 msgstr "⚠ Update failed (code {code}). See the output above."
 
-#: olladesk/widgets/ollama_update.py:303
+#: olladesk/widgets/ollama_update.py:289
 msgid "Aggiornamento di Ollama"
 msgstr "Ollama update"
 
-#: olladesk/widgets/ollama_update.py:320
-#: olladesk/widgets/settings_dialog.py:721
-#: olladesk/widgets/settings_dialog.py:767
+#: olladesk/widgets/ollama_update.py:306
+#: olladesk/widgets/settings_dialog.py:694
+#: olladesk/widgets/settings_dialog.py:740
 msgid "Aggiornamento in corso"
 msgstr "Update in progress"
 
-#: olladesk/widgets/ollama_update.py:320
-#: olladesk/widgets/settings_dialog.py:721
-#: olladesk/widgets/settings_dialog.py:767
+#: olladesk/widgets/ollama_update.py:306
+#: olladesk/widgets/settings_dialog.py:694
+#: olladesk/widgets/settings_dialog.py:740
 msgid "Attendi la fine dell'aggiornamento."
 msgstr "Wait for the update to finish."
 
@@ -2518,12 +2492,12 @@ msgid "Versione installata: <b>{installed}</b>"
 msgstr "Installed version: <b>{installed}</b>"
 
 #: olladesk/widgets/ollama_update.py:59
-#: olladesk/widgets/ollama_update.py:112
+#: olladesk/widgets/ollama_update.py:107
 msgid "Verifica aggiornamenti"
 msgstr "Check for updates"
 
 #: olladesk/widgets/ollama_update.py:65
-#: olladesk/widgets/ollama_update.py:157
+#: olladesk/widgets/ollama_update.py:152
 msgid "Ultima versione disponibile: —"
 msgstr "Latest available version: —"
 
@@ -2535,98 +2509,13 @@ msgstr "Update now"
 msgid "Esegue lo script ufficiale di installazione (richiede la password di amministratore tramite pkexec)"
 msgstr "Runs the official installation script (requires the administrator password via pkexec)"
 
-#: olladesk/widgets/ollama_update.py:94
+#: olladesk/widgets/ollama_update.py:89
 msgid "…output dell'aggiornamento…"
 msgstr "…update output…"
 
-#: olladesk/widgets/profile_import.py:101
-msgid ""
-"Le conversazioni della cartella scelta si aggiungono a quelle presenti; impostazioni e parametri dei modelli sostituiscono quelli attuali. Importa solo una cartella tua: le impostazioni decidono a quale server vanno le chat.\n"
-"\n"
-"Alla fine OllaDesk si chiude: riaprilo per vedere i dati importati. Continuare?"
-msgstr ""
-"Conversations from the chosen folder are added to the existing ones; settings and model parameters replace the current ones. Only import a folder of your own: the settings decide which server your chats go to.\n"
-"\n"
-"OllaDesk closes at the end: reopen it to see the imported data. Continue?"
-
-#: olladesk/widgets/profile_import.py:118
-msgid "OllaDesk ora si chiude: riaprilo."
-msgstr "OllaDesk will now close: reopen it."
-
-#: olladesk/widgets/profile_import.py:30
-msgid "Cartella dei dati di OllaDesk (~/.config/olladesk)"
-msgstr "OllaDesk data folder (~/.config/olladesk)"
-
-#: olladesk/widgets/profile_import.py:39
-#, python-brace-format
-msgid "In «{path}» non ci sono dati di OllaDesk. Scegli la cartella olladesk dentro ~/.config (Ctrl+H mostra le cartelle nascoste)."
-msgstr "“{path}” contains no OllaDesk data. Choose the olladesk folder inside ~/.config (Ctrl+H shows hidden folders)."
-
-#: olladesk/widgets/profile_import.py:48
-#, python-brace-format
-msgid "Conversazioni importate: {count}"
-msgstr "Chats imported: {count}"
-
-#: olladesk/widgets/profile_import.py:50
-#, python-brace-format
-msgid "Già presenti, lasciate com'erano: {count}"
-msgstr "Already present, left unchanged: {count}"
-
-#: olladesk/widgets/profile_import.py:53
-#, python-brace-format
-msgid "Immagini allegate copiate: {count}"
-msgstr "Attached images copied: {count}"
-
-#: olladesk/widgets/profile_import.py:55
-msgid "Impostazioni importate."
-msgstr "Settings imported."
-
-#: olladesk/widgets/profile_import.py:59
-#, python-brace-format
-msgid "Server Ollama: {host}"
-msgstr "Ollama server: {host}"
-
-#: olladesk/widgets/profile_import.py:61
-#, python-brace-format
-msgid "Ricerca web: {service}"
-msgstr "Web search: {service}"
-
-#: olladesk/widgets/profile_import.py:63
-msgid "Parametri dei modelli importati."
-msgstr "Model parameters imported."
-
-#: olladesk/widgets/profile_import.py:64
-msgid "La companion web resta spenta e i telefoni non vengono importati: riabbinali dalla finestra «Companion» (Ctrl+D)."
-msgstr "The web companion stays off and phones are not imported: pair them again from the “Companion” window (Ctrl+D)."
-
-#: olladesk/widgets/profile_import.py:73
-msgid "Benvenuto in OllaDesk"
-msgstr "Welcome to OllaDesk"
-
-#: olladesk/widgets/profile_import.py:73
-msgid ""
-"Hai già usato OllaDesk installato in un altro modo (.deb, AUR, AppImage)? Nel Flatpak i dati stanno in una cartella separata: puoi importare conversazioni, impostazioni e parametri dei modelli.\n"
-"\n"
-"Nella finestra che si apre scegli la cartella olladesk dentro ~/.config (Ctrl+H mostra le cartelle nascoste)."
-msgstr ""
-"Have you already used OllaDesk installed another way (.deb, AUR, AppImage)? In the Flatpak your data lives in a separate folder: you can import conversations, settings and model parameters.\n"
-"\n"
-"In the window that opens, choose the olladesk folder inside ~/.config (Ctrl+H shows hidden folders)."
-
-#: olladesk/widgets/profile_import.py:79
-msgid "Importa dati…"
-msgstr "Import data…"
-
-#: olladesk/widgets/profile_import.py:80
-msgid "Inizia da zero"
-msgstr "Start fresh"
-
-#: olladesk/widgets/profile_import.py:91
-#: olladesk/widgets/profile_import.py:100
-#: olladesk/widgets/profile_import.py:117
-#: olladesk/widgets/profile_import.py:38
-msgid "Importa dati"
-msgstr "Import data"
+#: olladesk/widgets/ollama_update.py:95
+msgid "Versione attuale non nota: avvia Ollama o premi «Verifica aggiornamenti»."
+msgstr "Current version unknown: start Ollama or press «Check for updates»."
 
 #: olladesk/widgets/settings_dialog.py:102
 #: olladesk/widgets/settings_dialog.py:102
@@ -2656,7 +2545,7 @@ msgid "URL del server Ollama (API locale)"
 msgstr "Ollama server URL (local API)"
 
 #: olladesk/widgets/settings_dialog.py:198
-#: olladesk/widgets/settings_dialog.py:429
+#: olladesk/widgets/settings_dialog.py:423
 msgid "Server Ollama:"
 msgstr "Ollama server:"
 
@@ -2913,129 +2802,121 @@ msgstr ""
 msgid "SearXNG — URL:"
 msgstr "SearXNG — URL:"
 
-#: olladesk/widgets/settings_dialog.py:407
+#: olladesk/widgets/settings_dialog.py:401
 #: olladesk/widgets/settings_dialog.py:105
 msgid "Info"
 msgstr "About"
 
-#: olladesk/widgets/settings_dialog.py:407
+#: olladesk/widgets/settings_dialog.py:401
 msgid "Versioni, licenza, collegamenti e informazioni da allegare a una segnalazione."
 msgstr "Versions, license, links and information to attach to a bug report."
 
-#: olladesk/widgets/settings_dialog.py:422
+#: olladesk/widgets/settings_dialog.py:416
 msgid "Client desktop per Ollama, i modelli di linguaggio in locale"
 msgstr "Desktop client for Ollama, local language models"
 
-#: olladesk/widgets/settings_dialog.py:428
+#: olladesk/widgets/settings_dialog.py:422
 msgid "Installata come:"
 msgstr "Installed as:"
 
-#: olladesk/widgets/settings_dialog.py:430
+#: olladesk/widgets/settings_dialog.py:424
 msgid "non raggiungibile"
 msgstr "not reachable"
 
-#: olladesk/widgets/settings_dialog.py:431
+#: olladesk/widgets/settings_dialog.py:425
 msgid "Componenti:"
 msgstr "Components:"
 
-#: olladesk/widgets/settings_dialog.py:432
+#: olladesk/widgets/settings_dialog.py:426
 msgid "Maintainer:"
 msgstr "Maintainer:"
 
-#: olladesk/widgets/settings_dialog.py:433
+#: olladesk/widgets/settings_dialog.py:427
 msgid "Licenza:"
 msgstr "License:"
 
-#: olladesk/widgets/settings_dialog.py:436
+#: olladesk/widgets/settings_dialog.py:430
 msgid "Impronta della chiave che firma tag e allegati delle release (README, «Verifica delle firme»)"
 msgstr "Fingerprint of the key that signs release tags and assets (README, \"Verifying signatures\")"
 
-#: olladesk/widgets/settings_dialog.py:438
+#: olladesk/widgets/settings_dialog.py:432
 msgid "Chiave di firma:"
 msgstr "Signing key:"
 
-#: olladesk/widgets/settings_dialog.py:439
+#: olladesk/widgets/settings_dialog.py:433
 msgid "Icone:"
 msgstr "Icons:"
 
-#: olladesk/widgets/settings_dialog.py:443
+#: olladesk/widgets/settings_dialog.py:437
 msgid "Impostazioni, parametri e conversazioni sono salvati qui"
 msgstr "Settings, parameters and conversations are saved here"
 
-#: olladesk/widgets/settings_dialog.py:444
+#: olladesk/widgets/settings_dialog.py:438
 msgid "Configurazione:"
 msgstr "Configuration:"
 
-#: olladesk/widgets/settings_dialog.py:452
-msgid "Importa dati da un'altra installazione…"
-msgstr "Import data from another installation…"
-
-#: olladesk/widgets/settings_dialog.py:453
-msgid "Conversazioni, impostazioni e parametri dei modelli di OllaDesk installato come .deb, AUR o AppImage"
-msgstr "Conversations, settings and model parameters of OllaDesk installed as .deb, AUR or AppImage"
-
-#: olladesk/widgets/settings_dialog.py:470
-#: olladesk/widgets/settings_dialog.py:485
+#: olladesk/widgets/settings_dialog.py:450
+#: olladesk/widgets/settings_dialog.py:465
 msgid "Copia informazioni di sistema"
 msgstr "Copy system information"
 
-#: olladesk/widgets/settings_dialog.py:471
+#: olladesk/widgets/settings_dialog.py:451
 msgid "Versioni di OllaDesk, Qt, Python e Ollama, sistema e desktop: da incollare in una segnalazione. Niente dati personali."
 msgstr "Versions of OllaDesk, Qt, Python and Ollama, system and desktop: to paste into a bug report. No personal data."
 
-#: olladesk/widgets/settings_dialog.py:488
+#: olladesk/widgets/settings_dialog.py:468
 #: olladesk/widgets/settings_dialog.py:104
 msgid "Aiuto"
 msgstr "Help"
 
-#: olladesk/widgets/settings_dialog.py:488
+#: olladesk/widgets/settings_dialog.py:468
 msgid "Le funzioni principali di OllaDesk. La guida completa è nel README su GitHub."
 msgstr "The main features of OllaDesk. The full guide is in the README on GitHub."
 
-#: olladesk/widgets/settings_dialog.py:501
+#: olladesk/widgets/settings_dialog.py:481
 msgid "Scorciatoie da tastiera"
 msgstr "Keyboard shortcuts"
 
-#: olladesk/widgets/settings_dialog.py:513
+#: olladesk/widgets/settings_dialog.py:493
 msgid "Guida completa (README)"
 msgstr "Full guide (README)"
 
-#: olladesk/widgets/settings_dialog.py:520
+#: olladesk/widgets/settings_dialog.py:500
 #: olladesk/widgets/settings_dialog.py:103
 msgid "Aggiornamenti"
 msgstr "Updates"
 
-#: olladesk/widgets/settings_dialog.py:520
+#: olladesk/widgets/settings_dialog.py:500
 msgid "Nuove versioni di OllaDesk e di Ollama."
 msgstr "New versions of OllaDesk and Ollama."
 
-#: olladesk/widgets/settings_dialog.py:526
-#: olladesk/widgets/settings_dialog.py:600
+#: olladesk/widgets/settings_dialog.py:506
+#: olladesk/widgets/settings_dialog.py:580
 msgid "Controlla automaticamente all'avvio (al massimo una volta al giorno)"
 msgstr "Check automatically at startup (at most once a day)"
 
-#: olladesk/widgets/settings_dialog.py:530
+#: olladesk/widgets/settings_dialog.py:510
 msgid "Contatta solo api.github.com per leggere l'ultima versione di Ollama: se è più recente, l'indicatore in alto a destra lo segnala. Nessuna installazione automatica."
 msgstr "Contacts only api.github.com to read the latest Ollama version: if it is newer, the indicator at the top right shows it. No automatic installation."
 
-#: olladesk/widgets/settings_dialog.py:580
+#: olladesk/widgets/settings_dialog.py:560
 msgid "la chiave verrà rimossa al salvataggio"
 msgstr "the key will be removed on save"
 
-#: olladesk/widgets/settings_dialog.py:585
+#: olladesk/widgets/settings_dialog.py:565
 msgid "Aggiornamenti OllaDesk"
 msgstr "OllaDesk updates"
 
-#: olladesk/widgets/settings_dialog.py:592
+#: olladesk/widgets/settings_dialog.py:572
 #, python-brace-format
 msgid "Versione in uso: <b>{version}</b> ({method_label})"
 msgstr "Version in use: <b>{version}</b> ({method_label})"
 
-#: olladesk/widgets/settings_dialog.py:594
+#: olladesk/widgets/settings_dialog.py:574
 msgid "Verifica ora"
 msgstr "Check now"
 
-#: olladesk/widgets/settings_dialog.py:604
+#: olladesk/widgets/settings_dialog.py:584
 msgid ""
 "Contatta solo api.github.com per leggere il numero dell'ultima release.\n"
 "Nessun download né installazione automatica: solo un avviso."
@@ -3043,52 +2924,52 @@ msgstr ""
 "Contacts only api.github.com to read the number of the latest release.\n"
 "No automatic download or installation: just a notice."
 
-#: olladesk/widgets/settings_dialog.py:628
+#: olladesk/widgets/settings_dialog.py:601
 msgid "Controllo l'ultima release su GitHub…"
 msgstr "Checking the latest release on GitHub…"
+
+#: olladesk/widgets/settings_dialog.py:619
+msgid "Nessuna release pubblica trovata su GitHub (repository privato o senza release)."
+msgstr "No public release found on GitHub (private repository or no releases)."
+
+#: olladesk/widgets/settings_dialog.py:623
+#, python-brace-format
+msgid "✓ OllaDesk è aggiornato (ultima release: {version})."
+msgstr "✓ OllaDesk is up to date (latest release: {version})."
+
+#: olladesk/widgets/settings_dialog.py:629
+#, python-brace-format
+msgid "✦ Disponibile OllaDesk <b>{version}</b>. {hint}<br><a href=\"{url}\">Apri la pagina di download</a>"
+msgstr "✦ OllaDesk <b>{version}</b> is available. {hint}<br><a href=\"{url}\">Open the download page</a>"
 
 #: olladesk/widgets/settings_dialog.py:63
 msgid "Impostazioni — OllaDesk"
 msgstr "Settings — OllaDesk"
 
-#: olladesk/widgets/settings_dialog.py:646
-msgid "Nessuna release pubblica trovata su GitHub (repository privato o senza release)."
-msgstr "No public release found on GitHub (private repository or no releases)."
-
-#: olladesk/widgets/settings_dialog.py:650
-#, python-brace-format
-msgid "✓ OllaDesk è aggiornato (ultima release: {version})."
-msgstr "✓ OllaDesk is up to date (latest release: {version})."
-
-#: olladesk/widgets/settings_dialog.py:656
-#, python-brace-format
-msgid "✦ Disponibile OllaDesk <b>{version}</b>. {hint}<br><a href=\"{url}\">Apri la pagina di download</a>"
-msgstr "✦ OllaDesk <b>{version}</b> is available. {hint}<br><a href=\"{url}\">Open the download page</a>"
-
-#: olladesk/widgets/settings_dialog.py:662
+#: olladesk/widgets/settings_dialog.py:635
 #, python-brace-format
 msgid "⚠ Verifica non riuscita: {err}"
 msgstr "⚠ Check failed: {err}"
 
-#: olladesk/widgets/settings_dialog.py:736
+#: olladesk/widgets/settings_dialog.py:709
 msgid "Portachiavi non disponibile"
 msgstr "Keyring not available"
 
-#: olladesk/widgets/settings_dialog.py:737
+#: olladesk/widgets/settings_dialog.py:710
 msgid ""
 "Non è stato possibile aggiornare la chiave nel portachiavi di KDE.\n"
 msgstr ""
 "The key could not be updated in the KDE wallet.\n"
 
-#: olladesk/widgets/settings_dialog.py:738
+#: olladesk/widgets/settings_dialog.py:711
 msgid "La chiave è stata salvata in settings.json (permessi 600)."
 msgstr "The key was saved in settings.json (600 permissions)."
 
-#: olladesk/widgets/settings_dialog.py:739
+#: olladesk/widgets/settings_dialog.py:712
 msgid "La chiave precedente potrebbe essere ancora salvata."
 msgstr "The previous key may still be saved."
 
-#: olladesk/widgets/settings_dialog.py:747
+#: olladesk/widgets/settings_dialog.py:720
 #, python-brace-format
 msgid ""
 "Impossibile scrivere le impostazioni in {path}.\n"
@@ -3097,11 +2978,11 @@ msgstr ""
 "Could not write the settings to {path}.\n"
 "Changes only last until the app is closed."
 
-#: olladesk/widgets/settings_dialog.py:752
+#: olladesk/widgets/settings_dialog.py:725
 msgid "Lingua"
 msgstr "Language"
 
-#: olladesk/widgets/settings_dialog.py:753
+#: olladesk/widgets/settings_dialog.py:726
 msgid "La nuova lingua sarà usata al prossimo avvio di OllaDesk."
 msgstr "The new language will be used the next time OllaDesk starts."
 

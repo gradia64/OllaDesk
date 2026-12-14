@@ -201,46 +201,24 @@ def test_context_office_bounded():
     assert note is None and len(text) <= 20 + 60
 
 
-def test_drop_paths_through_flatpak_portal():
-    # in Flatpak il text/uri-list ha i percorsi dell'host (inesistenti nella
-    # sandbox): si usano quelli che il portale FileTransfer restituisce
+def test_drop_paths_from_mime():
+    # file trascinati: i percorsi che esistono si allegano, gli altri si
+    # segnalano per nome
     from PySide6.QtCore import QMimeData, QUrl
-    from olladesk import portal
     from olladesk.widgets import chat_area
     d = Path(tempfile.mkdtemp())
     (d / "vero.txt").write_text("x", encoding="utf-8")
-    host = "/home/qualcuno/Documenti/relazione.docx"
+    gone = "/home/qualcuno/Documenti/relazione.docx"
 
-    def mime(paths, key=None):
+    def mime(paths):
         m = QMimeData()
         m.setUrls([QUrl.fromLocalFile(p) for p in paths])
-        if key is not None:
-            m.setData(portal.FILETRANSFER_MIME, key)
         return m
 
-    calls = []
-    original, original_flatpak = portal.retrieve_files, portal.in_flatpak
-    try:
-        portal.in_flatpak = lambda: True
-        portal.retrieve_files = lambda key: calls.append(key) or ([str(d / "vero.txt")] if key.startswith("buona") else None)
-        # percorsi leggibili: il portale non serve
-        assert chat_area.paths_from_mime(mime([str(d / "vero.txt")], b"buona")) == ([str(d / "vero.txt")], [])
-        assert calls == []
-        assert chat_area.paths_from_mime(mime([host], b"buona\x00")) == ([str(d / "vero.txt")], [])
-        assert chat_area.paths_from_mime(mime([host], b"scaduta")) == ([], ["relazione.docx"])
-        assert chat_area.paths_from_mime(mime([host, str(d / "vero.txt")])) == ([str(d / "vero.txt")], ["relazione.docx"])
-        # fuori da Flatpak un percorso mancante è solo un file sparito: niente portale
-        portal.in_flatpak = lambda: False
-        calls.clear()
-        assert chat_area.paths_from_mime(mime([host], b"buona")) == ([], ["relazione.docx"])
-        assert calls == []
-    finally:
-        portal.retrieve_files, portal.in_flatpak = original, original_flatpak
-    assert "relazione.docx" in chat_area.unreadable_note(["relazione.docx"])
+    assert chat_area.paths_from_mime(mime([str(d / "vero.txt")])) == ([str(d / "vero.txt")], [])
+    assert chat_area.paths_from_mime(mime([gone, str(d / "vero.txt")])) == ([str(d / "vero.txt")], ["relazione.docx"])
+    assert chat_area.unreadable_note(["relazione.docx"]) == "⚠ File non trovati: relazione.docx"
 
-
-# --- revisione 0.3.6: file Office costruiti apposta (dal disco, dalle
-# cartelle e dal telefono, letti nel thread dell'interfaccia)
 
 def _xlsx_bytes(sheet: str, shared: str | None = None, styles: str | None = None) -> bytes:
     import io
@@ -1010,12 +988,13 @@ def test_app_update_install_method_and_hint():
     assert app_update.install_method(pkg) == "pip"
     (d / ".git").mkdir()
     assert app_update.install_method(pkg) == "source"
-    for m in ("deb", "rpm", "arch", "flatpak", "flathub"):
+    for m in ("deb", "rpm", "arch", "appimage"):
         (pkg / app_update.MARKER_NAME).write_text(m + "\n", encoding="utf-8")
         assert app_update.install_method(pkg) == m
-    assert "flatpak update io.github.gradia64.OllaDesk" in app_update.update_hint("flathub", "0.4.0")
-    assert app_update.SELF_UPDATING == ("flathub",)
-    assert "flatpak install --user OllaDesk-0.3.6.flatpak" in app_update.update_hint("flatpak", "0.3.6")
+    # il bundle Flatpak (fino alla 0.5.2) non esiste più: il marcatore non vale
+    for m in ("flatpak", "flathub"):
+        (pkg / app_update.MARKER_NAME).write_text(m + "\n", encoding="utf-8")
+        assert app_update.install_method(pkg) == "source"
     (pkg / app_update.MARKER_NAME).write_text("sconosciuto", encoding="utf-8")
     assert app_update.install_method(pkg) == "source"
     assert "olladesk_0.2.3_all.deb" in app_update.update_hint("deb", "0.2.3")
@@ -2161,7 +2140,7 @@ def test_about_info_and_help():
     assert all(url.startswith("https://github.com/gradia64/OllaDesk") for _l, url in about.LINKS)
     assert about.HELP_SECTIONS and all(t and body for t, body in about.HELP_SECTIONS)
     assert ("F1", "Questo aiuto") in about.SHORTCUTS
-    assert about.install_label("flatpak") == "Flatpak" and about.install_label("deb") == "pacchetto .deb"
+    assert about.install_label("rpm") == "pacchetto .rpm" and about.install_label("deb") == "pacchetto .deb"
 
 
 def test_f1_opens_help_page():
@@ -4156,152 +4135,19 @@ def test_fetch_page_tool():
     assert tools.leaked_call_at("testo normale [nota]") == -1
 
 
-def test_ollama_update_hidden_in_flatpak():
-    """F3: in Flatpak niente «Aggiorna ora» (pkexec non c'è): solo il comando."""
-    from unittest.mock import patch
-
+def test_ollama_update_button():
+    """Aggiornamento disponibile: «Aggiorna ora» visibile e attivo."""
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from olladesk import portal, updater
     from olladesk.widgets.ollama_update import OllamaUpdateBox
 
-    def box_after_check(sandboxed):
-        with patch.object(portal, "in_flatpak", lambda: sandboxed):
-            box = OllamaUpdateBox(lambda: "http://localhost:11434", "0.40.1")
-        box._latest_version = "0.40.17"
-        box._check_pending = 1
-        box._check_step()
-        return box
-
-    box = box_after_check(True)
-    assert box.update_btn.isHidden() and not box.update_btn.isEnabled()
-    text = box.update_status.text()
-    assert "0.40.1 → 0.40.17" in text and "Flatpak" in text and updater.INSTALL_CMD in text, text
-    plain = box_after_check(False)
-    assert not plain.update_btn.isHidden() and plain.update_btn.isEnabled()
-    assert "Aggiorna ora" in plain.update_status.text()
-
-
-def test_profile_import():
-    """F4: dati di un'altra installazione copiati dalla cartella scelta."""
-    from unittest.mock import patch
-
-    from olladesk import config, migrate, portal
-    from olladesk.widgets import profile_import
-
-    old_env = os.environ["XDG_CONFIG_HOME"]
-    os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="olladesk_import_dest_")
-    try:
-        host = Path(tempfile.mkdtemp(prefix="olladesk_import_src_"))
-        src = host / "olladesk"
-        (src / "chats").mkdir(parents=True)
-        (src / "attachments" / "companion").mkdir(parents=True)
-        (src / "attachments" / "incollato-1.png").write_bytes(b"png")
-        (src / "attachments" / "companion" / "foto.jpg").write_bytes(b"jpg")
-        os.symlink("/etc/passwd", src / "attachments" / "link.txt")
-        (src / "settings.json").write_text(json.dumps({
-            "theme": "light", "font_size": 13, "companion": True, "host": "http://srv:11434",
-            "web_provider": "searxng", "web_searxng_url": "https://s.lan",
-            "web_fallback": "duckduckgo"}))
-        (src / "model_params.json").write_text(json.dumps({"m": {"temperature": 0.3}}))
-        (src / "companion.json").write_text(json.dumps({"devices": [{"name": "tel"}]}))
-        old_root = "/home/altro/.config/olladesk/attachments"
-        chat = {"id": "abc123abc123", "title": "Vecchia", "updated": 5, "messages": [
-            {"role": "user", "content": "ciao", "attachments": [
-                f"{old_root}/incollato-1.png", f"{old_root}/companion/foto.jpg",
-                f"{old_root}/manca.png", "/home/altro/Documenti/a.txt",
-                f"{old_root}/../../settings.json"]}]}
-        (src / "chats" / "abc123abc123.json").write_text(json.dumps(chat))
-        (src / "chats" / "index.json").write_text("[]")
-        (src / "chats" / "dup000dup000.json").write_text(json.dumps(
-            {"id": "dup000dup000", "title": "Dal vecchio", "messages": []}))
-        (src / "chats" / "rotto.json").write_text("{")
-
-        # profilo vuoto: la proposta compare una volta sola
-        assert migrate.profile_is_empty()
-        assert profile_import.should_offer(config.load_settings())
-        assert not profile_import.should_offer({"profile_import_offered": True})
-        config.save_chat({"id": "dup000dup000", "title": "Già qui", "messages": []})
-        assert not migrate.profile_is_empty()
-
-        assert migrate.find_profile(host) == src and migrate.find_profile(src) == src
-        assert migrate.find_profile(Path(tempfile.mkdtemp())) is None
-        assert migrate.import_profile(config.config_dir()) is None   # la cartella in uso
-
-        res = migrate.import_profile(host)   # anche scegliendo ~/.config
-        assert res is not None
-        assert (res.chats, res.skipped_chats, res.attachments) == (1, 1, 2), res
-        # i telefoni non si importano e la companion resta spenta
-        assert set(res.files) == {"settings.json", "model_params.json"}
-        att = config.attachments_dir()
-        assert not (att / "link.txt").exists()
-        s = config.load_settings()
-        assert s["theme"] == "light" and s["font_size"] == 13
-        assert config.load_model_params() == {"m": {"temperature": 0.3}}
-        assert s["companion"] is False
-        assert not config.load_companion().get("devices")
-        assert res.host == "http://srv:11434"
-        assert res.search == "SearXNG (https://s.lan), DuckDuckGo", res.search
-        text = profile_import.summary(res)
-        assert "http://srv:11434" in text and "SearXNG" in text and "Ctrl+D" in text
-        ids = {c["id"]: c for c in config.load_chats()}
-        assert set(ids) == {"abc123abc123", "dup000dup000"}
-        assert ids["dup000dup000"]["title"] == "Già qui"   # non sovrascritta
-        paths = config.load_chat("abc123abc123")["messages"][0]["attachments"]
-        assert paths[0] == str(att / "incollato-1.png")
-        assert paths[1] == str(att / "companion" / "foto.jpg")
-        assert paths[2:] == chat["messages"][0]["attachments"][2:], paths
-        assert oct((config.chats_dir() / "abc123abc123.json").stat().st_mode & 0o777) == "0o600"
-
-        # una seconda importazione non duplica nulla
-        again = migrate.import_profile(host)
-        assert (again.chats, again.skipped_chats, again.attachments) == (0, 2, 0)
-
-        # il pulsante delle Impostazioni c'è solo nel Flatpak
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance() or QApplication([])
-        from olladesk.widgets.settings_dialog import SettingsDialog
-        for sandboxed in (True, False):
-            with patch.object(portal, "in_flatpak", lambda: sandboxed):
-                dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
-            assert (dlg.import_btn is not None) is sandboxed
-            assert dlg.quit_requested is False
-            dlg.deleteLater()
-    finally:
-        os.environ["XDG_CONFIG_HOME"] = old_env
-
-
-def test_flathub_no_app_update_check():
-    """F6: da Flathub niente controllo delle release: aggiorna il software center."""
-    from unittest.mock import patch
-
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.instance() or QApplication([])
-    from olladesk import app_update, config
-    from olladesk.widgets import about
-    from olladesk.widgets.settings_dialog import SettingsDialog
-
-    assert about.install_label("flathub") == "Flathub"
-    for method, hidden in (("flathub", True), ("flatpak", False)):
-        with patch.object(app_update, "install_method", lambda m=method: m):
-            dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
-        assert dlg.app_check_btn.isHidden() is hidden and dlg.app_update_chk.isHidden() is hidden
-        if hidden:
-            assert "flatpak update" in dlg.app_update_status.text()
-        dlg.deleteLater()
-
-    # la finestra principale non parte nemmeno col controllo dovuto
-    class Fake:
-        _app_update_worker = None
-        settings = {"app_update_check": True, "app_update_last_check": 0}
-    from olladesk.main_window import MainWindow
-    started = []
-    with patch.object(app_update, "install_method", lambda: "flathub"), \
-            patch.object(app_update, "AppUpdateCheckWorker", lambda *a: started.append(a)):
-        MainWindow._maybe_check_app_update(Fake())
-    assert started == []
+    box = OllamaUpdateBox(lambda: "http://localhost:11434", "0.40.1")
+    box._latest_version = "0.40.17"
+    box._check_pending = 1
+    box._check_step()
+    assert not box.update_btn.isHidden() and box.update_btn.isEnabled()
+    assert "Aggiorna ora" in box.update_status.text()
 
 
 
@@ -4405,17 +4251,17 @@ def test_write_review_050():
         out, err = call("write_file", path="altro/x.txt", content="x")
         assert err and "read-only" not in out
 
-        # il portale Trash del Flatpak rifiuta: errore che spiega, niente cancellato
+        # il cestino rifiuta: errore che spiega, niente cancellato
         (root / "rifiutato.txt").write_text("r\n")
 
         def refused(path):
-            raise write_tools.TrashRefused("the trash portal refused the file")
+            raise OSError("the trash is not available")
 
         reg_fp = tools.ToolRegistry(write_tools.make_write_tools(
             shared, None, full=True, trash=refused))
         out, err = tools.run_call(reg_fp, {"name": "delete_file",
                                            "arguments": {"path": "p/rifiutato.txt"}})
-        assert err and "Flatpak" in out and "Do not try again" in out, out
+        assert err and "cannot move 'p/rifiutato.txt' to the trash" in out and "Nothing was" in out, out
         assert (root / "rifiutato.txt").exists()
 
         # la scheda mostra i caratteri invisibili e avvisa
@@ -4506,8 +4352,7 @@ def test_write_review_050():
              "final": {}}))
         loaded = write_tools.WriteJournal.load(store)
         assert loaded is not None and loaded.undo([root]) == ["vittima"] and vittima.exists()
-        # radici e percorsi si confrontano veri (nel Flatpak /run/user/<uid>/doc
-        # è un link a /run/flatpak/doc)
+        # radici e percorsi si confrontano veri (anche attraverso un link)
         (Path(tmp) / "link-p").symlink_to(root, target_is_directory=True)
         assert write_tools._inside(Path(tmp) / "link-p" / "a.txt", [root])
         assert write_tools._inside(root / "a.txt", [Path(tmp) / "link-p"])

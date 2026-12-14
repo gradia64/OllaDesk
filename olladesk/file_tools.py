@@ -1,8 +1,8 @@
 """Tool di lettura: elencare, leggere e cercare nei file condivisi in chat.
 
 Il modello vede solo ciò che l'utente ha aggiunto alla conversazione: le
-cartelle e i file allegati con 📎 o trascinati (in Flatpak arrivano dal
-portale, come per gli allegati). Niente scrittura, niente comandi.
+cartelle e i file allegati con 📎 o trascinati. Niente scrittura, niente
+comandi.
 
 Le regole sono quelle degli allegati di `context.py`: dentro una cartella si
 saltano i nascosti, le cartelle di dipendenze e cache, ciò che il

@@ -4,7 +4,7 @@
 Uso:  python3 scripts/screenshots.py            # inglese → docs/screenshots/
       python3 scripts/screenshots.py --lang it  # → docs/screenshots/it/
 
-Flathub vuole gli screenshot in inglese: è la lingua predefinita. Con
+AppStream mostra gli screenshot in inglese: è la lingua predefinita. Con
 --lang l'interfaccia (OLLADESK_LANG) e le chat di esempio cambiano lingua.
 
 Tutto è isolato: configurazione in una cartella temporanea con chat di

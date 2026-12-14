@@ -112,7 +112,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   mandarli nel cestino del sistema (mai cancellati per sempre): queste
   operazioni chiedono sempre conferma, una per una, anche dopo «Consenti per il
   resto della risposta», e una cartella con dentro file nascosti, esclusi, collegamenti o file speciali non si sposta né si cancella. Sotto la risposta «↶ Annulla le modifiche» rimette i file com'erano
-  prima (anche dopo un riavvio o se chiudi l'app durante la risposta; avvisa se nel frattempo un file è cambiato; con più risposte sugli stessi file si annulla dalla più recente). Le copie per annullare restano nella cartella di configurazione finché non annulli o elimini la chat; nel Flatpak il portale del cestino (xdg-desktop-portal 1.22) rifiuta i file allegati alla chat: lì cestinarli non riesce e non si cancella nulla; dove riesce, il file non torna con «Annulla» ma si ripristina dal cestino del sistema. e
+  prima (anche dopo un riavvio o se chiudi l'app durante la risposta; avvisa se nel frattempo un file è cambiato; con più risposte sugli stessi file si annulla dalla più recente). Le copie per annullare restano nella cartella di configurazione finché non annulli o elimini la chat, e
   il blocco «🔧 Strumenti usati» dice per ogni modifica se è stata rifiutata o
   annullata. La chiave inglese è grigia,
   blu o ambra secondo il livello. Sempre e solo ciò che è stato allegato, con
@@ -649,8 +649,6 @@ olladesk/
   icons.py                  icone Lucide (SVG in assets/icons, licenza ISC)
   context.py                allegati: testo/PDF/immagini come contesto
   office.py                 testo di .docx/.doc/.xlsx/.xls/.odt/.ods
-  portal.py                 portale FileTransfer per il drag & drop in Flatpak
-  migrate.py                importazione dei dati da un'altra installazione (Flatpak)
   web_search.py             ricerca web (DuckDuckGo/Ollama Cloud/SearXNG) + worker, tool web_search e fetch_page
   updater.py                aggiornamenti di Ollama (release GitHub + pkexec)
   app_update.py             aggiornamenti di OllaDesk (solo controllo e avviso)
@@ -676,7 +674,6 @@ olladesk/
     steppers.py             campi numerici con pulsanti tondi −/+
     model_manager.py        dialog scaricamento/eliminazione modelli
     ollama_update.py        aggiornamento di Ollama (impostazioni e indicatore di stato)
-    profile_import.py       finestre dell'importazione e proposta al primo avvio
     settings_dialog.py      finestra impostazioni (2 schede + aggiornamenti)
     companion_dialog.py     finestra della companion: servizio, abbinamento, dispositivi
 tests/gui_smoke.py          collaudo automatico offscreen (base)
