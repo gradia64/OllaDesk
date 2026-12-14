@@ -1169,7 +1169,22 @@ class ChatEngine(QObject):
             # risposta (stop sbagliati) o che col ragionamento non scrivono
             self.notice.emit(self._active_id, "⚠ " + empty_answer_note(
                 bool(self._pending_think[self._think_mark:].strip())))
+        for text in self._pretend_notices():
+            self.notice.emit(self._active_id, text)
         self._finalize("done", format_stats(done))
+
+    def _pretend_notices(self) -> list[str]:
+        """Con la scrittura attiva e nessuna scrittura riuscita in questa
+        risposta: avvisi se il testo dice di aver creato un file o eseguito
+        codice (ROADMAP_0_6 n. 2). In sola lettura basta la nota di sistema."""
+        offered = {(t.get("function") or {}).get("name")
+                   for t in self._payload.get("tools") or [] if isinstance(t, dict)}
+        if not offered & tools.WRITE_TOOL_NAMES:
+            return []
+        if any(c.get("name") in tools.WRITE_TOOL_NAMES and not c.get("error")
+               for rnd in self._rounds for c in rnd["calls"]):
+            return []
+        return tools.pretend_notices(tools.pretended_actions(self._pending_stream))
 
     # ---------------------------------------------------------------- tool
 

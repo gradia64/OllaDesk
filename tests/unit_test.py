@@ -3201,6 +3201,33 @@ def test_tool_call_caps_and_split_markers():
     assert not tools.looks_like_call("<tool_call> è il marcatore che usa Qwen")
 
 
+def test_pretended_actions():
+    """ROADMAP_0_6 n. 2: frasi che dichiarano un file o un'esecuzione, nelle
+    cinque lingue, senza falsi allarmi su tabelle, esempi e codice."""
+    from olladesk.tools import pretend_notices, pretended_actions as p
+    cases = {
+        "Ho creato il file **polenta.xlsx** nella cartella `Documenti/`.": {"file"},
+        "Il file è stato creato come CSV.": {"file"},
+        "I've saved the spreadsheet as report.xlsx.": {"file"},
+        "J'ai créé le fichier recette.csv.": {"file"},
+        "Ich habe die Datei notizen.md erstellt.": {"file"},
+        "He guardado el archivo en la carpeta.": {"file"},
+        "Lo eseguo subito per verificare.": {"run"},
+        "I ran the script and got 42.": {"run"},
+        "Ich habe das Skript ausgeführt.": {"run"},
+        "Ho creato una tabella qui sotto con gli ingredienti.": set(),
+        "Ho modificato il tono del testo come chiedevi.": set(),
+        "Puoi salvare il file come polenta.csv e aprirlo in Excel.": set(),
+        "Ecco il codice:\n```python\n# ho creato il file\nopen('a.txt', 'w')\n```\n"
+        "Puoi eseguirlo tu.": set(),
+        "Ich habe die Frage verstanden. Die Datei ist hier.": set(),
+    }
+    for text, expected in cases.items():
+        assert p(text) == expected, (text, p(text))
+    assert pretend_notices(set()) == []
+    assert [n[:2] for n in pretend_notices({"file", "run"})] == ["⚠ ", "⚠ "]
+
+
 def test_binary_files_refused_and_tool_names_suggested():
     """ROADMAP_0_6 n. 1: i file binari non si scrivono e l'errore dice cosa
     fare; un nome di tool sbagliato suggerisce quello giusto."""

@@ -750,6 +750,24 @@ fake.write_rounds = []
 engine.set_chat_tools(c9h, True)
 print("9h3. conferma: Stop durante l'attesa OK")
 
+# 9h3b. azioni finte (ROADMAP_0_6 n. 2): con la scrittura attiva e nessuna
+# scrittura riuscita, «ho creato il file…» e «lo eseguo» danno un avviso ⚠;
+# in sola lettura no
+def pretend_notes(chat_id):
+    return [e[2] for e in events if e[0] == "notice" and e[1] == chat_id
+            and "Il modello dice di aver" in e[2]]
+
+engine.send(c9h, "risposta finta", "finto", tools="write")
+assert wait_until(lambda: not engine.busy())
+notes = pretend_notes(c9h)
+assert len(notes) == 2 and notes[0].startswith("⚠") and "nessun file" in notes[0], notes
+assert "eseguito del codice" in notes[1], notes
+engine.send(c9h, "risposta finta", "finto", tools="read")
+assert wait_until(lambda: not engine.busy())
+assert len(pretend_notes(c9h)) == 2
+engine.set_chat_tools(c9h, True)
+print("9h3b. avviso per le azioni finte OK")
+
 # 9h4. «Accesso completo» (0.5, W3): anche move_file e delete_file, nota
 # apposita; spostare e cestinare chiedono anche dopo «consenti per il resto».
 # Il cestino è finto: i test non toccano quello vero

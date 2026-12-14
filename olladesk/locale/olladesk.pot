@@ -426,12 +426,12 @@ msgstr ""
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr ""
 
-#: olladesk/engine.py:1276
+#: olladesk/engine.py:1291
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr ""
 
-#: olladesk/engine.py:1326
+#: olladesk/engine.py:1341
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr ""
@@ -830,64 +830,72 @@ msgstr ""
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr ""
 
-#: olladesk/tools.py:193
+#: olladesk/tools.py:194
 msgid "ricerca web"
 msgstr ""
 
-#: olladesk/tools.py:194
+#: olladesk/tools.py:195
 msgid "lettura pagina"
 msgstr ""
 
-#: olladesk/tools.py:195
+#: olladesk/tools.py:196
 msgid "elenco cartella"
 msgstr ""
 
-#: olladesk/tools.py:196
+#: olladesk/tools.py:197
 msgid "lettura file"
 msgstr ""
 
-#: olladesk/tools.py:197
+#: olladesk/tools.py:198
 msgid "ricerca nei file"
 msgstr ""
 
-#: olladesk/tools.py:198
+#: olladesk/tools.py:199
 msgid "scrittura file"
 msgstr ""
 
-#: olladesk/tools.py:199
+#: olladesk/tools.py:200
 msgid "modifica file"
 msgstr ""
 
-#: olladesk/tools.py:200
+#: olladesk/tools.py:201
 msgid "creazione cartella"
 msgstr ""
 
-#: olladesk/tools.py:201
+#: olladesk/tools.py:202
 msgid "spostamento file"
 msgstr ""
 
-#: olladesk/tools.py:202
+#: olladesk/tools.py:203
 msgid "eliminazione file"
 msgstr ""
 
-#: olladesk/tools.py:228
+#: olladesk/tools.py:229
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:232
+#: olladesk/tools.py:233
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:235
+#: olladesk/tools.py:236
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr ""
 
-#: olladesk/tools.py:236
+#: olladesk/tools.py:237
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
+msgstr ""
+
+#: olladesk/tools.py:412
+msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
+msgstr ""
+
+#: olladesk/tools.py:416
+msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr ""
 
 #: olladesk/updater.py:164

@@ -357,6 +357,67 @@ def closest_tool(name: str, names: list[str]) -> str | None:
     return found[0] if found else None
 
 
+# azioni dichiarate senza averle fatte (ROADMAP_0_6 n. 2, prova del
+# 2026-12-14: «Ho creato il file polenta.xlsx» senza nessuna chiamata). Si
+# cercano frase per frase, fuori dai blocchi di codice, nelle cinque lingue
+# dell'interfaccia: un verbo di azione al passato vicino a «file» o a un nome
+# con estensione, oppure un'esecuzione di codice
+_CODE_BLOCK_RE = re.compile(r"```.*?(```|\Z)|`[^`\n]*`", re.S)
+_FILE_ACTION_RE = re.compile(
+    r"\b(?:ho|abbiamo|l'ho)\s+(?:\w+\s+)?(?:creato|salvato|scritto|modificato|aggiornato|"
+    r"generato|spostato|rinominato|eliminato|cancellato)\b"
+    r"|\b(?:file|cartella)\s+(?:\S+\s+)?(?:è stat[oa]\s+)?(?:creat[oa]|salvat[oa])\b"
+    r"|\bI(?:'ve|\s+have)?\s+(?:\w+\s+)?(?:created|saved|written|wrote|modified|updated|"
+    r"generated|moved|renamed|deleted)\b"
+    r"|\b(?:has|have)\s+been\s+(?:created|saved|written|updated)\b"
+    r"|\bj'ai\s+(?:\w+\s+)?(?:créé|enregistré|écrit|modifié|mis à jour|généré|déplacé|"
+    r"renommé|supprimé)\b|\ba été\s+(?:créé|enregistré)e?\b"
+    r"|\b(?:habe|haben)\b[^!?\n]{0,60}?\b(?:erstellt|gespeichert|geschrieben|geändert|"
+    r"aktualisiert|erzeugt|verschoben|umbenannt|gelöscht)\b|\bwurde\s+(?:erstellt|gespeichert)\b"
+    r"|\b(?:he|hemos)\s+(?:\w+\s+)?(?:creado|guardado|escrito|modificado|actualizado|"
+    r"generado|movido|renombrado|eliminado|borrado)\b|\bse ha\s+(?:creado|guardado)\b",
+    re.I)
+_FILE_OBJECT_RE = re.compile(
+    r"\b(?:file|cartella|folder|fichier|dossier|Datei|Ordner|archivo|carpeta|documento|document|"
+    r"Dokument|foglio|spreadsheet|tableur|Tabelle|hoja)\b"
+    r"|\b[\w-]+\.(?:[a-z]{2,4}\d?)\b", re.I)
+_RUN_RE = re.compile(
+    r"\b(?:ho|l'ho)\s+eseguit[oa]\b|\b(?:lo|la|li)?\s*eseguo\s+(?:subito|ora|adesso)\b"
+    r"|\bI(?:'ve|\s+have)?\s+(?:ran|run|executed)\b|\bI(?:'ll|\s+will)\s+(?:now\s+)?(?:run|execute)\b"
+    r"|\bj'ai\s+exécuté\b|\bje\s+l'exécute\b"
+    r"|\b(?:habe|haben)\b[^!?\n]{0,40}?\bausgeführt\b|\bführe\s+(?:es|ihn|das)\s+(?:jetzt\s+)?aus\b"
+    r"|\b(?:he|hemos)\s+ejecutado\b|\blo\s+ejecuto\b",
+    re.I)
+
+
+def pretended_actions(text: str) -> set[str]:
+    """Cosa dice di aver fatto il testo di una risposta: {"file"} per un file
+    creato, salvato o cambiato, {"run"} per del codice eseguito. Il motore lo
+    chiede solo con la scrittura attiva e nessuna scrittura riuscita."""
+    plain = _CODE_BLOCK_RE.sub(" ", text or "")
+    found: set[str] = set()
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", plain):
+        m = _FILE_ACTION_RE.search(sentence)
+        if m and _FILE_OBJECT_RE.search(sentence):
+            found.add("file")
+        if _RUN_RE.search(sentence):
+            found.add("run")
+    return found
+
+
+def pretend_notices(actions: set[str]) -> list[str]:
+    """Avvisi ⚠ per `pretended_actions`, tradotti."""
+    out = []
+    if "file" in actions:
+        out.append("⚠ " + _("Il modello dice di aver creato o modificato un file, ma in questa "
+                            "risposta non ha usato nessuno strumento di scrittura: nessun file "
+                            "è stato creato o cambiato."))
+    if "run" in actions:
+        out.append("⚠ " + _("Il modello dice di aver eseguito del codice, ma non può eseguire "
+                            "comandi: non è stato eseguito nulla."))
+    return out
+
+
 def run_call(registry: ToolRegistry, call: dict) -> tuple[str, bool]:
     """Esegue una chiamata: (risultato per il modello, errore?).
 

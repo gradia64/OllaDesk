@@ -165,6 +165,11 @@ class FakeOllama:
                         self._line({"message": {"content": "Ho letto: " + last}})
                         self._line({"done": True, "eval_count": 5,
                                     "eval_duration": 1_000_000_000})
+                    elif "finta" in last:
+                        # dichiara un file e un'esecuzione senza nessuna chiamata
+                        self._line({"message": {"content": "Ho creato il file polenta.xlsx. "}})
+                        self._line({"message": {"content": "Lo eseguo subito."}})
+                        self._line({"done": True})
                     elif "lento" in last:
                         self._line({"message": {"content": "parziale "}})
                         fake.release.wait(10)
