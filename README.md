@@ -387,37 +387,28 @@ you find everything again, but don't open two OllaDesk at once. The API key
 passes through the keyring via Secret Service (KWallet on Plasma, GNOME Keyring
 elsewhere). x86_64 only: no ARM builds.
 
-## Flatpak (bundle)
+## Flatpak (up to 0.5.2)
 
-Releases also include `OllaDesk-<version>.flatpak`, a Flatpak bundle you can
-install without adding a repository. First verify its signature, like the
-other files (section "Signature verification"), then install it for your
-user:
+Releases up to 0.5.2 included a Flatpak bundle (`OllaDesk-<version>.flatpak`).
+From 0.6 it is no longer built and OllaDesk will not go to Flathub: use the
+AppImage, the `.deb` or the AUR package.
+
+If you installed the bundle, its chats and settings are in
+`~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`. To keep them,
+install another package first, start it once and close it, then copy the
+folder over the new one (if `~/.config/olladesk` already has chats of its own,
+save it elsewhere first) and remove the Flatpak:
 
 ```bash
-gpg --verify OllaDesk-0.3.9.flatpak.sig OllaDesk-0.3.9.flatpak
-flatpak install --user OllaDesk-0.3.9.flatpak
-flatpak run io.github.gradia64.OllaDesk
+flatpak kill io.github.gradia64.OllaDesk 2>/dev/null
+mkdir -p ~/.config
+cp -a ~/.var/app/io.github.gradia64.OllaDesk/config/olladesk ~/.config/
+flatpak uninstall --user io.github.gradia64.OllaDesk
 ```
 
-You need Flatpak; the KDE runtime (`org.kde.Platform` 6.11) comes from Flathub
-on the first install. OllaDesk is not on Flathub: to update, install the new
-version's bundle the same way. OllaDesk tells you when one is out.
-
-**Good to know.** The app runs in the sandbox without access to your files:
-attachments and folders go through the system file picker or drag and drop,
-and stay readable while OllaDesk is open: after a restart, those of earlier
-chats must be attached again (also for the 🔧 tools). There is no "Update now"
-button for Ollama: the settings show the terminal command instead.
-Chats and settings are in `~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`,
-separate from the `.deb`, AUR package and AppImage. On first launch OllaDesk
-offers to import them: in the file picker, open `~/.config/olladesk` (Ctrl+H
-shows hidden folders) and chats, settings, model parameters and pasted
-images are copied. Paired phones are not: the companion stays off and you pair
-them again from its window. The summary shows the Ollama server and the search
-service of the imported settings: only import a folder of your own. You can do it again later from Settings → Info →
-"Import data from another installation…". Ollama is not included: install it
-separately.
+Paired phones come along with the folder, and the API key is already in the
+system keyring. Images pasted in old chats are still read from the Flatpak
+folder: `flatpak uninstall` leaves it in place, don't delete it.
 
 ## Installation on Debian
 
@@ -590,10 +581,10 @@ python3 tests/companion_models_test.py  # web companion: download and delete mod
 ```
 
 CI (`.github/workflows/release.yml`) runs unit tests and offline tests on every
-push and pull request; on `v*` tags it builds tarball, `.deb`, AppImage,
-Flatpak bundle and Arch package, signs them and publishes the GitHub release (the maintainer publishes AUR with `scripts/aur-release.sh`). The AppImage
+push and pull request; on `v*` tags it builds tarball, `.deb`, AppImage
+and Arch package, signs them and publishes the GitHub release (the maintainer publishes AUR with `scripts/aur-release.sh`). The AppImage
 is tested with `packaging/appimage/smoke-test.sh`, which runs the offline
-tests with its Python; the Flatpak, likewise, with `packaging/flatpak/smoke-test.sh`. Details for publishers:
+tests with its Python. Details for publishers:
 [packaging/README.md](packaging/README.md).
 
 To read PDFs as attachments:

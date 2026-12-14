@@ -143,41 +143,29 @@ rm -r squashfs-root
 
 **Zu wissen.** Chats, Einstellungen und gekoppelte Geräte liegen in `~/.config/olladesk`, demselben Ordner wie beim `.deb` und beim AUR-Paket: beim Wechsel zur AppImage findest du alles wieder, aber öffne nicht zwei OllaDesk gleichzeitig. Der API-Schlüssel läuft über den Schlüsselbund via Secret Service (KWallet unter Plasma, GNOME Keyring anderswo). Nur x86_64: keine Builds für ARM.
 
-## Flatpak (Bundle)
+## Flatpak (bis 0.5.2)
 
-Die Releases enthalten auch `OllaDesk-<version>.flatpak`, ein Flatpak-Bundle,
-das sich ohne zusätzliches Repository installieren lässt. Prüfen Sie zuerst die
-Signatur wie bei den anderen Dateien (Abschnitt „Verifizierung der
-Signaturen“) und installieren Sie es dann für Ihren Benutzer:
+Die Releases bis 0.5.2 enthielten ein Flatpak-Bundle
+(`OllaDesk-<version>.flatpak`). Ab 0.6 wird es nicht mehr gebaut, und OllaDesk
+kommt nicht auf Flathub: Verwenden Sie die AppImage, das `.deb` oder das AUR-Paket.
+
+Wenn Sie das Bundle installiert haben, liegen Chats und Einstellungen in
+`~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`. Um sie zu behalten,
+installieren Sie zuerst ein anderes Paket, starten es einmal und schließen es,
+kopieren dann den Ordner über den neuen (falls `~/.config/olladesk` schon
+eigene Chats enthält, sichern Sie ihn vorher woanders) und entfernen das Flatpak:
 
 ```bash
-gpg --verify OllaDesk-0.3.9.flatpak.sig OllaDesk-0.3.9.flatpak
-flatpak install --user OllaDesk-0.3.9.flatpak
-flatpak run io.github.gradia64.OllaDesk
+flatpak kill io.github.gradia64.OllaDesk 2>/dev/null
+mkdir -p ~/.config
+cp -a ~/.var/app/io.github.gradia64.OllaDesk/config/olladesk ~/.config/
+flatpak uninstall --user io.github.gradia64.OllaDesk
 ```
 
-Flatpak wird benötigt; die KDE-Laufzeit (`org.kde.Platform` 6.11) kommt bei der
-ersten Installation von Flathub. OllaDesk ist nicht auf Flathub: Zum
-Aktualisieren installieren Sie das Bundle der neuen Version auf dieselbe Weise;
-OllaDesk weist von selbst darauf hin.
-
-**Gut zu wissen.** Die App läuft in der Sandbox ohne Zugriff auf Ihre Dateien:
-Anhänge und Ordner gehen über die Dateiauswahl des Systems oder per Drag & Drop
-und bleiben lesbar, solange OllaDesk geöffnet ist: Nach einem Neustart müssen
-die früherer Chats erneut angehängt werden (auch für die 🔧-Werkzeuge). Eine
-Schaltfläche „Jetzt aktualisieren“ für Ollama gibt es nicht: Die Einstellungen
-zeigen den Terminalbefehl.
-Chats und Einstellungen liegen in
-`~/.var/app/io.github.gradia64.OllaDesk/config/olladesk`, getrennt von `.deb`,
-AUR-Paket und AppImage. Beim ersten Start bietet OllaDesk an, sie zu
-importieren: Im Dateiauswahldialog `~/.config/olladesk` öffnen (Strg+H zeigt
-versteckte Ordner), dann werden Unterhaltungen, Einstellungen, Modellparameter
-und eingefügte Bilder kopiert. Gekoppelte Telefone nicht: Der Companion bleibt
-aus, die Telefone werden in seinem Fenster neu gekoppelt. Die Zusammenfassung
-zeigt den Ollama-Server und den Suchdienst der importierten Einstellungen: nur
-einen eigenen Ordner importieren. Später geht das erneut über
-Einstellungen → Info → „Daten aus einer anderen Installation importieren…“.
-Ollama ist nicht enthalten und muss separat installiert werden.
+Gekoppelte Telefone kommen mit dem Ordner mit, und der API-Schlüssel liegt
+bereits im Schlüsselbund des Systems. Eingefügte Bilder alter Chats werden
+weiterhin aus dem Flatpak-Ordner gelesen: `flatpak uninstall` lässt ihn
+bestehen, löschen Sie ihn nicht.
 
 ## Installation auf Debian
 
@@ -319,7 +307,7 @@ python3 tests/sync_test.py            # Live-Synchronisation Telefon-PC (ohne Ne
 python3 tests/companion_models_test.py  # Web-Companion: Modelle herunterladen und löschen (ohne Netz)
 ```
 
-Die CI (`.github/workflows/release.yml`) führt Unit-Tests und Offline-Tests bei jedem Push und Pull Request aus; bei Tags `v*` baut sie Tarball, `.deb`, AppImage, Flatpak-Bundle und Arch-Paket, signiert sie und veröffentlicht die GitHub-Release (AUR veröffentlicht der Maintainer mit `scripts/aur-release.sh`). Die AppImage wird mit `packaging/appimage/smoke-test.sh` getestet, das die Offline-Tests mit ihrem Python ausführt; das Flatpak ebenso mit `packaging/flatpak/smoke-test.sh`. Details für Veröffentlichende: [packaging/README.md](packaging/README.md).
+Die CI (`.github/workflows/release.yml`) führt Unit-Tests und Offline-Tests bei jedem Push und Pull Request aus; bei Tags `v*` baut sie Tarball, `.deb`, AppImage und Arch-Paket, signiert sie und veröffentlicht die GitHub-Release (AUR veröffentlicht der Maintainer mit `scripts/aur-release.sh`). Die AppImage wird mit `packaging/appimage/smoke-test.sh` getestet, das die Offline-Tests mit ihrem Python ausführt. Details für Veröffentlichende: [packaging/README.md](packaging/README.md).
 
 Zum Lesen von PDFs als Anhänge:
 

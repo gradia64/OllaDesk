@@ -62,14 +62,13 @@ esegue, in ordine:
 | `verify`  | il tag è annotato e firmato dalla sottochiave dei tag (`scripts/verify-tag.sh`); tag = `__version__`; note di rilascio presenti (`scripts/release-notes.sh`) |
 | `dist`    | tarball sorgente, `.deb`, lintian. Niente firme: qui non ci sono secret |
 | `appimage` | `scripts/build-appimage.sh`, poi `packaging/appimage/smoke-test.sh`: controlli con il Python dell'AppImage, test offline, avvio offscreen e su X11 (xvfb). SHA-256 nel riepilogo del job, da confrontare con una build locale |
-| `flatpak` | `scripts/build-flatpak.sh` (runtime KDE, SDK e base app PySide da Flathub), `scripts/lint-flatpak.sh` (`flatpak-builder-lint` di Flathub su manifest, AppStream, build e repository), poi `packaging/flatpak/smoke-test.sh`: bundle installato, controlli con il Python della sandbox, test offline, avvio offscreen. SHA-256 nel riepilogo del job. Sui tag anche `scripts/flathub-manifest.py` e il lint del manifest per Flathub (artefatto `flathub`, non allegato alla release) |
 | `arch`    | in un container `archlinux:base-devel`: PKGBUILD che clona il tag da GitHub e ne **verifica la firma**, `check()`, namcap, installazione e avvio di prova |
 | `publish` | **attende la tua approvazione** (environment `release`), poi: firma di tutti gli artefatti con la sottochiave della CI, release GitHub con la descrizione da `packaging/release-notes/X.Y.Z.md` |
 
 AUR si pubblica dopo, dalla macchina del maintainer (`scripts/aur-release.sh`, passo 4 del rilascio).
 
 Solo `publish` vede i secret. Avviato a mano (`workflow_dispatch`) il
-workflow esegue `test`, `dist`, `appimage` e `flatpak`: `verify`, `arch` e `publish` servono un tag.
+workflow esegue `test`, `dist` e `appimage`: `verify`, `arch` e `publish` servono un tag.
 
 File allegati alla release:
 
@@ -77,10 +76,15 @@ File allegati alla release:
 olladesk-X.Y.Z.tar.gz             sorgenti del tag (git archive)
 olladesk_X.Y.Z_all.deb            pacchetto Debian
 olladesk-X.Y.Z-1-any.pkg.tar.zst  pacchetto Arch (lo stesso che AUR costruisce)
+OllaDesk-X.Y.Z-x86_64.AppImage    AppImage
 *.sig                             firma GPG staccata di ciascun file
 SHA256SUMS, SHA256SUMS.sig        checksum di tutto, firmati
 olladesk-release-key.asc          chiave pubblica di release
 ```
+
+In tutto 11 file. Fino alla 0.5.2 c'era anche il bundle Flatpak
+(`OllaDesk-X.Y.Z.flatpak` e la sua firma, 13 file): tolto il 2026-12-01
+insieme al progetto di Flathub.
 
 ## Configurazione (una volta sola)
 
@@ -267,7 +271,7 @@ gh api repos/gradia64/OllaDesk/git/tags/$(git rev-parse vX.Y.Z) --jq .verificati
    `scripts/verify-tag.sh` in locale, prima del push, dice subito se il tag
    è stato firmato con la chiave sbagliata.
 3. Segui il workflow (`gh run watch`) e approva `publish` quando `dist`,
-   `appimage`, `flatpak` e `arch` sono verdi. Se `publish` fallisce dopo l'upload si può
+   `appimage` e `arch` sono verdi. Se `publish` fallisce dopo l'upload si può
    rilanciare: upload con `--clobber`. Una release
    già esistente (creata a mano o da un rilancio) non viene ricreata: si
    caricano solo i file, e la descrizione resta quella che ha.
@@ -331,9 +335,6 @@ Tutti gli script funzionano anche in locale, con gli stessi risultati della CI.
 | `scripts/build-source.sh [commit]` | `dist/olladesk-X.Y.Z.tar.gz` da `git archive` (riproducibile) |
 | `scripts/build-deb.sh` | `dist/olladesk_X.Y.Z_all.deb` (riproducibile) |
 | `scripts/build-appimage.sh [--lock]` | `dist/OllaDesk-X.Y.Z-x86_64.AppImage` (riproducibile; dipendenze in `packaging/appimage/`, `--lock` rigenera gli hash) |
-| `scripts/build-flatpak.sh` | `dist/OllaDesk-X.Y.Z.flatpak` dal manifest in `packaging/flatpak/` (prova: `packaging/flatpak/smoke-test.sh`) |
-| `scripts/lint-flatpak.sh` | `flatpak-builder-lint` dopo la build, con le eccezioni di `packaging/flatpak/lint-exceptions.json`; il manifest per Flathub, se c'è, senza eccezioni (`--flathub-only`: solo quello) |
-| `scripts/flathub-manifest.py` | `build/flathub/`: manifest con il sorgente git del tag, marcatore `flathub` e `x-checker-data`, più `flathub.json` (solo x86_64), da proporre a Flathub |
 | `scripts/sign-release.sh [dir]` | firme `.sig` + `SHA256SUMS` con la sottochiave della CI; verifica con la sola chiave pubblica del repository |
 | `scripts/prepare-aur.sh` | `build/aur/PKGBUILD` da `packaging/arch/PKGBUILD.in` |
 | `scripts/build-arch.sh` | build dal tag firmato e controlli del pacchetto Arch (come root in un container Arch) |
