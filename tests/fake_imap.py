@@ -289,15 +289,24 @@ class FakeImap:
             elif key == "TEXT":
                 out = [m for m in out if val.lower() in m.raw.decode("utf-8", "replace").lower()]
             elif key == "X-GM-RAW":
-                # basta per i test: parole in OR, from:xxx
+                # basta per i test: parole in OR, from:xxx, is:unread, is:read
                 alts = [a.strip() for a in val.split(" OR ")]
 
                 def hit(m, a):
-                    if a.lower().startswith("from:"):
-                        return a[5:].lower() in str(m.parsed["From"]).lower()
                     body = (str(m.parsed["Subject"]) + " " + str(m.parsed["From"]) + " "
                             + m.raw.decode("utf-8", "replace")).lower()
-                    return all(w.lower() in body for w in a.split())
+                    for w in a.lower().split():
+                        if w == "is:unread":
+                            ok = "\\Seen" not in m.flags
+                        elif w == "is:read":
+                            ok = "\\Seen" in m.flags
+                        elif w.startswith("from:"):
+                            ok = w[5:] in str(m.parsed["From"]).lower()
+                        else:
+                            ok = w.strip('"') in body
+                        if not ok:
+                            return False
+                    return True
                 out = [m for m in out if any(hit(m, a) for a in alts)]
             i += 2
         return out

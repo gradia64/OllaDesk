@@ -4502,6 +4502,9 @@ def test_mail_tools_read_only_gmail():
         assert any('X-GM-RAW "cena OR spedito OR F24" SINCE 14-Dec-2026' in c for c in srv.commands)
         # anteprima nel blocco 🔧: una riga per mail
         assert tools.result_preview("search_mail", out).splitlines() == lines
+        # le righe che racchiudono i dati non fidati non vanno nell'anteprima
+        prev = tools.result_preview("list_mail_folders", call("list_mail_folders")[0])
+        assert prev.startswith("Folders: INBOX") and "<<<" not in prev, prev
         # accenti nella ricerca (UTF8=ACCEPT)
         out, err = call("search_mail", query="città")
         assert not err and "Cena di Natale" in out, out

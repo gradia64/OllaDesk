@@ -24,6 +24,9 @@ Lizenz: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/tools-menu.png" alt="Werkzeugmenü: Zugriffsstufen" width="45%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/mail.png" alt="E-Mail: Das Modell sucht und liest E-Mails, nur lesend" width="60%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Web-Companion auf dem Telefon" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Telefon: Änderung wartet auf Bestätigung am PC" width="30%" />
 </p>

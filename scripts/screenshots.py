@@ -43,7 +43,7 @@ from PySide6.QtCore import QEventLoop, QPoint, QTimer  # noqa: E402
 from PySide6.QtGui import QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton  # noqa: E402
 
-from olladesk import config, web_search  # noqa: E402
+from olladesk import config, mail_tools, web_search  # noqa: E402
 
 GB = 1024 ** 3
 MODELS = [
@@ -244,6 +244,44 @@ TEXTS["en"].update(
     tools_readme_add="\nTo see what would change without renaming anything:\n\n```\n"
                      "python rename.py --dry-run Photos\n```\n",
 )
+TEXTS["it"].update(
+    mail_title="Scadenze della settimana",
+    mail_q="Cosa devo pagare o fare questa settimana, secondo la posta?",
+    mail_query="scadenza OR pagamento OR fattura",
+    mail_rows=[("Studio Bianchi", "studio@bianchi.example", "Scadenza F24 del 16 dicembre"),
+               ("Enel Energia", "bollette@enel.example", "La tua bolletta di novembre"),
+               ("Paolo Neri", "p.neri@azienda.example", "Riunione progetto spostata")],
+    mail_a="""Questa settimana, dalla posta:
+
+1. **F24 entro domani, 16 dicembre**: 1.284,00 € tra saldo IMU e acconto IVA \
+(Studio Bianchi). Lo studio può pagarlo con delega se rispondi entro oggi.
+2. **Bolletta Enel di novembre**: 78,40 €, addebito diretto il 22 dicembre: \
+non devi fare nulla.
+3. **Riunione Atlante spostata** a venerdì 18 alle 15:00, sala 2: porta i \
+numeri del terzo trimestre.
+
+⚠ La mail «URGENTE: verifica il tuo conto» di *Servizio Clienti Banca* è \
+phishing: chiede le credenziali da un dominio falso. Non aprire il link.""",
+)
+TEXTS["en"].update(
+    mail_title="This week's deadlines",
+    mail_q="What do I need to pay or do this week, according to my mail?",
+    mail_query="deadline OR payment OR invoice",
+    mail_rows=[("Bianchi Accountants", "office@bianchi.example", "Tax payment due 16 December"),
+               ("Northgrid Energy", "bills@northgrid.example", "Your November bill"),
+               ("Paul Black", "p.black@company.example", "Project meeting moved")],
+    mail_a="""This week, from your mail:
+
+1. **Tax payment due tomorrow, 16 December**: €1,284.00 (Bianchi \
+Accountants). They can pay it for you if you reply by today.
+2. **November energy bill**: €78.40, direct debit on 22 December: nothing \
+to do.
+3. **Atlas project meeting moved** to Friday 18 at 3 pm, room 2: bring the \
+third-quarter figures.
+
+⚠ The "URGENT: verify your account" mail from *Bank Customer Service* is \
+phishing: it asks for your credentials from a fake domain. Don't open the link.""",
+)
 TX = TEXTS[LANG]
 
 WEB_RESULTS = [
@@ -324,6 +362,33 @@ def write_tools_chat() -> str:
                            "tool_rounds": rounds, "undo": undo_id,
                            "stats": "268 token · 39.8 tok/s · 6.7 s"},
                           {"role": "user", "display": TX["tools_q2"], "ts": t - 30}]})
+    return chat_id
+
+
+def write_mail_chat() -> str:
+    """Chat con ✉ acceso: una risposta che ha cercato e letto la posta."""
+    t = time.time()
+    rows = TX["mail_rows"]
+    found = "\n".join(f"[{i}] 2026-12-{15 - i} 09:00 · {n} <{a}> · {s}\n    uid {1000 + i}"
+                      for i, (n, a, s) in enumerate(rows, 1))
+    result = (f"{mail_tools.MAIL_DATA_OPEN}\nFolder: [Gmail]/All Mail. {len(rows)} messages, "
+              f"newest first.\n{found}\n{mail_tools.MAIL_DATA_CLOSE}")
+    n, a, s = rows[0]
+    rounds = [
+        {"content": "", "calls": [
+            {"name": "search_mail", "arguments": {"query": TX["mail_query"],
+                                                  "since": "2026-12-08"},
+             "result": result}]},
+        {"content": "", "calls": [
+            {"name": "read_mail", "arguments": {"uid": "1001"},
+             "result": f"{mail_tools.MAIL_DATA_OPEN}\nFrom: {n} <{a}>\nSubject: {s}"}]}]
+    chat_id = config.new_chat_id()
+    config.save_chat({"id": chat_id, "title": TX["mail_title"], "model": "qwen3:8b",
+                      "mail": True, "updated": t - 10, "messages": [
+                          {"role": "user", "display": TX["mail_q"], "ts": t - 60},
+                          {"role": "assistant", "content": TX["mail_a"], "ts": t - 10,
+                           "tool_rounds": rounds,
+                           "stats": "241 token · 40.3 tok/s · 6.0 s"}]})
     return chat_id
 
 
@@ -460,6 +525,7 @@ def main() -> int:
     config.save_settings(s)
     code_id, web_id = write_chats()
     tools_id = write_tools_chat()
+    mail_id = write_mail_chat()
 
     from olladesk import theme
     from olladesk.main_window import MainWindow
@@ -528,6 +594,23 @@ def main() -> int:
     painter.end()
     shot.save(os.path.join(OUT, "tools-menu.png"))
     print("scritto", os.path.join(OUT_REL, "tools-menu.png"))
+
+    # posta: ✉ acceso, risposta con i tool della posta (blocco 🔧 aperto).
+    # L'account c'è solo per finta: nessuna connessione, il pulsante compare
+    win.engine._mail_ready = True
+    win._show_model_caps()
+    win._open_chat(mail_id)
+    wait(300)
+    for b in win.chat_area.findChildren(QToolButton):
+        if "🔧" in b.text() and "▸" in b.text():
+            b.click()   # apre il blocco degli strumenti usati
+    wait(300)
+    for area in win.chat_area.findChildren(QScrollArea):
+        area.verticalScrollBar().setValue(0)
+    wait(200)
+    save(win, "mail.png")
+    win.engine._mail_ready = None   # gli altri screenshot senza ✉
+    win._show_model_caps()
 
     win.settings["theme"] = "light"
     win._apply_theme_now()

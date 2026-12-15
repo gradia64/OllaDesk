@@ -563,14 +563,20 @@ def change_outcome(call: dict) -> str:
 _WEB_TITLE_RE = re.compile(r"^\[\d+\] ")
 
 
+_FRAME_RE = re.compile(r"^<<<[A-Z][^\n]*>>>$")
+
+
 def result_preview(name: str, result: str) -> str:
     """Testo del risultato da mostrare in anteprima (bolla, telefono).
 
     Di `web_search` e `search_mail` l'intestazione è sempre la stessa: si
     mostrano i titoli dei risultati (le mail: data, mittente, oggetto), uno
-    per riga. Gli altri tool restano come sono.
+    per riga. Gli altri tool restano come sono, senza le righe che
+    racchiudono i dati non fidati («<<<MAIL DATA …>>>»): sono per il
+    modello, nell'anteprima coprivano il contenuto.
     """
-    result = (result or "").strip()
+    result = "\n".join(ln for ln in (result or "").splitlines()
+                       if not _FRAME_RE.match(ln)).strip()
     if name in ("web_search", "search_mail"):
         titles = [ln for ln in result.splitlines() if _WEB_TITLE_RE.match(ln)]
         if titles:

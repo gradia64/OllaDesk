@@ -26,6 +26,9 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/tools-menu.png" alt="Menu degli strumenti: livelli di accesso" width="45%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/mail.png" alt="Posta: il modello cerca e legge le mail, in sola lettura" width="60%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Companion web sul telefono" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Telefono: modifica in attesa di conferma sul PC" width="30%" />
 </p>
