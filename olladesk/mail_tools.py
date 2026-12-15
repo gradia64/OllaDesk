@@ -180,7 +180,12 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                 f"in {a['folder']}")
         if a["note"]:
             head += "\nNote: " + a["note"]
-        body = a["text"] or "(no text found: it may be a scan made of images, which cannot be read)"
+        if a["text"]:
+            body = a["text"]
+        elif a["note"]:
+            body = "(no text: see the note above)"   # PDF illeggibile, pypdf assente…
+        else:
+            body = "(no text found: it may be a scan made of images, which cannot be read)"
         return untrusted(head + "\n\n" + body)
 
     def folders(_args: dict) -> str:

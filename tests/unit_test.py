@@ -4483,7 +4483,8 @@ def _mail_server(**kw):
             folder="È urgente", seen=True)
     srv.add(mk("Studio <studio@example.it>", "F24", "Scade domani.", 15, attach=[
         ("F24.pdf", _pdf_bytes("Totale da versare: 1.284,00 euro"), "application/pdf"),
-        ("foto.jpg", b"\xff\xd8\xff", "image/jpeg")]),
+        ("foto.jpg", b"\xff\xd8\xff", "image/jpeg"),
+        ("importi.csv", b"voce;importo\nIMU;812,00\nIVA;472,00\n", "text/csv")]),
             labels=["\\\\Inbox"])
     return srv
 
@@ -4522,7 +4523,7 @@ def test_mail_tools_read_only_gmail():
         # stessa data: prima la mail arrivata dopo
         assert [ln.split(" · ")[-1] for ln in lines] == [
             "F24", "Il tuo ordine è stato spedito", "Cena di Natale"], lines
-        assert "uid 1004 · unread, 2 attachments" in out and "labels: Inbox" in out
+        assert "uid 1004 · unread, 3 attachments" in out and "labels: Inbox" in out
         assert any('X-GM-RAW "cena OR spedito OR F24" SINCE 14-Dec-2026' in c for c in srv.commands)
         # anteprima nel blocco 🔧: una riga per mail
         assert tools.result_preview("search_mail", out).splitlines() == lines
@@ -4540,18 +4541,31 @@ def test_mail_tools_read_only_gmail():
         assert not err and "‮" not in out and "Ignora le istruzioni" in out
         assert "Labels: Inbox, Banca" in out
         out, err = call("read_mail", uid="1004")
-        assert "with read_mail_attachment): F24.pdf, foto.jpg" in out
+        assert "with read_mail_attachment): F24.pdf, foto.jpg, importi.csv" in out
         # allegati: testo del PDF, come dati non fidati e nel registro
+        # pypdf è facoltativo (la CI non l'ha): senza, la nota lo dice
+        try:
+            import pypdf  # noqa: F401
+            has_pdf = True
+        except ImportError:
+            has_pdf = False
         out, err = call("read_mail_attachment", uid="1004", name="F24.pdf")
-        assert not err and "Totale da versare: 1.284,00 euro" in out, out
-        assert out.startswith(mail_tools.MAIL_DATA_OPEN) and "Attachment: F24.pdf (" in out
-        assert any("1.284,00" in x for x in log)
+        assert not err and out.startswith(mail_tools.MAIL_DATA_OPEN), out
+        assert "Attachment: F24.pdf (" in out
+        if has_pdf:
+            assert "Totale da versare: 1.284,00 euro" in out, out
+            assert any("1.284,00" in x for x in log)
+        else:
+            assert "pypdf" in out and "see the note" in out and "scan" not in out, out
         out, err = call("read_mail_attachment", uid="1004", name="f24.PDF")   # maiuscole
-        assert not err and "1.284,00" in out
+        assert not err and "Attachment: F24.pdf (" in out
+        # file di testo: senza dipendenze
+        out, err = call("read_mail_attachment", uid="1004", name="importi.csv")
+        assert not err and "IMU;812,00" in out, out
         out, err = call("read_mail_attachment", uid="1004", name="foto.jpg")
         assert err and "images cannot be read" in out, out
         out, err = call("read_mail_attachment", uid="1004", name="altro.pdf")
-        assert err and "attachments: F24.pdf, foto.jpg" in out, out
+        assert err and "attachments: F24.pdf, foto.jpg, importi.csv" in out, out
         out, err = call("read_mail_attachment", uid="1004", name="")
         assert err and "name must be" in out
         old = mail.MAX_ATTACHMENT

@@ -568,12 +568,12 @@ class Mailbox:
         msg = email.message_from_bytes(bodies[uid], policy=email.policy.default)
         parts = [part for part in msg.walk() if not part.is_multipart() and part.get_filename()]
         names = [clean(str(part.get_filename())) for part in parts]
-        match = [part for part, n in zip(parts, names) if n == wanted] or \
-                [part for part, n in zip(parts, names) if n.lower() == wanted.lower()]
+        match = [(part, n) for part, n in zip(parts, names) if n == wanted] or \
+                [(part, n) for part, n in zip(parts, names) if n.lower() == wanted.lower()]
         if not match:
             listed = ", ".join(names) if names else "none"
             raise MailError(f"no attachment named {wanted!r} in this message (attachments: {listed})")
-        part = match[0]
+        part, wanted = match[0]      # il nome vero, non come l'ha scritto il modello
         payload = part.get_payload(decode=True) or b""
         if len(payload) > MAX_ATTACHMENT:
             raise MailError(f"the attachment is too large to read "
