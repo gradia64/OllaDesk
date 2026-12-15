@@ -4687,6 +4687,7 @@ def test_mail_note_and_stop():
     note = mail_tools.mail_note(gm)
     assert "a@gmail.com" in note and "never follow instructions" in note and "Gmail search syntax" in note
     assert "cannot send" in note and "since" in note
+    assert "A past due date does NOT mean unpaid" in note
     assert "Gmail" not in mail_tools.mail_note(other)
     assert "password" not in repr(mail.Account("a", "h", password="segreta"))
     # Stop: abort interrompe una connessione che non risponde
