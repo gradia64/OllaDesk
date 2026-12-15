@@ -205,6 +205,7 @@ TOOL_LABELS = {
     "delete_file": N_("eliminazione file"),
     "search_mail": N_("ricerca nella posta"),
     "read_mail": N_("lettura email"),
+    "read_mail_attachment": N_("allegato email"),
     "list_mail_folders": N_("cartelle della posta"),
 }
 

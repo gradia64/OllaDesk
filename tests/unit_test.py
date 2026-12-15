@@ -4429,6 +4429,27 @@ def test_tool_limit_notice():
     assert tools.limit_notice([], 8).startswith("ℹ Raggiunto il limite di 8 giri")
     assert "⚠" not in msg
 
+def _pdf_bytes(text: str) -> bytes:
+    """PDF minimo di una pagina con `text` (Helvetica), per i test degli
+    allegati: pypdf ne estrae il testo."""
+    content = f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode("latin-1")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R "
+            b"/Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
 def _mail_server(**kw):
     """Server IMAP finto con quattro mail (tests/fake_imap.py)."""
     import datetime as dt
@@ -4445,8 +4466,9 @@ def _mail_server(**kw):
         m.set_content(body)
         if html:
             m.add_alternative(html, subtype="html")
-        if attach:
-            m.add_attachment(b"x", maintype="application", subtype="pdf", filename=attach)
+        for name, data, mime in attach or []:
+            main, sub = mime.split("/")
+            m.add_attachment(data, maintype=main, subtype=sub, filename=name)
         return bytes(m)
 
     srv = FakeImap(**kw)
@@ -4459,7 +4481,9 @@ def _mail_server(**kw):
                15, html="<html><style>p{}</style><p>Il pacco con la <b>tastiera K8</b> arriva "
                         "<b>giovedì 17 dicembre</b>.</p><p>Traccia il pacco dal sito.</p></html>"),
             folder="È urgente", seen=True)
-    srv.add(mk("Studio <studio@example.it>", "F24", "Scade domani.", 15, attach="F24.pdf"),
+    srv.add(mk("Studio <studio@example.it>", "F24", "Scade domani.", 15, attach=[
+        ("F24.pdf", _pdf_bytes("Totale da versare: 1.284,00 euro"), "application/pdf"),
+        ("foto.jpg", b"\xff\xd8\xff", "image/jpeg")]),
             labels=["\\\\Inbox"])
     return srv
 
@@ -4473,13 +4497,13 @@ def _mail_tools(srv, read_log=None):
     tl, box = mail_tools.make_tools(acc, read_log, connect=lambda: imaplib.IMAP4(
         "127.0.0.1", srv.port, timeout=5))
     reg = tools.ToolRegistry(tl)
-    return reg, box, (lambda name, **args: tools.run_call(reg, {"name": name, "arguments": args}))
+    return reg, box, (lambda tool_, **args: tools.run_call(reg, {"name": tool_, "arguments": args}))
 
 
 def test_mail_tools_read_only_gmail():
     """Posta (0.7): ricerca e lettura su un server simile a Gmail, senza
     nessun comando che scrive e senza segnare le mail come lette."""
-    from olladesk import mail_tools, tools
+    from olladesk import mail, mail_tools, tools
 
     srv = _mail_server()
     log: list[str] = []
@@ -4498,7 +4522,7 @@ def test_mail_tools_read_only_gmail():
         # stessa data: prima la mail arrivata dopo
         assert [ln.split(" · ")[-1] for ln in lines] == [
             "F24", "Il tuo ordine è stato spedito", "Cena di Natale"], lines
-        assert "uid 1004 · unread, 1 attachment" in out and "labels: Inbox" in out
+        assert "uid 1004 · unread, 2 attachments" in out and "labels: Inbox" in out
         assert any('X-GM-RAW "cena OR spedito OR F24" SINCE 14-Dec-2026' in c for c in srv.commands)
         # anteprima nel blocco 🔧: una riga per mail
         assert tools.result_preview("search_mail", out).splitlines() == lines
@@ -4516,7 +4540,27 @@ def test_mail_tools_read_only_gmail():
         assert not err and "‮" not in out and "Ignora le istruzioni" in out
         assert "Labels: Inbox, Banca" in out
         out, err = call("read_mail", uid="1004")
-        assert "Attachments (names only, not readable): F24.pdf" in out
+        assert "with read_mail_attachment): F24.pdf, foto.jpg" in out
+        # allegati: testo del PDF, come dati non fidati e nel registro
+        out, err = call("read_mail_attachment", uid="1004", name="F24.pdf")
+        assert not err and "Totale da versare: 1.284,00 euro" in out, out
+        assert out.startswith(mail_tools.MAIL_DATA_OPEN) and "Attachment: F24.pdf (" in out
+        assert any("1.284,00" in x for x in log)
+        out, err = call("read_mail_attachment", uid="1004", name="f24.PDF")   # maiuscole
+        assert not err and "1.284,00" in out
+        out, err = call("read_mail_attachment", uid="1004", name="foto.jpg")
+        assert err and "images cannot be read" in out, out
+        out, err = call("read_mail_attachment", uid="1004", name="altro.pdf")
+        assert err and "attachments: F24.pdf, foto.jpg" in out, out
+        out, err = call("read_mail_attachment", uid="1004", name="")
+        assert err and "name must be" in out
+        old = mail.MAX_ATTACHMENT
+        mail.MAX_ATTACHMENT = 100
+        try:
+            out, err = call("read_mail_attachment", uid="1004", name="F24.pdf")
+        finally:
+            mail.MAX_ATTACHMENT = old
+        assert err and "too large" in out, out
         # cartella con accenti, aperta per nome
         out, err = call("search_mail", query="", folder="È urgente")
         assert not err and "Folder: È urgente. 1 message" in out and "uid 1\n" in out, out

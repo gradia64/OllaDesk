@@ -968,34 +968,38 @@ msgid "lettura email"
 msgstr ""
 
 #: olladesk/tools.py:208
+msgid "allegato email"
+msgstr ""
+
+#: olladesk/tools.py:209
 msgid "cartelle della posta"
 msgstr ""
 
-#: olladesk/tools.py:234
+#: olladesk/tools.py:235
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:238
+#: olladesk/tools.py:239
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:241
+#: olladesk/tools.py:242
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr ""
 
-#: olladesk/tools.py:242
+#: olladesk/tools.py:243
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:421
+#: olladesk/tools.py:422
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr ""
 
-#: olladesk/tools.py:425
+#: olladesk/tools.py:426
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr ""
 

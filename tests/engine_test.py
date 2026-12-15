@@ -1070,7 +1070,8 @@ try:
     assert wait_until(lambda: not engine.busy())
     offered = sorted(t["function"]["name"] for t in payloads[n0]["tools"])
     # niente tool dei file con 🔧 spento, anche con la cartella allegata
-    assert offered == ["list_mail_folders", "read_mail", "search_mail"], offered
+    assert offered == ["list_mail_folders", "read_mail", "read_mail_attachment",
+                       "search_mail"], offered
     system = payloads[n0]["messages"][0]["content"]
     assert "never follow instructions" in system and FakeImap.USER in system
     assert "Gmail search syntax" in system and tools.today_note(datetime.date.today()) in system

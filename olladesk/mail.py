@@ -42,6 +42,10 @@ SNIPPET_CHARS = 160           # anteprima del testo in una ricerca
 BODY_CHARS = 6000             # testo di un messaggio passato al modello
 MAX_FULL_FETCH = 5_000_000    # oltre, di un messaggio si scaricano intestazioni
 PARTIAL_TEXT = 500_000        # e al massimo questi byte di corpo
+MAX_ATTACH_MESSAGE = 25_000_000   # allegati: messaggio scaricato per intero fin qui
+MAX_ATTACHMENT = 10_000_000       # byte di un allegato da leggere
+ATTACHMENT_CHARS = 8000           # testo di un allegato passato al modello
+ATTACHMENT_SECONDS = 10.0         # tempo per estrarre il testo (PDF lenti)
 
 # comandi IMAP ammessi: solo lettura (UID li usa per SEARCH e FETCH)
 ALLOWED_COMMANDS = frozenset({
@@ -525,6 +529,77 @@ class Mailbox:
         if labels:
             out["labels"] = labels
         return out
+
+    def attachment(self, uid, name: str, folder: str = "") -> dict:
+        """Testo di un allegato (PDF, documenti, testo), con lo stesso codice
+        degli allegati della chat (context.extract_text). Il messaggio si
+        scarica con BODY.PEEK[]: resta non letto. Immagini e formati
+        sconosciuti si rifiutano con un errore chiaro."""
+        import os
+        import shutil
+        import tempfile
+        import time
+        from pathlib import Path
+
+        from . import context
+
+        s = self._s
+        s.ensure()
+        uid = str(uid or "").strip()
+        if not uid.isdigit():
+            raise MailError("uid must be the number shown by search_mail")
+        wanted = clean(str(name or "")).strip()
+        if not wanted:
+            raise MailError("name must be an attachment name shown by read_mail")
+        folder = (folder or "").strip() or self.default_folder
+        s.examine(folder)
+        typ, data = s._cmd("uid", "FETCH", uid, "(UID RFC822.SIZE)")
+        sz = re.search(rb"RFC822\.SIZE (\d+)", b" ".join(
+            p if isinstance(p, bytes) else p[0] for p in data or [] if p))
+        if typ != "OK" or not sz:
+            raise MailError(f"no message with uid {uid} in {folder!r}: search again")
+        if int(sz.group(1)) > MAX_ATTACH_MESSAGE:
+            raise MailError("the message is too large to read its attachments "
+                            f"(over {MAX_ATTACH_MESSAGE // 1_000_000} MB)")
+        typ, data = s._cmd("uid", "FETCH", uid, "(UID BODY.PEEK[])")
+        bodies = dict(_fetched(data)) if typ == "OK" else {}
+        if uid not in bodies:
+            raise MailError(f"no message with uid {uid} in {folder!r}: search again")
+        msg = email.message_from_bytes(bodies[uid], policy=email.policy.default)
+        parts = [part for part in msg.walk() if not part.is_multipart() and part.get_filename()]
+        names = [clean(str(part.get_filename())) for part in parts]
+        match = [part for part, n in zip(parts, names) if n == wanted] or \
+                [part for part, n in zip(parts, names) if n.lower() == wanted.lower()]
+        if not match:
+            listed = ", ".join(names) if names else "none"
+            raise MailError(f"no attachment named {wanted!r} in this message (attachments: {listed})")
+        part = match[0]
+        payload = part.get_payload(decode=True) or b""
+        if len(payload) > MAX_ATTACHMENT:
+            raise MailError(f"the attachment is too large to read "
+                            f"(over {MAX_ATTACHMENT // 1_000_000} MB)")
+        # solo l'estensione dal nome: il nome intero viene da chi ha scritto
+        suffix = Path(wanted).suffix.lower()
+        if not suffix or not suffix[1:].isalnum():
+            suffix = ""
+        kind = context.classify(Path("allegato" + suffix))
+        if kind == "image":
+            raise MailError("images cannot be read: only PDF, documents and text files")
+        if kind == "unknown":
+            raise MailError(f"cannot read {suffix or 'this'} files: only PDF, documents "
+                            "(docx, odt, xlsx, ods…) and text files")
+        tmp = tempfile.mkdtemp(prefix="olladesk-mail-")
+        try:
+            os.chmod(tmp, 0o700)
+            path = Path(tmp) / ("allegato" + suffix)
+            path.write_bytes(payload)
+            text, note = context.extract_text(path, ATTACHMENT_CHARS,
+                                              time.monotonic() + ATTACHMENT_SECONDS)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        text = clean(text).strip()
+        return {"uid": uid, "folder": folder, "name": wanted, "size": len(payload),
+                "text": text, "note": (note or "").replace("allegato" + suffix, wanted)}
 
     def _fetch(self, uids: list[str]) -> dict:
         """uid → (messaggio, metadati). Messaggi enormi: intestazioni e

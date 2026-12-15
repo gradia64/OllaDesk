@@ -140,7 +140,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   are shared. The choice applies to the
   conversation and the phone follows it; the companion shows the calls,
   without controlling them.
-- **Mail (✉, off by default)**: in Settings → Mail you set up one account (presets for Gmail, Disroot and Proton Mail Bridge, or another IMAP server) with "Test connection"; the password goes only into the system keyring, never into `settings.json` (Gmail needs an app password). With a model that uses tools, ✉ appears next to 🌐: when on, it applies to the conversation and the model can search the mail (in Gmail with its search syntax, across all mail), read a message and list the folders. Read-only: OllaDesk opens folders read-only and reads messages without marking them as read; it does not send, move or delete. It does not depend on the 🔧 level: with 🔧 off the model has the mail but not the files. Mail text reaches the model as untrusted data, with the instruction never to follow what it says, and a web search that repeats a piece of it is refused. If the Ollama server is on another computer, a ⚠ notice in the Mail page and in the chat says that the text of the mail read travels there. At most 12 mail calls per answer. On the phone "✉ Mail" appears among the shared items, read-only.
+- **Mail (✉, off by default)**: in Settings → Mail you set up one account (presets for Gmail, Disroot and Proton Mail Bridge, or another IMAP server) with "Test connection"; the password goes only into the system keyring, never into `settings.json` (Gmail needs an app password). With a model that uses tools, ✉ appears next to 🌐: when on, it applies to the conversation and the model can search the mail (in Gmail with its search syntax, across all mail), read a message, read the text of PDF, document (docx, odt, xlsx, ods) and text attachments (not images or scans, up to 10 MB) and list the folders. Read-only: OllaDesk opens folders read-only and reads messages without marking them as read; it does not send, move or delete. It does not depend on the 🔧 level: with 🔧 off the model has the mail but not the files. Mail text reaches the model as untrusted data, with the instruction never to follow what it says, and a web search that repeats a piece of it is refused. If the Ollama server is on another computer, a ⚠ notice in the Mail page and in the chat says that the text of the mail read travels there. At most 12 mail calls per answer. On the phone "✉ Mail" appears among the shared items, read-only.
 - **Web companion** ("📱 Companion" item in the sidebar, `Ctrl+D`; off by
   default): a page for smartphones and tablets on the local network, with the
   same conversations as the PC. From the phone you read chats, open a new one
@@ -645,7 +645,7 @@ olladesk/
   file_tools.py             read-only tools on the folders and files attached to the chat
   write_tools.py            write tools: confirmation with a diff, backups for undo
   mail.py                   read-only IMAP mail (EXAMINE, BODY.PEEK), Gmail
-  mail_tools.py             search_mail, read_mail and list_mail_folders tools
+  mail_tools.py             search_mail, read_mail, read_mail_attachment and list_mail_folders tools
   mail_account.py           account from the settings, presets, errors explained
   document.py               documents (.pdf, .docx, .odt) from Markdown for write_document
   spreadsheet.py            spreadsheets (.xlsx, .ods) for write_spreadsheet, standard library only
