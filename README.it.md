@@ -141,6 +141,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   servizio di ricerca. Con file riservati condivisi tieni spenta 🌐. La scelta vale
   per la conversazione e il telefono la rispetta; la companion mostra le
   chiamate, senza poterle comandare.
+- **Posta (✉, spenta di default)**: in Impostazioni → Posta si configura un account (modelli pronti per Gmail, Disroot e Proton Mail Bridge, o un altro server IMAP) con «Prova la connessione»; la password va solo nel portachiavi di sistema, mai in `settings.json` (Gmail vuole una password per le app). Con un modello che usa i tool compare ✉ accanto a 🌐: acceso, vale per la conversazione e il modello può cercare le mail (in Gmail con la sua sintassi di ricerca, in tutta la posta), leggerne una ed elencare le cartelle. Solo lettura: OllaDesk apre le cartelle in sola lettura e legge i messaggi senza segnarli come letti; non invia, non sposta e non cancella. Non dipende dal livello dei 🔧: con i 🔧 spenti il modello ha la posta ma non i file. Il testo delle mail arriva al modello come dati non fidati, con l'istruzione di non seguire mai quel che c'è scritto dentro, e una ricerca web che ne ripete un pezzo viene rifiutata. Al massimo 12 chiamate alla posta per risposta. Sul telefono «✉ Posta» compare tra i condivisi, solo da vedere.
 - **Companion web** (voce «📱 Companion» della barra laterale, `Ctrl+D`;
   spenta di default): una
   pagina per smartphone e tablet nella rete locale, con le stesse
@@ -582,7 +583,7 @@ Tutto è salvato in `$XDG_CONFIG_HOME/olladesk` (di default
 
 | Percorso            | Contenuto                          |
 |---------------------|------------------------------------|
-| `settings.json`     | Impostazioni della GUI (la chiave API viaggia nel portachiavi di KDE, se disponibile) |
+| `settings.json`     | Impostazioni della GUI (la chiave API e la password della posta viaggiano nel portachiavi di KDE, se disponibile) |
 | `model_params.json` | Profili di parametri per modello   |
 | `chats/index.json`  | Indice delle conversazioni (solo metadati) |
 | `chats/<id>.json`   | Una conversazione per file: salvare un messaggio non riscrive l'archivio |
@@ -658,6 +659,9 @@ olladesk/
   tools.py                  strumenti per il modello: registro, chiamate, esecuzione
   file_tools.py             tool di lettura sulle cartelle e i file allegati alla chat
   write_tools.py            tool di scrittura con conferma (diff) e copie per l'annullamento
+  mail.py                   posta IMAP in sola lettura (EXAMINE, BODY.PEEK), Gmail
+  mail_tools.py             tool search_mail, read_mail e list_mail_folders
+  mail_account.py           account dalle impostazioni, modelli pronti, errori spiegati
   document.py               documenti (.pdf, .docx, .odt) dal Markdown per write_document
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard
   workers.py                registro dei worker QThread attivi e in arresto

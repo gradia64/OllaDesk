@@ -26,13 +26,15 @@ from __future__ import annotations
 import datetime
 import re
 import shutil
+import threading
 import time
 import uuid
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import config, context, file_tools, secrets_store, tools, web_search, write_tools
+from . import (config, context, file_tools, mail_account, mail_tools, secrets_store, tools,
+               web_search, write_tools)
 from .i18n import _
 from .ollama_client import (
     ApiWorker, CapsWorker, ChatWorker, PostWorker, PullWorker, chat_capable, format_stats,
@@ -163,6 +165,11 @@ class ChatEngine(QObject):
         self.tools = tools.ToolRegistry()
         self._use_tools = False
         self._tools_level = "off"
+        # posta (0.7): ✉ acceso nella chat della risposta in corso, casella
+        # aperta dai tool (chiusa a fine risposta), account configurato
+        self._mail_on = False
+        self._mail_box = None
+        self._mail_ready: bool | None = None
         # copie dei file modificati nella risposta in corso (annullamento, W4)
         self._journal = write_tools.WriteJournal()
         # conferma delle modifiche della risposta in corso (None = senza scrittura)
@@ -211,6 +218,15 @@ class ChatEngine(QObject):
     def set_settings(self, settings: dict) -> None:
         """Le impostazioni si leggono a ogni invio: valgono dal prossimo."""
         self.settings = settings
+        self._mail_ready = None
+
+    def mail_available(self) -> bool:
+        """C'è un account di posta con la password nel portachiavi. Il
+        risultato si tiene fino al prossimo cambio di impostazioni: leggere
+        il portachiavi costa fino a ~200 ms nel thread della UI."""
+        if self._mail_ready is None:
+            self._mail_ready = mail_account.configured(self.settings)
+        return self._mail_ready
 
     # ---------------------------------------------------------------- lettura
 
@@ -341,11 +357,20 @@ class ChatEngine(QObject):
         # testo letto dai file in questa risposta: web_search rifiuta una
         # query che ne ripete un pezzo (non deve uscire verso il motore)
         read_log: list[str] = []
-        shared = file_tools.shared_from_chat(chat)
         level = chat_tools_level(chat)
+        # con 🔧 spento e ✉ acceso il modello ha la posta ma non i file
+        shared = file_tools.shared_from_chat(chat) if level != "off" else []
         writable = level in tools.WRITE_LEVELS
         extra = file_tools.make_tools(shared, read_log, writable=writable)
         self._close_gate()
+        self._close_mail()
+        if self._mail_on:
+            account = mail_account.account_from_settings(self.settings)
+            if account is not None:
+                # il testo delle mail entra nello stesso registro dei file:
+                # web_search rifiuta le query che ne ripetono un pezzo (M5)
+                mail, self._mail_box = mail_tools.make_tools(account, read_log)
+                extra += mail
         if writable:
             self._journal.close()
             self._journal.discard()   # copie di una risposta mai salvata
@@ -664,6 +689,24 @@ class ChatEngine(QObject):
                 c.pop("waiting", None)
         self.change_resolved.emit(self._active_id, {"id": req_id, "decision": decision})
 
+    def _close_mail(self) -> None:
+        """Chiude la casella della risposta finita, in un thread: il LOGOUT
+        verso un server lento non deve bloccare la finestra."""
+        box, self._mail_box = self._mail_box, None
+        if box is not None:
+            if self._chat_stopped:
+                box.abort()     # Stop: una chiamata ancora in corso finisce subito
+            threading.Thread(target=box.close, daemon=True).start()
+
+    def set_chat_mail(self, chat_id: str, on: bool) -> None:
+        """✉ di una conversazione esistente, salvato subito (vale anche per i
+        messaggi dal telefono)."""
+        chat = self.chat(chat_id)
+        if chat is None or bool(chat.get("mail")) == bool(on):
+            return
+        _set_mail(chat, on)
+        self._persist(chat)
+
     def _close_gate(self) -> None:
         """Chiude la conferma della risposta: una richiesta aperta vale come
         rifiuto e il thread dei tool riparte."""
@@ -782,7 +825,7 @@ class ChatEngine(QObject):
 
     def send(self, chat_id: str | None, text: str, model: str, *,
              attachments=(), web: bool = False, think: bool = True,
-             tools: bool | str | None = None) -> str | None:
+             tools: bool | str | None = None, mail: bool | None = None) -> str | None:
         """Aggiunge un messaggio utente e avvia la risposta.
 
         `chat_id` è una conversazione esistente o un id nuovo (`new_chat_id`):
@@ -794,6 +837,10 @@ class ChatEngine(QObject):
         salva nella chat, None usa quello già salvato (così fa il telefono,
         che non ha il menu). I tool partono solo se il modello li supporta
         (`tools_supported`).
+
+        `mail` è ✉ della conversazione (None: quello salvato): i tool della
+        posta, indipendenti dal livello dei file, solo con un account
+        configurato (`mail_available`).
         """
         if self.busy() or self._closed or self.send_refusal(model):
             return None
@@ -820,7 +867,9 @@ class ChatEngine(QObject):
         if tools is not None:
             tools = _normalize_level(tools)   # il parametro copre il modulo tools
         level = tools if tools is not None else (chat_tools_level(saved) if saved else "off")
-        tools_on = level != "off"
+        mail_on = (bool(mail) if mail is not None else bool(saved and saved.get("mail"))
+                   ) and self.mail_available()
+        tools_on = level != "off" or mail_on
         web_tool = web and tools_on and self.tools_supported(model)
 
         self._pending_user = {
@@ -833,6 +882,7 @@ class ChatEngine(QObject):
             "model": model,
             "think": think,
             "tools": tools,
+            "mail": mail,
             "web_tool": web_tool,
         }
         self._active_id = chat_id
@@ -966,8 +1016,11 @@ class ChatEngine(QObject):
         chat.pop("archived", None)   # una chat ripresa torna nell'elenco
         if p["tools"] is not None:
             _set_tools_level(chat, p["tools"])
+        if p.get("mail") is not None:
+            _set_mail(chat, p["mail"])
         self._tools_level = chat_tools_level(chat)
-        self._use_tools = self._tools_level != "off"
+        self._mail_on = bool(chat.get("mail")) and self.mail_available()
+        self._use_tools = self._tools_level != "off" or self._mail_on
         self._web_tool = bool(p.get("web_tool"))
         self.user_message_added.emit(chat_id, msg)
         self._persist(chat)
@@ -987,7 +1040,7 @@ class ChatEngine(QObject):
         shared = file_tools.shared_from_chat(chat)
         # con i tool nella richiesta (stessa condizione di _start_generation)
         # una cartella allegata arriva come elenco: il modello legge con i tool
-        tools_on = self._use_tools and self.tools_supported(chat.get("model") or "")
+        tools_on = self._tools_level != "off" and self.tools_supported(chat.get("model") or "")
         tool_labels = {sh.path: sh.label for sh in shared if sh.is_dir} if tools_on else None
         if shared:
             # con il livello di scrittura (e un modello che usa i tool) il
@@ -1100,9 +1153,14 @@ class ChatEngine(QObject):
                 options["num_predict"] = TOOLS_MAX_TOKENS
             if self._gate is not None:
                 self._max_rounds = tools.MAX_WRITE_ROUNDS
-            if self._turn_tools.get("web_search") is not None:
-                # con la ricerca il modello deve sapere che giorno è
+            mail_tool = self._turn_tools.get("search_mail") is not None
+            if self._turn_tools.get("web_search") is not None or mail_tool:
+                # con la ricerca (web o posta) il modello deve sapere che giorno è
                 _add_system_note(messages, tools.today_note(datetime.date.today()))
+            if mail_tool:
+                account = mail_account.account_from_settings(self.settings)
+                if account is not None:
+                    _add_system_note(messages, mail_tools.mail_note(account))
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
                                              payload.get("tools"))
@@ -1486,6 +1544,8 @@ class ChatEngine(QObject):
         self._think_off_sent = False
         self._use_tools = False
         self._tools_level = "off"
+        self._mail_on = False
+        self._close_mail()
         self._web_tool = False
         self._payload = None
         self._rounds = []
@@ -1595,6 +1655,14 @@ def _normalize_level(value) -> str:
 def chat_tools_level(chat: dict) -> str:
     """Livello dei tool salvato nella conversazione ("off" se manca)."""
     return tools.normalize_level(chat.get("tools"))
+
+
+def _set_mail(chat: dict, on) -> None:
+    """Il campo "mail" c'è solo se ✉ è acceso (spento di default)."""
+    if on:
+        chat["mail"] = True
+    else:
+        chat.pop("mail", None)
 
 
 def _set_tools_level(chat: dict, level) -> None:

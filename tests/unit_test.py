@@ -1735,6 +1735,8 @@ def test_shared_row_in_chat():
         assert out["shared"] == [{"name": "documenti", "dir": True},
                                  {"name": "nota.txt", "dir": False}]
         assert out["tools_on"] is True and tmp not in json.dumps(out)
+        assert out["mail_on"] is False
+        assert companion.render_chat({**chat, "mail": True})["mail_on"] is True
 
         # togliere e allegare di nuovo
         assert file_tools.unshare_path(chat, str(nota))
@@ -1837,6 +1839,10 @@ def test_model_lists_without_duplicates():
         finally:
             dlg.reject()   # ferma e attende il worker di /api/tags avviato all'apertura
             dlg.deleteLater()
+            # _on_models avvia le richieste /api/show: un QThread lasciato
+            # acceso faceva comparire «QThread: Destroyed while thread…»
+            from olladesk.ollama_client import shutdown_workers
+            shutdown_workers(engine.shutdown())
 
 
 def test_chat_models_skip_models_without_completion():
@@ -1876,6 +1882,8 @@ def test_chat_models_skip_models_without_completion():
         engine._on_models({"models": [{"name": "voce:1b", "digest": "z"}]})
         assert engine.model_caps("voce:1b") is None
         assert engine.chat_model_names() == ["voce:1b"]
+        from olladesk.ollama_client import shutdown_workers
+        shutdown_workers(engine.shutdown())
 
 
 def test_web_fallback_never_equals_provider():
@@ -4823,6 +4831,35 @@ def test_settings_mail_page():
         mail._Session._open = orig_open
         secrets_store._keyring = orig_kr
         srv.close()
+
+
+def test_chat_area_mail_button():
+    """✉ (0.7, M4): nascosto finché non c'è un account e un modello con i
+    tool, set_mail non emette, il clic sì; suggerimento con lo stato."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk.widgets.chat_area import ChatArea
+
+    QApplication.instance() or QApplication([])
+    ca = ChatArea("dark")
+    try:
+        got = []
+        ca.mailToggled.connect(got.append)
+        assert ca.mail_btn.isHidden() and not ca.mail_active()
+        ca.set_mail_available(True)
+        assert not ca.mail_btn.isHidden()
+        ca.set_mail(True)
+        assert ca.mail_active() and got == []
+        assert ca.mail_btn.toolTip().startswith("Posta: accesa")
+        assert "sola lettura" in ca.mail_btn.toolTip()
+        ca.mail_btn.click()
+        assert got == [False] and ca.mail_btn.toolTip().startswith("Posta: spenta")
+        # nascosto, la scelta resta (come i 🔧)
+        ca.set_mail(True)
+        ca.set_mail_available(False)
+        assert ca.mail_active()
+    finally:
+        ca.deleteLater()
 
 
 if __name__ == "__main__":

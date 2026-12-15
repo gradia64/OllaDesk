@@ -540,6 +540,8 @@ def render_chat(chat: dict) -> dict:
         "shared": [{"name": s.label, "dir": s.is_dir}
                    for s in file_tools.shared_from_chat(chat)],
         "tools_on": tools.normalize_level(chat.get("tools")) != "off",
+        # ✉ della chat: solo da vedere, si cambia dal PC
+        "mail_on": chat.get("mail") is True,
     }
     for k in ("seq", "state"):
         if k in chat:

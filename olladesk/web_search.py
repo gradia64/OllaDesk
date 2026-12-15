@@ -598,9 +598,9 @@ def web_tool(n_results: int = 5, provider: str = "duckduckgo", api_key: str = ""
             raise ToolError("Missing query.")
         if file_texts and repeats_file_text(query, file_texts):
             raise ToolError(
-                "this query repeats text read from the shared files. Queries are sent to an "
-                "external search service, so file content must never be part of them: search "
-                "with a few general keywords instead, or answer from the files without searching.")
+                "this query repeats text read from the shared files or the mail. Queries are "
+                "sent to an external search service, so that content must never be part of "
+                "them: search with a few general keywords instead, or answer without searching.")
         if failures[0] >= MAX_SEARCH_FAILURES:
             raise ToolError(
                 f"web search is unavailable right now (it failed {failures[0]} times in a "

@@ -208,6 +208,7 @@ class ChatArea(QWidget):
     stopRequested = Signal()
     thinkingToggled = Signal(bool)
     toolsLevelChanged = Signal(str)   # livello dei tool: off, read, write, full
+    mailToggled = Signal(bool)        # ✉ della conversazione
     changeDecided = Signal(int, str)  # richiesta di modifica: id, scelta dell'utente
     undoRequested = Signal(int)       # «Annulla le modifiche»: indice della risposta
     unshareRequested = Signal(str)    # × su un chip dei condivisi: percorso
@@ -306,6 +307,17 @@ class ChatArea(QWidget):
         self.web_btn.toggled.connect(self._on_web_toggled)
         self._update_web_icon()
         fl.addWidget(self.web_btn)
+
+        # posta (0.7): ✉ della conversazione, spento di default; visibile con
+        # un modello che usa i tool e un account nelle Impostazioni
+        self.mail_btn = QToolButton(self.input_frame)
+        self.mail_btn.setCheckable(True)
+        self.mail_btn.setIconSize(QSize(18, 18))
+        self.mail_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mail_btn.toggled.connect(self._on_mail_toggled)
+        self.mail_btn.setVisible(False)
+        self._update_mail_icon()
+        fl.addWidget(self.mail_btn)
 
         # thinking: attivo (= comportamento predefinito del modello) o forzato
         # a off inviando "think": false a /api/chat (modelli qwen3, deepseek-r1…)
@@ -866,6 +878,39 @@ class ChatArea(QWidget):
     def set_web_search(self, on: bool) -> None:
         self.web_btn.setChecked(on)
 
+    # ---------------------------------------------------------------- posta
+
+    def _on_mail_toggled(self, checked: bool) -> None:
+        self._update_mail_icon()
+        self.mailToggled.emit(checked)
+
+    def _update_mail_icon(self) -> None:
+        """Busta grigia da spenta, blu da accesa (come il globo)."""
+        on = self.mail_btn.isChecked()
+        t = theme.palette_for(self.theme_name)
+        icons.set_icon(self.mail_btn, "mail", theme.WEB_ACTIVE_COLOR if on else t["dim"], 18,
+                       fallback="✉")
+        self.mail_btn.setToolTip(
+            (_("Posta: accesa") if on else _("Posta: spenta")) + "\n"
+            + _("Con la posta accesa il modello può cercare e leggere le tue mail, in sola "
+                "lettura: non può inviare, spostare o cancellare.") + "\n"
+            + _("Vale per questa conversazione."))
+
+    def set_mail(self, on: bool) -> None:
+        """✉ della conversazione aperta, senza emettere mailToggled."""
+        self.mail_btn.blockSignals(True)
+        self.mail_btn.setChecked(bool(on))
+        self.mail_btn.blockSignals(False)
+        self._update_mail_icon()
+
+    def set_mail_available(self, on: bool) -> None:
+        self.mail_btn.setVisible(on)
+
+    def mail_active(self) -> bool:
+        """✉ della conversazione, anche col pulsante nascosto: il motore
+        non usa la posta senza account o con un modello senza tool."""
+        return self.mail_btn.isChecked()
+
     # ------------------------------------------------------------- thinking
 
     def _on_think_toggled(self, checked: bool) -> None:
@@ -883,6 +928,7 @@ class ChatArea(QWidget):
         t = theme.palette_for(self.theme_name)
         icons.set_icon(self.clip_btn, "paperclip", t["dim"], 18, fallback="📎")
         self._update_web_icon()
+        self._update_mail_icon()
         self._update_think_icon()
         self._show_tools_level()
         self._update_send_icon()

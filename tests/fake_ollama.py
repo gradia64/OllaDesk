@@ -12,6 +12,7 @@ finto modello scrive «Controllo. » e chiama un tool: «sconosciuto» →
 `inesistente`, «rotto» → `rotto`, «lento» → `lento`, «cerca» → `web_search` (query «rame»), altrimenti `eco`.
 Dopo i risultati (ultimo messaggio `tool`) risponde «Ho letto: <risultato>»;
 con «infinito» richiama `eco` finché la richiesta offre i tool.
+Con «casella» e i tool chiama `search_mail` (query «cena»).
 Con «modifica» nell'ultimo messaggio utente e i tool nella richiesta, il giro
 n-esimo della risposta chiama le chiamate di `write_rounds[n]` (lista di
 giri, impostata dal test); finiti i giri risponde come sopra.
@@ -141,6 +142,12 @@ class FakeOllama:
                     if "modifica" in user and offers and done_rounds < len(fake.write_rounds):
                         self._line({"message": {"content": "", "tool_calls": [
                             {"function": c} for c in fake.write_rounds[done_rounds]]}})
+                        self._line({"done": True})
+                    elif "casella" in user and offers and last_role == "user":
+                        self._line({"message": {"content": "Guardo la posta. "}})
+                        self._line({"message": {"content": "", "tool_calls": [
+                            {"function": {"name": "search_mail",
+                                          "arguments": {"query": "cena"}}}]}})
                         self._line({"done": True})
                     elif "strumento" in user and offers and (
                             last_role == "user" or "infinito" in user):

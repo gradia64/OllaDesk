@@ -258,6 +258,7 @@ class MainWindow(QMainWindow):
         self.chat_area.stopRequested.connect(self._on_stop)
         self.chat_area.thinkingToggled.connect(self._on_thinking_toggled)
         self.chat_area.toolsLevelChanged.connect(self._on_tools_level)
+        self.chat_area.mailToggled.connect(self._on_mail_toggled)
         self.chat_area.changeDecided.connect(self._on_change_decided)
         self.chat_area.undoRequested.connect(self._on_undo_requested)
         self.chat_area.unshareRequested.connect(self._on_unshare)
@@ -504,6 +505,8 @@ class MainWindow(QMainWindow):
         # almeno un tool (con il registro vuoto non farebbe nulla)
         self.chat_area.set_tools_available(
             bool(name) and self.engine.tools_supported(name))
+        self.chat_area.set_mail_available(
+            bool(name) and self.engine.tools_supported(name) and self.engine.mail_available())
 
     def _render_caps(self, caps: list[str]) -> None:
         t = theme.palette_for(self._resolved_theme)
@@ -547,6 +550,7 @@ class MainWindow(QMainWindow):
     def _render_chat(self, chat: dict) -> None:
         self.chat_area.clear_messages()
         self.chat_area.set_tools(chat_tools_level(chat))
+        self.chat_area.set_mail(chat.get("mail") is True)
         msgs = chat["messages"]
         for i, m in enumerate(msgs):
             is_answer = m["role"] == "assistant"
@@ -590,6 +594,7 @@ class MainWindow(QMainWindow):
             self.model_combo.setCurrentIndex(-1)
         self.chat_area.clear_messages()
         self.chat_area.set_tools("off")   # spenti di default in ogni chat nuova
+        self.chat_area.set_mail(False)
         self._refresh_shared()
         self.sidebar.set_chats(self.engine.chats(), None)
         self._sync_busy_ui()
@@ -604,6 +609,7 @@ class MainWindow(QMainWindow):
                 self._view_id = None
                 self.chat_area.clear_messages()
                 self.chat_area.set_tools("off")
+                self.chat_area.set_mail(False)
                 self._refresh_shared()
             self.sidebar.set_chats(self.engine.chats(), self._view_id)
             self.chat_area.add_system_note(_("⚠ Conversazione non leggibile dal disco: rimossa dall'elenco."))
@@ -645,6 +651,7 @@ class MainWindow(QMainWindow):
             self._view_id = None
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
+            self.chat_area.set_mail(False)
             self._refresh_shared()
         self.sidebar.set_chats(self.engine.chats(), None)
 
@@ -725,6 +732,7 @@ class MainWindow(QMainWindow):
             self._view_id, text, model, attachments=atts, web=web_on,
             think=bool(self.settings.get("thinking", True)),
             tools=self.chat_area.tools_level(),
+            mail=self.chat_area.mail_active(),
         )
 
     def _on_stop(self) -> None:
@@ -742,6 +750,7 @@ class MainWindow(QMainWindow):
             self._view_id = None
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
+            self.chat_area.set_mail(False)
             self._refresh_shared()
             self._sync_busy_ui()
 
@@ -921,6 +930,11 @@ class MainWindow(QMainWindow):
         if self._view_id and self.engine.chat(self._view_id) is not None:
             self.engine.set_chat_tools(self._view_id, level)
             self._refresh_shared()
+
+    def _on_mail_toggled(self, on: bool) -> None:
+        # come i 🔧: una chat salvata ricorda subito, una nuova al primo invio
+        if self._view_id and self.engine.chat(self._view_id) is not None:
+            self.engine.set_chat_mail(self._view_id, on)
 
     # ------------------------------------------------------- thinking on/off
 
@@ -1130,6 +1144,7 @@ class MainWindow(QMainWindow):
     def _apply_settings(self, s: dict) -> None:
         self.settings = dict(s)
         self.engine.set_settings(self.settings)
+        self._show_model_caps()   # ✉ compare o sparisce con l'account della posta
         if not s.get("app_update_check", True):
             self._set_app_update(None)   # controllo disattivato: via l'avviso
         self._apply_theme_now()

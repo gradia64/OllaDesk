@@ -716,9 +716,16 @@ function updateComposer() {
 function renderShared(chat) {
   const box = $("shared");
   const items = (chat && chat.shared) || [];
-  if (!items.length) { box.replaceChildren(); box.hidden = true; return; }
+  const mail = Boolean(chat && chat.mail_on);
+  if (!items.length && !mail) { box.replaceChildren(); box.hidden = true; return; }
   const head = el("span", "", tr("Condivisi in questa chat:"));
   const chips = items.map((s) => el("span", "chip", (s.dir ? "📁 " : "📄 ") + s.name + (s.dir ? "/" : "")));
+  if (mail) {
+    // ✉ acceso sul PC: la posta non dipende dai 🔧, il chip non si attenua
+    const chip = el("span", "chip mail", "✉ " + tr("Posta"));
+    chip.title = tr("Il modello può cercare e leggere le tue mail, in sola lettura. Si cambia dal PC.");
+    chips.push(chip);
+  }
   box.replaceChildren(head, ...chips);
   box.classList.toggle("off", !chat.tools_on);
   box.title = chat.tools_on
