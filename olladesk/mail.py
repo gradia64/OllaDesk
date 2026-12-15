@@ -28,6 +28,7 @@ import email
 import email.policy
 import html
 import imaplib
+import mimetypes
 import re
 import socket
 import ssl
@@ -59,6 +60,16 @@ LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
 class MailError(Exception):
     """Errore della posta, con un testo in inglese che il modello legge."""
+
+
+class AttachmentNotFound(MailError):
+    """Nessun allegato con quel nome. I nomi veri sono in ``names`` e non nel
+    testo: li scrive il mittente, e mail_tools li passa al modello dentro il
+    riquadro dei dati non fidati."""
+
+    def __init__(self, text: str, names: list[str]):
+        super().__init__(text)
+        self.names = names
 
 
 @dataclass(frozen=True)
@@ -121,6 +132,38 @@ def html_to_text(s: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
+def _is_attachment(part) -> bool:
+    disposition = (part.get("Content-Disposition") or "").lower()
+    return bool(part.get_filename()) or disposition.startswith("attachment")
+
+
+def attachment_parts(msg) -> list[tuple[object, str]]:
+    """Allegati del messaggio con un nome unico per ciascuno, lo stesso in
+    read_mail e in read_mail_attachment. Due «doc.txt» diventano «doc.txt» e
+    «doc (2).txt»; quelli senza nome «(unnamed)», con l'estensione presa dal
+    tipo MIME quando si conosce («(unnamed).pdf»), così si possono leggere."""
+    out: list[tuple[object, str]] = []
+    seen: set[str] = set()
+    for part in msg.walk():
+        if part.is_multipart() or not _is_attachment(part):
+            continue
+        name = part.get_filename()
+        if name:
+            base = clean(str(name))
+        else:
+            ext = mimetypes.guess_extension(part.get_content_type()) or ""
+            base = "(unnamed)" + ext
+        stem, dot, ext = base.rpartition(".")
+        stem, suffix = (stem, dot + ext) if stem and ext.isalnum() else (base, "")
+        unique, n = base, 1
+        while unique.lower() in seen:
+            n += 1
+            unique = f"{stem} ({n}){suffix}"
+        seen.add(unique.lower())
+        out.append((part, unique))
+    return out
+
+
 def body_text(msg) -> tuple[str, list[str]]:
     """Testo leggibile del messaggio e nomi degli allegati.
 
@@ -130,14 +173,9 @@ def body_text(msg) -> tuple[str, list[str]]:
     """
     plain: list[str] = []
     rich: list[str] = []
-    attachments: list[str] = []
+    attachments = [n for _part, n in attachment_parts(msg)]
     for part in msg.walk():
-        if part.is_multipart():
-            continue
-        name = part.get_filename()
-        disposition = (part.get("Content-Disposition") or "").lower()
-        if name or disposition.startswith("attachment"):
-            attachments.append(clean(str(name)) if name else "(unnamed)")
+        if part.is_multipart() or _is_attachment(part):
             continue
         ctype = part.get_content_type()
         if ctype not in ("text/plain", "text/html"):
@@ -570,13 +608,12 @@ class Mailbox:
         if uid not in bodies:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
         msg = email.message_from_bytes(bodies[uid], policy=email.policy.default)
-        parts = [part for part in msg.walk() if not part.is_multipart() and part.get_filename()]
-        names = [clean(str(part.get_filename())) for part in parts]
-        match = [(part, n) for part, n in zip(parts, names) if n == wanted] or \
-                [(part, n) for part, n in zip(parts, names) if n.lower() == wanted.lower()]
+        found = attachment_parts(msg)
+        match = [(part, n) for part, n in found if n == wanted] or \
+                [(part, n) for part, n in found if n.lower() == wanted.lower()]
         if not match:
-            listed = ", ".join(names) if names else "none"
-            raise MailError(f"no attachment named {wanted!r} in this message (attachments: {listed})")
+            raise AttachmentNotFound(f"no attachment named {wanted!r} in this message",
+                                     [n for _part, n in found])
         part, wanted = match[0]      # il nome vero, non come l'ha scritto il modello
         payload = part.get_payload(decode=True) or b""
         if len(payload) > MAX_ATTACHMENT:

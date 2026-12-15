@@ -19,7 +19,7 @@ altri server.
 """
 from __future__ import annotations
 
-from .mail import MAX_RESULTS, Account, MailError, Mailbox
+from .mail import MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox
 from .tools import Tool, ToolError
 
 MAX_CALLS = 12
@@ -179,6 +179,11 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         uid, folder = folder_of(args)
         try:
             a = box.attachment(uid, str(args.get("name") or ""), folder)
+        except AttachmentNotFound as e:
+            # i nomi li sceglie il mittente: dentro il riquadro, come in read_mail
+            listed = ", ".join(e.names) if e.names else "none"
+            raise ToolError(f"{e}. Attachments of the message:\n"
+                            + untrusted(listed)) from None
         except MailError as e:
             raise ToolError(str(e)) from None
         log.append(a["text"])
