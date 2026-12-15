@@ -203,6 +203,9 @@ TOOL_LABELS = {
     "make_dir": N_("creazione cartella"),
     "move_file": N_("spostamento file"),
     "delete_file": N_("eliminazione file"),
+    "search_mail": N_("ricerca nella posta"),
+    "read_mail": N_("lettura email"),
+    "list_mail_folders": N_("cartelle della posta"),
 }
 
 
@@ -563,11 +566,12 @@ _WEB_TITLE_RE = re.compile(r"^\[\d+\] ")
 def result_preview(name: str, result: str) -> str:
     """Testo del risultato da mostrare in anteprima (bolla, telefono).
 
-    Di `web_search` l'intestazione è sempre la stessa: si mostrano i titoli
-    dei risultati, uno per riga. Gli altri tool restano come sono.
+    Di `web_search` e `search_mail` l'intestazione è sempre la stessa: si
+    mostrano i titoli dei risultati (le mail: data, mittente, oggetto), uno
+    per riga. Gli altri tool restano come sono.
     """
     result = (result or "").strip()
-    if name == "web_search":
+    if name in ("web_search", "search_mail"):
         titles = [ln for ln in result.splitlines() if _WEB_TITLE_RE.match(ln)]
         if titles:
             return "\n".join(titles)

@@ -928,31 +928,43 @@ msgstr "Datei verschieben"
 msgid "eliminazione file"
 msgstr "Datei löschen"
 
-#: olladesk/tools.py:231
+#: olladesk/tools.py:206
+msgid "ricerca nella posta"
+msgstr "E-Mail-Suche"
+
+#: olladesk/tools.py:207
+msgid "lettura email"
+msgstr "E-Mail lesen"
+
+#: olladesk/tools.py:208
+msgid "cartelle della posta"
+msgstr "E-Mail-Ordner"
+
+#: olladesk/tools.py:234
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr "Grenze von {count} Werkzeugrunden erreicht: Das Modell antwortet mit dem, was es gesammelt hat."
 
-#: olladesk/tools.py:235
+#: olladesk/tools.py:238
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Das Modell hat das Werkzeug {tools} bis zur Grenze von {count} Runden verwendet: Es antwortet mit dem, was es gesammelt hat."
 
-#: olladesk/tools.py:238
+#: olladesk/tools.py:241
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr "{items} und {last}"
 
-#: olladesk/tools.py:239
+#: olladesk/tools.py:242
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Das Modell hat die Werkzeuge {tools} bis zur Grenze von {count} Runden verwendet: Es antwortet mit dem, was es gesammelt hat."
 
-#: olladesk/tools.py:418
+#: olladesk/tools.py:421
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr "Das Modell behauptet, eine Datei erstellt oder geändert zu haben, hat in dieser Antwort aber kein Schreibwerkzeug benutzt: Es wurde keine Datei erstellt oder geändert."
 
-#: olladesk/tools.py:422
+#: olladesk/tools.py:425
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr "Das Modell behauptet, Code ausgeführt zu haben, kann aber keine Befehle ausführen: Es wurde nichts ausgeführt."
 

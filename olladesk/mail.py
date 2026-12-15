@@ -1,0 +1,581 @@
+"""Posta in sola lettura via IMAP, per i tool della posta (`mail_tools`).
+
+Solo libreria standard. Il modello cerca e legge i messaggi dell'account
+configurato; non può inviare, spostare, cancellare né segnare come letto.
+
+Sola lettura davvero, non per convenzione:
+- i comandi passano da `_Session._cmd`, che accetta solo quelli di lettura
+  (`ALLOWED_COMMANDS`): niente STORE, COPY, MOVE, EXPUNGE, APPEND, CREATE…;
+- le cartelle si aprono con EXAMINE (``select(readonly=True)``);
+- i messaggi si scaricano con BODY.PEEK: non diventano «letti»;
+- non c'è codice SMTP.
+
+Gmail (capacità ``X-GM-EXT-1``): la ricerca usa la sua sintassi
+(``X-GM-RAW``), la cartella predefinita è quella con l'attributo ``\\All``
+(«Tutti i messaggi», il nome cambia con la lingua) e ogni risultato porta
+le sue etichette (``X-GM-LABELS``). Nel prototipo, senza questo, il modello
+cercava le etichette una per una e finiva i giri senza rispondere.
+
+Il testo delle mail è scritto da terzi: chi lo usa (mail_tools) lo passa al
+modello come dato non fidato. Qui si tolgono i caratteri invisibili e di
+controllo, che potrebbero nascondere testo a chi legge la risposta.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import email
+import email.policy
+import html
+import imaplib
+import re
+import socket
+import ssl
+import threading
+from dataclasses import dataclass, field
+from email.header import decode_header, make_header
+from email.utils import parsedate_to_datetime
+
+TIMEOUT = 30                  # secondi per ogni operazione di rete
+MAX_RESULTS = 15              # risultati di una ricerca
+SNIPPET_CHARS = 160           # anteprima del testo in una ricerca
+BODY_CHARS = 6000             # testo di un messaggio passato al modello
+MAX_FULL_FETCH = 5_000_000    # oltre, di un messaggio si scaricano intestazioni
+PARTIAL_TEXT = 500_000        # e al massimo questi byte di corpo
+
+# comandi IMAP ammessi: solo lettura (UID li usa per SEARCH e FETCH)
+ALLOWED_COMMANDS = frozenset({
+    "CAPABILITY", "LOGIN", "AUTHENTICATE", "STARTTLS", "ENABLE", "LIST", "EXAMINE",
+    "SELECT", "SEARCH", "FETCH", "UID", "NOOP", "LOGOUT",
+})
+
+SECURITY = ("tls", "starttls", "none")   # "none" solo verso questo computer
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
+class MailError(Exception):
+    """Errore della posta, con un testo in inglese che il modello legge."""
+
+
+@dataclass(frozen=True)
+class Account:
+    """Un account IMAP. `security`: "tls" (porta 993) o "starttls" (143,
+    Proton Bridge su 127.0.0.1:1143). La password non si salva qui: arriva
+    dal portachiavi."""
+
+    address: str
+    host: str
+    password: str = field(repr=False, default="")
+    port: int = 993
+    security: str = "tls"
+    username: str = ""          # vuoto = l'indirizzo
+
+    @property
+    def login(self) -> str:
+        return self.username or self.address
+
+
+# ----------------------------------------------------------------- messaggi
+
+_INVISIBLE = re.compile(r"[​-‏‪-‮⁦-⁩﻿]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def clean(text: str) -> str:
+    """Toglie i caratteri invisibili, bidirezionali e di controllo."""
+    return _CONTROL.sub("", _INVISIBLE.sub("", text or ""))
+
+
+def header(msg, name: str) -> str:
+    raw = msg.get(name)
+    if raw is None:
+        return ""
+    try:
+        text = str(make_header(decode_header(str(raw))))
+    except Exception:  # noqa: BLE001 — intestazioni rotte
+        text = str(raw)
+    return " ".join(clean(text).split())
+
+
+def message_date(msg) -> dt.datetime | None:
+    try:
+        d = parsedate_to_datetime(msg.get("Date", ""))
+    except (TypeError, ValueError, IndexError):
+        return None
+    if d is not None and d.tzinfo is None:
+        d = d.replace(tzinfo=dt.timezone.utc)
+    return d
+
+
+def html_to_text(s: str) -> str:
+    s = re.sub(r"(?is)<(script|style|head)\b.*?</\1\s*>", " ", s)
+    s = re.sub(r"(?i)<br\s*/?>|</p\s*>|</div\s*>|</tr\s*>|</li\s*>|</h\d\s*>", "\n", s)
+    s = re.sub(r"<[^>]*>", " ", s)
+    s = html.unescape(s)
+    s = re.sub(r"[ \t\r\f\v]+", " ", s)
+    s = re.sub(r" *\n *", "\n", s)
+    return re.sub(r"\n{3,}", "\n\n", s).strip()
+
+
+def body_text(msg) -> tuple[str, list[str]]:
+    """Testo leggibile del messaggio e nomi degli allegati.
+
+    Si preferisce il testo semplice; l'HTML convertito quando il testo è
+    vuoto o molto più povero: molte mail commerciali hanno come parte di
+    testo solo «apri la versione HTML» (visto nel prototipo).
+    """
+    plain: list[str] = []
+    rich: list[str] = []
+    attachments: list[str] = []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        name = part.get_filename()
+        disposition = (part.get("Content-Disposition") or "").lower()
+        if name or disposition.startswith("attachment"):
+            attachments.append(clean(str(name)) if name else "(unnamed)")
+            continue
+        ctype = part.get_content_type()
+        if ctype not in ("text/plain", "text/html"):
+            continue
+        try:
+            text = part.get_content()
+        except Exception:  # noqa: BLE001 — charset sconosciuti, codifiche rotte
+            text = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
+        (plain if ctype == "text/plain" else rich).append(str(text))
+    text = "\n\n".join(plain).strip()
+    if rich:
+        alt = html_to_text("\n".join(rich))
+        if len(text) < 200 and len(alt) > 2 * len(text):
+            text = alt
+    return clean(text).strip(), attachments
+
+
+def utf7_decode(name: str) -> str:
+    """Nomi delle cartelle IMAP (UTF-7 modificato, RFC 3501 5.1.3)."""
+    def dec(m):
+        b64 = m.group(1).replace(",", "/")
+        if not b64:
+            return "&"
+        b64 += "=" * (-len(b64) % 4)
+        try:
+            return base64.b64decode(b64).decode("utf-16-be", "replace")
+        except ValueError:
+            return m.group(0)
+    return re.sub(r"&([A-Za-z0-9+,]*)-", dec, name)
+
+
+def utf7_encode(name: str) -> str:
+    out, buf = [], []
+
+    def flush():
+        if buf:
+            raw = "".join(buf).encode("utf-16-be")
+            out.append("&" + base64.b64encode(raw).decode().rstrip("=").replace("/", ",") + "-")
+            buf.clear()
+    for ch in name:
+        if 0x20 <= ord(ch) <= 0x7e:
+            flush()
+            out.append("&-" if ch == "&" else ch)
+        else:
+            buf.append(ch)
+    flush()
+    return "".join(out)
+
+
+def quote(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+_LIST_RE = re.compile(rb'\(([^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(?:"((?:[^"\\]|\\.)*)"|(\S+))\s*$')
+
+
+def parse_list(data, utf7: bool = True) -> list[tuple[str, str]]:
+    """Risposta di LIST → [(nome della cartella, attributi)]. Con UTF8=ACCEPT
+    attivo i nomi arrivano già in UTF-8 (`utf7=False`)."""
+    dec = utf7_decode if utf7 else (lambda s: s)
+    out = []
+    for line in data or []:
+        if isinstance(line, tuple):    # nome come literal
+            head, lit = line
+            m = re.match(rb"\(([^)]*)\)", head)
+            if m:
+                out.append((dec(lit.decode("utf-8", "replace")),
+                            m.group(1).decode("ascii", "replace")))
+            continue
+        if not isinstance(line, bytes):
+            continue
+        m = _LIST_RE.match(line)
+        if not m:
+            continue
+        raw = m.group(2) if m.group(2) is not None else m.group(3)
+        name = re.sub(rb'\\(.)', rb"\1", raw).decode("utf-8", "replace")
+        out.append((dec(name), m.group(1).decode("ascii", "replace")))
+    return out
+
+
+def parse_labels(meta: bytes) -> list[str]:
+    """Etichette di Gmail dalla risposta di FETCH (X-GM-LABELS (...))."""
+    m = re.search(rb"X-GM-LABELS \(([^)]*)\)", meta or b"")
+    if not m:
+        return []
+    out = []
+    for q, bare in re.findall(rb'"((?:[^"\\]|\\.)*)"|(\S+)', m.group(1)):
+        name = re.sub(rb'\\(.)', rb"\1", q or bare).decode("utf-8", "replace")
+        if name.startswith("\\"):
+            # di sistema: si tengono solo quelle utili per rispondere
+            name = {"\\Inbox": "Inbox", "\\Starred": "Starred", "\\Important": "Important",
+                    "\\Sent": "Sent", "\\Draft": "Drafts"}.get(name, "")
+            if name:
+                out.append(name)
+        else:
+            out.append(utf7_decode(name))
+    return out
+
+
+def _parse_day(value, field_name: str) -> dt.date | None:
+    if value in (None, ""):
+        return None
+    try:
+        return dt.date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        raise MailError(f"{field_name} must be a date like 2026-12-15, got {value!r}") from None
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def imap_date(day: dt.date) -> str:
+    """Data per SEARCH (01-Dec-2026), senza dipendere dal locale."""
+    return f"{day.day:02d}-{_MONTHS[day.month - 1]}-{day.year}"
+
+
+# ------------------------------------------------------------------ sessione
+
+class _Session:
+    """La connessione IMAP di una risposta, usata da un thread alla volta.
+
+    Si apre alla prima chiamata e resta aperta fino a `close`; `abort` la
+    interrompe da un altro thread (Stop).
+    """
+
+    def __init__(self, account: Account, connect=None):
+        self.account = account
+        self._connect = connect or self._open
+        self.imap = None
+        self.gmail = False
+        self.utf8 = False
+        self.all_folder: str | None = None
+        self._folder: str | None = None
+        self._folders: list[tuple[str, str]] | None = None
+        self._lock = threading.Lock()
+        self._aborted = False
+        self._sock = None
+
+    def _open(self):
+        a = self.account
+        if a.security not in SECURITY:
+            raise MailError(f"unknown security {a.security!r}")
+        if a.security == "none" and a.host not in LOOPBACK:
+            raise MailError("an unencrypted connection is allowed only to this computer")
+        session = self
+
+        # il socket si registra appena aperto, prima del saluto del server:
+        # così Stop interrompe anche un server che non risponde
+        class _Plain(imaplib.IMAP4):
+            def open(self, *args, **kw):
+                super().open(*args, **kw)
+                session._sock = self.sock
+                if session._aborted:
+                    raise OSError("stopped")
+
+        class _Tls(imaplib.IMAP4_SSL):
+            def open(self, *args, **kw):
+                super().open(*args, **kw)
+                session._sock = self.sock
+                if session._aborted:
+                    raise OSError("stopped")
+
+        ctx = ssl.create_default_context()
+        if a.security == "tls":
+            return _Tls(a.host, a.port, ssl_context=ctx, timeout=TIMEOUT)
+        conn = _Plain(a.host, a.port, timeout=TIMEOUT)
+        if a.security == "starttls":
+            conn.starttls(ssl_context=ctx)
+        return conn
+
+    def ensure(self):
+        if self._aborted:
+            raise MailError("stopped")
+        if self.imap is not None:
+            return
+        try:
+            imap = self._connect()
+        except (OSError, imaplib.IMAP4.error, ssl.SSLError) as e:
+            if self._aborted:
+                raise MailError("stopped") from None
+            raise MailError(f"cannot reach the mail server {self.account.host}: {e}") from None
+        with self._lock:
+            self.imap = imap
+        try:
+            self._cmd("login", self.account.login, self.account.password)
+        except imaplib.IMAP4.error as e:
+            self.close()
+            raise MailError(f"login refused by the mail server: {_text(e)}") from None
+        caps = set(getattr(imap, "capabilities", ()) or ())
+        self.gmail = "X-GM-EXT-1" in caps
+        if "UTF8=ACCEPT" in caps:
+            try:
+                self._cmd("enable", "UTF8=ACCEPT")
+                self.utf8 = True
+            except imaplib.IMAP4.error:
+                pass
+        if self.gmail:
+            for name, attrs in self.list_folders():
+                if "\\All" in attrs.split():
+                    self.all_folder = name
+
+    def _cmd(self, name: str, *args, **kw):
+        """Unico punto da cui partono i comandi: solo quelli di lettura."""
+        cmd = "EXAMINE" if name == "select" and kw.get("readonly") else name.upper()
+        if name == "uid":
+            cmd = str(args[0]).upper()
+        if cmd not in ALLOWED_COMMANDS or (name == "select" and not kw.get("readonly")):
+            raise MailError(f"command {cmd} is not allowed: the mailbox is read-only")
+        if name == "uid" and cmd == "FETCH" and re.search(r"BODY\[|RFC822(?![.]SIZE)", str(args[2])):
+            raise MailError("FETCH without PEEK would mark messages as read")
+        if self._aborted:
+            raise MailError("stopped")
+        try:
+            return getattr(self.imap, name)(*args, **kw)
+        except (OSError, ssl.SSLError) as e:
+            self.imap = None
+            self._folder = None
+            if self._aborted:
+                raise MailError("stopped") from None
+            raise MailError(f"connection to the mail server lost: {e}") from None
+        except imaplib.IMAP4.abort as e:
+            self.imap = None
+            self._folder = None
+            raise MailError(f"the mail server closed the connection: {_text(e)}") from None
+
+    def list_folders(self) -> list[tuple[str, str]]:
+        if self._folders is None:
+            typ, data = self._cmd("list")
+            if typ != "OK":
+                raise MailError("the server refused to list the folders")
+            self._folders = parse_list(data, utf7=not self.utf8)
+        return self._folders
+
+    def examine(self, folder: str):
+        if folder == self._folder:
+            return
+        try:
+            name = folder if self.utf8 else utf7_encode(folder)
+            typ, _data = self._cmd("select", quote(name), readonly=True)
+        except imaplib.IMAP4.error:
+            typ = "NO"
+        if typ != "OK":
+            raise MailError(f"folder {folder!r} not found: use list_mail_folders")
+        self._folder = folder
+
+    def close(self):
+        with self._lock:
+            imap, self.imap = self.imap, None
+        self._folder = None
+        if imap is not None:
+            try:
+                imap.logout()
+            except Exception:  # noqa: BLE001 — chiusura in ogni caso
+                try:
+                    imap.shutdown()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def abort(self):
+        """Interrompe da un altro thread una chiamata in corso."""
+        self._aborted = True
+        with self._lock:
+            imap = self.imap
+        sock = getattr(imap, "sock", None) or self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def _text(e: Exception) -> str:
+    s = e.args[0] if e.args else str(e)
+    if isinstance(s, bytes):
+        s = s.decode("utf-8", "replace")
+    return clean(str(s))[:300]
+
+
+# -------------------------------------------------------------------- casella
+
+class Mailbox:
+    """Ricerca e lettura dei messaggi di un account, in sola lettura."""
+
+    def __init__(self, account: Account, connect=None):
+        self._s = _Session(account, connect)
+
+    @property
+    def gmail(self) -> bool:
+        self._s.ensure()
+        return self._s.gmail
+
+    @property
+    def default_folder(self) -> str:
+        self._s.ensure()
+        return self._s.all_folder or "INBOX"
+
+    def folders(self) -> list[str]:
+        self._s.ensure()
+        return [n for n, attrs in self._s.list_folders() if "\\Noselect" not in attrs.split()]
+
+    def search(self, query: str = "", folder: str = "", sender: str = "", since=None,
+               before=None, unread_only: bool = False, limit: int = 10) -> tuple[str, list[dict]]:
+        """(cartella usata, risultati dal più recente). Ogni risultato:
+        uid, date, from, subject, snippet, unread, attachments, labels."""
+        s = self._s
+        s.ensure()
+        folder = (folder or "").strip() or self.default_folder
+        since_d = _parse_day(since, "since")
+        before_d = _parse_day(before, "before")
+        limit = max(1, min(int(limit or 10), MAX_RESULTS))
+        query, sender = (query or "").strip(), (sender or "").strip()
+        if not s.utf8:
+            # senza UTF8=ACCEPT imaplib manda solo ASCII: le parole con
+            # accenti si saltano invece di far fallire la ricerca
+            query = " ".join(w for w in query.split() if w.isascii())
+            sender = sender if sender.isascii() else ""
+        crit: list[str] = []
+        if query and s.gmail:
+            crit += ["X-GM-RAW", quote(query)]
+        elif query:
+            for word in query.split()[:8]:
+                crit += ["TEXT", quote(word)]
+        if sender:
+            crit += ["FROM", quote(sender)]
+        if since_d:
+            crit += ["SINCE", imap_date(since_d)]
+        if before_d:
+            crit += ["BEFORE", imap_date(before_d)]
+        if unread_only:
+            crit.append("UNSEEN")
+        s.examine(folder)
+        try:
+            typ, data = s._cmd("uid", "SEARCH", *(crit or ["ALL"]))
+        except imaplib.IMAP4.error as e:
+            raise MailError(f"the server refused the search: {_text(e)}") from None
+        if typ != "OK":
+            raise MailError("the server refused the search")
+        uids = [u.decode() for u in (data[0] or b"").split() if u.isdigit()][-limit:]
+        got = self._fetch(uids)
+        out: list[tuple] = []
+        for uid in reversed(uids):
+            if uid not in got:
+                continue
+            msg, meta = got[uid]
+            text, att = body_text(msg)
+            d = message_date(msg)
+            item = {"uid": uid, "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
+                    "from": header(msg, "From"), "subject": header(msg, "Subject") or "(no subject)",
+                    "snippet": " ".join(text.split())[:SNIPPET_CHARS],
+                    "unread": b"\\Seen" not in meta}
+            if att:
+                item["attachments"] = len(att)
+            labels = parse_labels(meta)
+            if labels:
+                item["labels"] = labels
+            out.append((d, item))
+        # dal più recente per data, non per ordine di arrivo sul server
+        epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+        out.sort(key=lambda p: p[0] or epoch, reverse=True)
+        return folder, [item for _d, item in out]
+
+    def read(self, uid, folder: str = "") -> dict:
+        """Un messaggio: intestazioni, testo (tagliato), nomi degli allegati."""
+        s = self._s
+        s.ensure()
+        uid = str(uid or "").strip()
+        if not uid.isdigit():
+            raise MailError("uid must be the number shown by search_mail")
+        folder = (folder or "").strip() or self.default_folder
+        s.examine(folder)
+        got = self._fetch([uid])
+        if uid not in got:
+            raise MailError(f"no message with uid {uid} in {folder!r}: search again")
+        msg, meta = got[uid]
+        text, att = body_text(msg)
+        d = message_date(msg)
+        out = {"uid": uid, "folder": folder, "from": header(msg, "From"), "to": header(msg, "To"),
+               "cc": header(msg, "Cc"), "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
+               "subject": header(msg, "Subject") or "(no subject)", "attachments": att,
+               "text": text[:BODY_CHARS], "truncated": len(text) > BODY_CHARS}
+        if b"PARTIAL" in meta:
+            out["truncated"] = True
+        labels = parse_labels(meta)
+        if labels:
+            out["labels"] = labels
+        return out
+
+    def _fetch(self, uids: list[str]) -> dict:
+        """uid → (messaggio, metadati). Messaggi enormi: intestazioni e
+        l'inizio del corpo, non decine di MB di allegati."""
+        if not uids:
+            return {}
+        s = self._s
+        extra = " X-GM-LABELS" if s.gmail else ""
+        typ, data = s._cmd("uid", "FETCH", ",".join(uids), f"(UID RFC822.SIZE FLAGS{extra})")
+        if typ != "OK":
+            raise MailError("the server refused to send the messages")
+        sizes, metas = {}, {}
+        for part in data or []:
+            raw = part[0] if isinstance(part, tuple) else part
+            if not isinstance(raw, bytes):
+                continue
+            m = re.search(rb"UID (\d+)", raw)
+            if m:
+                uid = m.group(1).decode()
+                sz = re.search(rb"RFC822\.SIZE (\d+)", raw)
+                sizes[uid] = int(sz.group(1)) if sz else 0
+                metas[uid] = raw
+        small = [u for u in uids if u in sizes and sizes[u] <= MAX_FULL_FETCH]
+        big = [u for u in uids if u in sizes and sizes[u] > MAX_FULL_FETCH]
+        out = {}
+        if small:
+            typ, data = s._cmd("uid", "FETCH", ",".join(small), "(UID BODY.PEEK[])")
+            if typ != "OK":
+                raise MailError("the server refused to send the messages")
+            for uid, body in _fetched(data):
+                out[uid] = (email.message_from_bytes(body, policy=email.policy.default),
+                            metas.get(uid, b""))
+        for uid in big:
+            typ, data = s._cmd("uid", "FETCH", uid,
+                               f"(UID BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.{PARTIAL_TEXT}>)")
+            if typ != "OK":
+                continue
+            pieces = [p[1] for p in data or [] if isinstance(p, tuple)]
+            if pieces:
+                out[uid] = (email.message_from_bytes(b"".join(pieces), policy=email.policy.default),
+                            metas.get(uid, b"") + b" PARTIAL")
+        return out
+
+    def close(self):
+        self._s.close()
+
+    def abort(self):
+        self._s.abort()
+
+
+def _fetched(data):
+    """(uid, byte del messaggio) dalla risposta di UID FETCH ... BODY.PEEK[]."""
+    for part in data or []:
+        if not isinstance(part, tuple):
+            continue
+        meta, body = part
+        m = re.search(rb"UID (\d+)", meta)
+        if m and isinstance(body, bytes):
+            yield m.group(1).decode(), body
