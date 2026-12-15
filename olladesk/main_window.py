@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, app_update, companion, config, icons, theme, tools, updater, web_search
+from . import (__version__, app_update, companion, config, icons, mail_account, theme, tools,
+               updater, web_search)
 from .i18n import _
 from .engine import ChatEngine, chat_tools_level, failure_hint
 from .ollama_client import shutdown_workers
@@ -71,6 +72,8 @@ class MainWindow(QMainWindow):
         # conversazione visualizzata: None = pagina di benvenuto; un id non
         # ancora salvato è una conversazione nuova (nasce al primo messaggio)
         self._view_id: str | None = None
+        # chat in cui si è già avvisato che Ollama è altrove (✉, M6)
+        self._mail_remote_warned: set[str] = set()
         self._app_update_worker: app_update.AppUpdateCheckWorker | None = None
         self._ollama_update_worker: updater.UpdateCheckWorker | None = None
         self._ollama_version = ""   # versione del server, se raggiungibile
@@ -935,6 +938,13 @@ class MainWindow(QMainWindow):
         # come i 🔧: una chat salvata ricorda subito, una nuova al primo invio
         if self._view_id and self.engine.chat(self._view_id) is not None:
             self.engine.set_chat_mail(self._view_id, on)
+        if on:
+            # M6: alla prima accensione nella chat, se Ollama è altrove
+            key = self._view_id or ""
+            note = mail_account.remote_ollama_note(self.settings.get("host", ""))
+            if note and key not in self._mail_remote_warned:
+                self._mail_remote_warned.add(key)
+                self.chat_area.add_system_note(note)
 
     # ------------------------------------------------------- thinking on/off
 

@@ -4862,5 +4862,53 @@ def test_chat_area_mail_button():
         ca.deleteLater()
 
 
+def test_mail_remote_ollama_warning():
+    """M6: con Ollama su un altro computer il testo delle mail esce da qui:
+    avviso nella pagina «Posta» (segue il campo del server) e nella chat alla
+    prima accensione di ✉."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config, mail_account
+    from olladesk.widgets.settings_dialog import SettingsDialog
+
+    note = mail_account.remote_ollama_note
+    for local in ("http://localhost:11434", "127.0.0.1:11434", "http://[::1]:11434"):
+        assert note(local) == "", local
+    msg = note("http://192.168.1.20:11434")
+    assert msg.startswith("⚠") and "(192.168.1.20)" in msg and "11434" not in msg
+    assert "(ollama.example.com)" in note("https://ollama.example.com")
+
+    QApplication.instance() or QApplication([])
+    with _isolated_config():
+        dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
+        try:
+            assert dlg.mail_remote.isHidden()
+            dlg.host_edit.setText("http://192.168.1.20:11434")
+            assert not dlg.mail_remote.isHidden() and "192.168.1.20" in dlg.mail_remote.text()
+            dlg.host_edit.setText("localhost:11434")
+            assert dlg.mail_remote.isHidden()
+        finally:
+            dlg.deleteLater()
+
+        win = _make_window()
+        try:
+            notes = []
+            win.chat_area.add_system_note = notes.append
+            win._view_id = None
+            win._on_mail_toggled(True)
+            assert notes == []                      # Ollama locale: niente avviso
+            win.settings["host"] = "http://192.168.1.20:11434"
+            win._on_mail_toggled(True)
+            win._on_mail_toggled(False)
+            win._on_mail_toggled(True)              # una volta sola per chat
+            assert len(notes) == 1 and "192.168.1.20" in notes[0], notes
+            win._view_id = win.engine.new_chat_id()
+            win._on_mail_toggled(True)
+            assert len(notes) == 2
+        finally:
+            win._really_quit = True
+            win.close()
+
+
 if __name__ == "__main__":
     sys.exit(main())

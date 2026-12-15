@@ -488,6 +488,12 @@ class SettingsDialog(QDialog):
         self.mail_status = QLabel("", w)
         self.mail_status.setWordWrap(True)
         lay.addWidget(self.mail_status)
+        # M6: con Ollama su un altro computer le mail lette escono da qui
+        self.mail_remote = QLabel("", w)
+        self.mail_remote.setWordWrap(True)
+        lay.addWidget(self.mail_remote)
+        self.host_edit.textChanged.connect(lambda _t: self._update_mail_remote())
+        self._update_mail_remote()
 
         if not self._mail_keyring_ok:
             note = QLabel(_(
@@ -507,6 +513,11 @@ class SettingsDialog(QDialog):
         self._mail_preset_changed(False)
         lay.addStretch(1)
         return page
+
+    def _update_mail_remote(self) -> None:
+        note = mail_account.remote_ollama_note(self._normalized_host())
+        self.mail_remote.setText(note)
+        self.mail_remote.setVisible(bool(note))
 
     def _mail_preset_changed(self, fill: bool) -> None:
         """Un modello già pronto compila server, porta e sicurezza e li blocca;

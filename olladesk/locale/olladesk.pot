@@ -520,6 +520,11 @@ msgstr ""
 msgid "Allegati"
 msgstr ""
 
+#: olladesk/mail_account.py:113
+#, python-brace-format
+msgid "⚠ Il server Ollama è su un altro computer ({host}): il testo delle mail che il modello legge viaggia fino a lì."
+msgstr ""
+
 #: olladesk/mail_account.py:27
 msgid "Gmail vuole una <b>password per le app</b>, non quella dell'account: si crea da <a href=\"https://myaccount.google.com/apppasswords\">myaccount.google.com/apppasswords</a> (serve la verifica in due passaggi). L'accesso IMAP è già attivo negli account Gmail."
 msgstr ""
@@ -577,22 +582,29 @@ msgstr ""
 msgid "Errore del server di posta: {err}"
 msgstr ""
 
-#: olladesk/main_window.py:1008
+#: olladesk/main_window.py:1009
+#, python-brace-format
+msgid ""
+"⚠ Il file delle impostazioni era illeggibile (non è JSON valido): OllaDesk è ripartito dalle impostazioni predefinite. Il file com'era è conservato in:\n"
+"{path}"
+msgstr ""
+
+#: olladesk/main_window.py:1018
 #, python-brace-format
 msgid ""
 "\n"
 "Il campo «Server Ollama» puntava alla porta {port}, quella dell'istanza che avviava la condivisione: è stato riportato a {host}. Se il tuo Ollama usa un altro indirizzo, cambialo nelle impostazioni (Ctrl+,)."
 msgstr ""
 
-#: olladesk/main_window.py:1014
+#: olladesk/main_window.py:1024
 msgid "ℹ La condivisione dell'API Ollama in rete è stata rimossa: per usare OllaDesk dal telefono attiva la «Companion web» (voce «📱 Companion» della barra laterale, Ctrl+D), che chiede un abbinamento. Per i client di terze parti vedi il README (OLLAMA_HOST nel servizio di sistema)."
 msgstr ""
 
-#: olladesk/main_window.py:1033
+#: olladesk/main_window.py:1043
 msgid "(nessun indirizzo di rete trovato)"
 msgstr ""
 
-#: olladesk/main_window.py:1035
+#: olladesk/main_window.py:1045
 #, python-brace-format
 msgid ""
 "Companion web attiva, sul telefono apri:\n"
@@ -600,225 +612,218 @@ msgid ""
 "Clic per abbinare un dispositivo (Ctrl+D)"
 msgstr ""
 
-#: olladesk/main_window.py:1042
+#: olladesk/main_window.py:1052
 #, python-brace-format
 msgid ""
 "⚠ Companion web non avviata: {detail}.\n"
 "Scegli un'altra porta nella finestra «Companion» (Ctrl+D)."
 msgstr ""
 
-#: olladesk/main_window.py:1094
+#: olladesk/main_window.py:1104
 #, python-brace-format
 msgid "È disponibile OllaDesk {new} (in uso: {current})"
 msgstr ""
 
-#: olladesk/main_window.py:1104
+#: olladesk/main_window.py:1114
 msgid "Aggiornamento di OllaDesk"
 msgstr ""
 
-#: olladesk/main_window.py:1107
+#: olladesk/main_window.py:1117
 #, python-brace-format
 msgid "È disponibile OllaDesk {new} (in uso: {current})."
 msgstr ""
 
-#: olladesk/main_window.py:1110
+#: olladesk/main_window.py:1120
 msgid "Apri la pagina di download"
 msgstr ""
 
-#: olladesk/main_window.py:1111
+#: olladesk/main_window.py:1121
 msgid "Salta questa versione"
 msgstr ""
 
-#: olladesk/main_window.py:1112
+#: olladesk/main_window.py:1122
 msgid "Più tardi"
 msgstr ""
 
-#: olladesk/main_window.py:1130
+#: olladesk/main_window.py:1140
 msgid "Attendi la fine della risposta (o premi ■ per interrompere) prima di aprire le impostazioni."
 msgstr ""
 
-#: olladesk/main_window.py:1181
+#: olladesk/main_window.py:1191
 msgid "Resta attivo nella tray: clic sull'icona per mostrare o nascondere la finestra, «Esci» dal menu per chiudere."
 msgstr ""
 
-#: olladesk/main_window.py:153
+#: olladesk/main_window.py:156
 msgid "Mostra/nascondi la barra laterale (Ctrl+B)"
 msgstr ""
 
-#: olladesk/main_window.py:159
+#: olladesk/main_window.py:162
 #: olladesk/widgets/sidebar.py:102
 msgid "Nuova conversazione (Ctrl+N)"
 msgstr ""
 
-#: olladesk/main_window.py:165
+#: olladesk/main_window.py:168
 msgid "Modello da usare per la conversazione"
 msgstr ""
 
-#: olladesk/main_window.py:169
+#: olladesk/main_window.py:172
 msgid "Seleziona il modello"
 msgstr ""
 
-#: olladesk/main_window.py:174
+#: olladesk/main_window.py:177
 msgid "Ricarica l'elenco dei modelli installati"
 msgstr ""
 
-#: olladesk/main_window.py:180
+#: olladesk/main_window.py:183
 msgid "Legge le immagini allegate"
 msgstr ""
 
-#: olladesk/main_window.py:181
+#: olladesk/main_window.py:184
 msgid "Ragiona prima di rispondere (pulsante del ragionamento nell'input)"
 msgstr ""
 
-#: olladesk/main_window.py:182
+#: olladesk/main_window.py:185
 msgid "Supporta gli strumenti (tool calling)"
 msgstr ""
 
-#: olladesk/main_window.py:210
+#: olladesk/main_window.py:213
 msgid "Stato di Ollama: clic per aggiornamenti, modelli e server"
 msgstr ""
 
-#: olladesk/main_window.py:216
+#: olladesk/main_window.py:219
 msgid "connessione…"
 msgstr ""
 
-#: olladesk/main_window.py:369
+#: olladesk/main_window.py:372
 msgid "offline"
 msgstr ""
 
-#: olladesk/main_window.py:398
+#: olladesk/main_window.py:401
 #, python-brace-format
 msgid "È disponibile Ollama {latest} (in uso: {current}): clic per aggiornare"
 msgstr ""
 
-#: olladesk/main_window.py:426
+#: olladesk/main_window.py:429
 #, python-brace-format
 msgid "Ollama {version} · {host}"
 msgstr ""
 
-#: olladesk/main_window.py:428
+#: olladesk/main_window.py:431
 #, python-brace-format
 msgid "Ollama non raggiungibile · {host}"
 msgstr ""
 
-#: olladesk/main_window.py:434
+#: olladesk/main_window.py:437
 #, python-brace-format
 msgid "⬆  Aggiorna Ollama a {latest}…"
 msgstr ""
 
-#: olladesk/main_window.py:435
+#: olladesk/main_window.py:438
 msgid "Verifica aggiornamenti di Ollama…"
 msgstr ""
 
-#: olladesk/main_window.py:437
+#: olladesk/main_window.py:440
 msgid "Modelli…"
 msgstr ""
 
-#: olladesk/main_window.py:438
+#: olladesk/main_window.py:441
 msgid "Indirizzo del server…"
 msgstr ""
 
-#: olladesk/main_window.py:468
+#: olladesk/main_window.py:471
 #: olladesk/web/app.js:661
 msgid "— nessun modello —"
 msgstr ""
 
-#: olladesk/main_window.py:528
+#: olladesk/main_window.py:531
 msgid "Attendi la fine della risposta (o premi ■ per interrompere) prima di gestire i modelli."
 msgstr ""
 
-#: olladesk/main_window.py:615
+#: olladesk/main_window.py:618
 msgid "⚠ Conversazione non leggibile dal disco: rimossa dall'elenco."
 msgstr ""
 
-#: olladesk/main_window.py:684
-#: olladesk/main_window.py:777
+#: olladesk/main_window.py:687
+#: olladesk/main_window.py:780
 msgid "🌐 Ricerca web in corso…"
 msgstr ""
 
-#: olladesk/main_window.py:703
+#: olladesk/main_window.py:706
 msgid "Il PC sta già rispondendo in un'altra conversazione (forse dal telefono): attendi la fine oppure aprila e premi ■."
 msgstr ""
 
-#: olladesk/main_window.py:711
+#: olladesk/main_window.py:714
 msgid "Nessun modello selezionato: scegline uno dal selettore in alto, poi invia di nuovo."
 msgstr ""
 
-#: olladesk/main_window.py:717
+#: olladesk/main_window.py:720
 msgid ""
 "Nessun modello disponibile.\n"
 "Scaricalo dalla sezione «Modelli» (Ctrl+M) o controlla che Ollama sia avviato."
 msgstr ""
 
-#: olladesk/main_window.py:723
+#: olladesk/main_window.py:726
 #, python-brace-format
 msgid "Invio non possibile: {refusal}."
 msgstr ""
 
-#: olladesk/main_window.py:803
+#: olladesk/main_window.py:806
 msgid "Il modello vuole modificare un file in un'altra conversazione e aspetta la tua conferma: aprila per vedere la modifica."
 msgstr ""
 
-#: olladesk/main_window.py:819
+#: olladesk/main_window.py:822
 msgid "Attendi la fine della risposta in corso, poi annulla le modifiche."
 msgstr ""
 
-#: olladesk/main_window.py:825
+#: olladesk/main_window.py:828
 msgid "Le modifiche di questa risposta non si possono più annullare."
 msgstr ""
 
-#: olladesk/main_window.py:829
+#: olladesk/main_window.py:832
 msgid "Una risposta successiva ha cambiato gli stessi file: annulla prima le sue modifiche."
 msgstr ""
 
-#: olladesk/main_window.py:832
+#: olladesk/main_window.py:835
 #, python-brace-format
 msgid "Rimettere i file com'erano prima di questa risposta? Operazioni da annullare: {n}."
 msgstr ""
 
-#: olladesk/main_window.py:835
+#: olladesk/main_window.py:838
 msgid "Questi file sono cambiati dopo la risposta: annullando perdi anche quelle modifiche."
 msgstr ""
 
-#: olladesk/main_window.py:838
-#: olladesk/main_window.py:840
+#: olladesk/main_window.py:841
+#: olladesk/main_window.py:843
 msgid "Annulla le modifiche"
 msgstr ""
 
-#: olladesk/main_window.py:841
+#: olladesk/main_window.py:844
 msgid "Lascia così"
 msgstr ""
 
-#: olladesk/main_window.py:850
+#: olladesk/main_window.py:853
 #, python-brace-format
 msgid "Non è stato possibile ripristinare: {files}."
 msgstr ""
 
-#: olladesk/main_window.py:854
+#: olladesk/main_window.py:857
 #, python-brace-format
 msgid "Sono nel cestino del sistema, da cui puoi ripristinarli: {files}."
 msgstr ""
 
-#: olladesk/main_window.py:915
+#: olladesk/main_window.py:918
 msgid ""
 "\n"
 "\n"
 "Suggerimento: il modello potrebbe non accettare il campo «think»: riattiva il pulsante 🧠 nell'input."
 msgstr ""
 
-#: olladesk/main_window.py:962
+#: olladesk/main_window.py:972
 msgid "Mostra / nascondi"
 msgstr ""
 
-#: olladesk/main_window.py:966
+#: olladesk/main_window.py:976
 msgid "Esci"
-msgstr ""
-
-#: olladesk/main_window.py:999
-#, python-brace-format
-msgid ""
-"⚠ Il file delle impostazioni era illeggibile (non è JSON valido): OllaDesk è ripartito dalle impostazioni predefinite. Il file com'era è conservato in:\n"
-"{path}"
 msgstr ""
 
 #: olladesk/office.py:294
@@ -1446,7 +1451,7 @@ msgid "Companion web"
 msgstr ""
 
 #: olladesk/widgets/about.py:135
-#: olladesk/widgets/settings_dialog.py:951
+#: olladesk/widgets/settings_dialog.py:962
 #: olladesk/widgets/sidebar.py:164
 msgid "Impostazioni"
 msgstr ""
@@ -1848,7 +1853,7 @@ msgstr ""
 
 #: olladesk/widgets/companion_dialog.py:217
 #: olladesk/widgets/message.py:383
-#: olladesk/widgets/settings_dialog.py:689
+#: olladesk/widgets/settings_dialog.py:700
 msgid "Copiato ✓"
 msgstr ""
 
@@ -2490,14 +2495,14 @@ msgid "Aggiornamento di Ollama"
 msgstr ""
 
 #: olladesk/widgets/ollama_update.py:306
-#: olladesk/widgets/settings_dialog.py:920
-#: olladesk/widgets/settings_dialog.py:973
+#: olladesk/widgets/settings_dialog.py:931
+#: olladesk/widgets/settings_dialog.py:984
 msgid "Aggiornamento in corso"
 msgstr ""
 
 #: olladesk/widgets/ollama_update.py:306
-#: olladesk/widgets/settings_dialog.py:920
-#: olladesk/widgets/settings_dialog.py:973
+#: olladesk/widgets/settings_dialog.py:931
+#: olladesk/widgets/settings_dialog.py:984
 msgid "Attendi la fine dell'aggiornamento."
 msgstr ""
 
@@ -2564,7 +2569,7 @@ msgid "URL del server Ollama (API locale)"
 msgstr ""
 
 #: olladesk/widgets/settings_dialog.py:228
-#: olladesk/widgets/settings_dialog.py:648
+#: olladesk/widgets/settings_dialog.py:659
 msgid "Server Ollama:"
 msgstr ""
 
@@ -2861,183 +2866,183 @@ msgstr ""
 msgid "Rimuovi l'account"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:493
+#: olladesk/widgets/settings_dialog.py:499
 msgid "⚠ Portachiavi di sistema non disponibile: la password della posta si salva solo lì, quindi la posta non si può attivare. Installa il modulo Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:535
+#: olladesk/widgets/settings_dialog.py:546
 msgid "l'account verrà rimosso al salvataggio"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:538
+#: olladesk/widgets/settings_dialog.py:549
 msgid "lascia vuoto per mantenere quella nel portachiavi"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:540
+#: olladesk/widgets/settings_dialog.py:551
 msgid "salvata solo nel portachiavi di sistema"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:571
+#: olladesk/widgets/settings_dialog.py:582
 msgid "⚠ Indirizzo e server sono obbligatori."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:575
+#: olladesk/widgets/settings_dialog.py:586
 msgid "⚠ Scrivi la password."
-msgstr ""
-
-#: olladesk/widgets/settings_dialog.py:578
-#, python-brace-format
-msgid "Mi collego a {host}…"
 msgstr ""
 
 #: olladesk/widgets/settings_dialog.py:589
 #, python-brace-format
+msgid "Mi collego a {host}…"
+msgstr ""
+
+#: olladesk/widgets/settings_dialog.py:600
+#, python-brace-format
 msgid "✓ Connessione riuscita: {n} cartelle."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:591
+#: olladesk/widgets/settings_dialog.py:602
 msgid "Account Gmail: le ricerche usano tutta la posta."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:626
+#: olladesk/widgets/settings_dialog.py:637
 #: olladesk/widgets/settings_dialog.py:135
 msgid "Info"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:626
+#: olladesk/widgets/settings_dialog.py:637
 msgid "Versioni, licenza, collegamenti e informazioni da allegare a una segnalazione."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:641
+#: olladesk/widgets/settings_dialog.py:652
 msgid "Client desktop per Ollama, i modelli di linguaggio in locale"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:647
+#: olladesk/widgets/settings_dialog.py:658
 msgid "Installata come:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:649
+#: olladesk/widgets/settings_dialog.py:660
 msgid "non raggiungibile"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:650
+#: olladesk/widgets/settings_dialog.py:661
 msgid "Componenti:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:651
+#: olladesk/widgets/settings_dialog.py:662
 msgid "Maintainer:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:652
+#: olladesk/widgets/settings_dialog.py:663
 msgid "Licenza:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:655
+#: olladesk/widgets/settings_dialog.py:666
 msgid "Impronta della chiave che firma tag e allegati delle release (README, «Verifica delle firme»)"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:657
+#: olladesk/widgets/settings_dialog.py:668
 msgid "Chiave di firma:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:658
+#: olladesk/widgets/settings_dialog.py:669
 msgid "Icone:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:662
+#: olladesk/widgets/settings_dialog.py:673
 msgid "Impostazioni, parametri e conversazioni sono salvati qui"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:663
+#: olladesk/widgets/settings_dialog.py:674
 msgid "Configurazione:"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:675
-#: olladesk/widgets/settings_dialog.py:690
+#: olladesk/widgets/settings_dialog.py:686
+#: olladesk/widgets/settings_dialog.py:701
 msgid "Copia informazioni di sistema"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:676
+#: olladesk/widgets/settings_dialog.py:687
 msgid "Versioni di OllaDesk, Qt, Python e Ollama, sistema e desktop: da incollare in una segnalazione. Niente dati personali."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:693
+#: olladesk/widgets/settings_dialog.py:704
 #: olladesk/widgets/settings_dialog.py:134
 msgid "Aiuto"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:693
+#: olladesk/widgets/settings_dialog.py:704
 msgid "Le funzioni principali di OllaDesk. La guida completa è nel README su GitHub."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:706
+#: olladesk/widgets/settings_dialog.py:717
 msgid "Scorciatoie da tastiera"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:718
+#: olladesk/widgets/settings_dialog.py:729
 msgid "Guida completa (README)"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:725
+#: olladesk/widgets/settings_dialog.py:736
 #: olladesk/widgets/settings_dialog.py:133
 msgid "Aggiornamenti"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:725
+#: olladesk/widgets/settings_dialog.py:736
 msgid "Nuove versioni di OllaDesk e di Ollama."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:731
-#: olladesk/widgets/settings_dialog.py:805
+#: olladesk/widgets/settings_dialog.py:742
+#: olladesk/widgets/settings_dialog.py:816
 msgid "Controlla automaticamente all'avvio (al massimo una volta al giorno)"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:735
+#: olladesk/widgets/settings_dialog.py:746
 msgid "Contatta solo api.github.com per leggere l'ultima versione di Ollama: se è più recente, l'indicatore in alto a destra lo segnala. Nessuna installazione automatica."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:785
+#: olladesk/widgets/settings_dialog.py:796
 msgid "la chiave verrà rimossa al salvataggio"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:790
+#: olladesk/widgets/settings_dialog.py:801
 msgid "Aggiornamenti OllaDesk"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:797
+#: olladesk/widgets/settings_dialog.py:808
 #, python-brace-format
 msgid "Versione in uso: <b>{version}</b> ({method_label})"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:799
+#: olladesk/widgets/settings_dialog.py:810
 msgid "Verifica ora"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:809
+#: olladesk/widgets/settings_dialog.py:820
 msgid ""
 "Contatta solo api.github.com per leggere il numero dell'ultima release.\n"
 "Nessun download né installazione automatica: solo un avviso."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:826
+#: olladesk/widgets/settings_dialog.py:837
 msgid "Controllo l'ultima release su GitHub…"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:844
+#: olladesk/widgets/settings_dialog.py:855
 msgid "Nessuna release pubblica trovata su GitHub (repository privato o senza release)."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:848
+#: olladesk/widgets/settings_dialog.py:859
 #, python-brace-format
 msgid "✓ OllaDesk è aggiornato (ultima release: {version})."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:854
+#: olladesk/widgets/settings_dialog.py:865
 #, python-brace-format
 msgid "✦ Disponibile OllaDesk <b>{version}</b>. {hint}<br><a href=\"{url}\">Apri la pagina di download</a>"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:860
+#: olladesk/widgets/settings_dialog.py:871
 #, python-brace-format
 msgid "⚠ Verifica non riuscita: {err}"
 msgstr ""
@@ -3046,40 +3051,40 @@ msgstr ""
 msgid "Impostazioni — OllaDesk"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:936
+#: olladesk/widgets/settings_dialog.py:947
 msgid ""
 "Non è stato possibile aggiornare la chiave nel portachiavi di KDE.\n"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:937
+#: olladesk/widgets/settings_dialog.py:948
 msgid "La chiave è stata salvata in settings.json (permessi 600)."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:938
+#: olladesk/widgets/settings_dialog.py:949
 msgid "La chiave precedente potrebbe essere ancora salvata."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:944
-#: olladesk/widgets/settings_dialog.py:935
+#: olladesk/widgets/settings_dialog.py:955
+#: olladesk/widgets/settings_dialog.py:946
 msgid "Portachiavi non disponibile"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:945
+#: olladesk/widgets/settings_dialog.py:956
 msgid "Non è stato possibile salvare la password della posta nel portachiavi: la posta resta spenta finché non la salvi."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:952
+#: olladesk/widgets/settings_dialog.py:963
 #, python-brace-format
 msgid ""
 "Impossibile scrivere le impostazioni in {path}.\n"
 "Le modifiche valgono solo fino alla chiusura dell'app."
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:957
+#: olladesk/widgets/settings_dialog.py:968
 msgid "Lingua"
 msgstr ""
 
-#: olladesk/widgets/settings_dialog.py:958
+#: olladesk/widgets/settings_dialog.py:969
 msgid "La nuova lingua sarà usata al prossimo avvio di OllaDesk."
 msgstr ""
 
