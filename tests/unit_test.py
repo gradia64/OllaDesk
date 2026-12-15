@@ -4607,6 +4607,22 @@ def test_mail_tools_read_only_gmail():
     assert srv.connections == 1     # una connessione per tutta la risposta
 
 
+def test_mail_attachment_refused_fetch():
+    """FETCH rifiutato dal server: read_mail_attachment dice che il server ha
+    rifiutato, non «search again», che manderebbe il modello a ripetere
+    ricerche a vuoto."""
+    srv = _mail_server()
+    reg, box, call = _mail_tools(srv)
+    try:
+        out, err = call("read_mail_attachment", uid="1004", name="importi.csv")
+        assert not err and "IMU;812,00" in out, out
+        srv.refuse_fetch = True
+        out, err = call("read_mail_attachment", uid="1004", name="importi.csv")
+        assert err and "refused" in out and "search again" not in out, out
+    finally:
+        box.close()
+
+
 def test_mail_tools_generic_server_and_limits():
     """Server non Gmail senza UTF8=ACCEPT: INBOX predefinita, ricerca con
     TEXT, cartelle in UTF-7; messaggi enormi a pezzi; tetto di chiamate;

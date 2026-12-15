@@ -554,15 +554,19 @@ class Mailbox:
         folder = (folder or "").strip() or self.default_folder
         s.examine(folder)
         typ, data = s._cmd("uid", "FETCH", uid, "(UID RFC822.SIZE)")
+        if typ != "OK":
+            raise MailError("the server refused to send the message")
         sz = re.search(rb"RFC822\.SIZE (\d+)", b" ".join(
             p if isinstance(p, bytes) else p[0] for p in data or [] if p))
-        if typ != "OK" or not sz:
+        if not sz:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
         if int(sz.group(1)) > MAX_ATTACH_MESSAGE:
             raise MailError("the message is too large to read its attachments "
                             f"(over {MAX_ATTACH_MESSAGE // 1_000_000} MB)")
         typ, data = s._cmd("uid", "FETCH", uid, "(UID BODY.PEEK[])")
-        bodies = dict(_fetched(data)) if typ == "OK" else {}
+        if typ != "OK":
+            raise MailError("the server refused to send the message")
+        bodies = dict(_fetched(data))
         if uid not in bodies:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
         msg = email.message_from_bytes(bodies[uid], policy=email.policy.default)

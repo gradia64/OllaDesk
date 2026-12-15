@@ -116,6 +116,7 @@ class FakeImap:
         self._srv.listen(5)
         self.port = self._srv.getsockname()[1]
         self.connections = 0
+        self.refuse_fetch = False   # True: ogni UID FETCH riceve NO, come un server che lo rifiuta
         threading.Thread(target=self._accept, daemon=True).start()
 
     # ------------------------------------------------------------ dati
@@ -238,6 +239,9 @@ class FakeImap:
             if sub == "SEARCH":
                 found = self._search([m for _u, m in msgs], _tokens(rest))
                 send("* SEARCH " + " ".join(str(u) for u, m in msgs if m in found))
+            elif sub == "FETCH" and self.refuse_fetch:
+                send(f"{tag} NO [UNAVAILABLE] Fetch refused")
+                return True
             elif sub == "FETCH":
                 uid_set, items = rest.split(" ", 1)
                 wanted = {int(u) for u in uid_set.split(",")}
