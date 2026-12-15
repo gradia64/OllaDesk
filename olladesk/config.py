@@ -57,6 +57,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # archivio: le chat senza messaggi da N giorni vanno nell'archivio
     # all'avvio (0 = mai, solo a mano)
     "archive_after_days": 0,
+    # posta in sola lettura (mail.py, mail_account.py): un account; la
+    # password è nel portachiavi, mai qui
+    "mail_preset": "",          # "" | "gmail" | "disroot" | "proton" | "custom"
+    "mail_address": "",
+    "mail_username": "",        # vuoto = l'indirizzo
+    "mail_host": "",
+    "mail_port": 993,
+    "mail_security": "tls",     # "tls" | "starttls"
 }
 
 

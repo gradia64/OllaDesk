@@ -297,6 +297,11 @@ class _Session:
                     raise OSError("stopped")
 
         ctx = ssl.create_default_context()
+        if a.host in LOOPBACK:
+            # un ponte locale (Proton Mail Bridge) usa un certificato fatto da
+            # sé; il traffico non lascia questo computer
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
         if a.security == "tls":
             return _Tls(a.host, a.port, ssl_context=ctx, timeout=TIMEOUT)
         conn = _Plain(a.host, a.port, timeout=TIMEOUT)

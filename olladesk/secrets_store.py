@@ -52,3 +52,39 @@ def load_api_key() -> str:
         return kr.get_password(_SERVICE, _KEY_NAME) or ""
     except Exception:
         return ""
+
+
+# ------------------------------------------------- password della posta (0.7)
+# Una voce per indirizzo nel portachiavi; mai in settings.json: senza
+# portachiavi la posta non si attiva.
+
+def _mail_key(address: str) -> str:
+    return "mail:" + address.strip().lower()
+
+
+def save_mail_password(address: str, password: str) -> bool:
+    """Salva (o rimuove, con stringa vuota) la password di un account."""
+    kr = _keyring()
+    if kr is None or not address.strip():
+        return False
+    try:
+        if password:
+            kr.set_password(_SERVICE, _mail_key(address), password)
+        else:
+            try:
+                kr.delete_password(_SERVICE, _mail_key(address))
+            except Exception:
+                pass
+        return True
+    except Exception:
+        return False
+
+
+def load_mail_password(address: str) -> str:
+    kr = _keyring()
+    if kr is None or not address.strip():
+        return ""
+    try:
+        return kr.get_password(_SERVICE, _mail_key(address)) or ""
+    except Exception:
+        return ""

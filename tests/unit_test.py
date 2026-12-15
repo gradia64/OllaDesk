@@ -2173,19 +2173,19 @@ def test_settings_dialog_pages():
         dlg = SettingsDialog(s, lambda: [], "dark", "0.40.2")
         try:
             assert [dlg.nav.item(i).text() for i in range(dlg.nav.count())] == [
-                "Generale", "Aspetto", "Ricerca web", "Parametri modelli", "Aggiornamenti",
-                "Aiuto", "Info"]
-            assert dlg.pages.count() == 7 and dlg.pages.currentIndex() == 0
+                "Generale", "Aspetto", "Ricerca web", "Posta", "Parametri modelli",
+                "Aggiornamenti", "Aiuto", "Info"]
+            assert dlg.pages.count() == 8 and dlg.pages.currentIndex() == 0
             dlg.show_page(dlg.help_page)
-            assert dlg.nav.currentRow() == 5
-            dlg.show_page(dlg.info_page)
             assert dlg.nav.currentRow() == 6
+            dlg.show_page(dlg.info_page)
+            assert dlg.nav.currentRow() == 7
             got = dlg.collect_settings()
             assert {k: got[k] for k in s if k in got and got[k] != s[k]} == {}
             dlg.show_page(dlg.params_tab)
-            assert dlg.nav.currentRow() == 3 and dlg.pages.currentIndex() == 3
+            assert dlg.nav.currentRow() == 4 and dlg.pages.currentIndex() == 4
             dlg.show_page(dlg.ollama_update.check_btn)          # anche da un figlio della pagina
-            assert dlg.pages.currentIndex() == 4
+            assert dlg.pages.currentIndex() == 5
             dlg.nav.setCurrentRow(1)
             assert dlg.pages.currentIndex() == 1
             combo = dlg.web_provider_combo
@@ -4650,6 +4650,179 @@ def test_mail_note_and_stop():
     srv.close()
     assert not th.is_alive() and time.time() - t0 < 10
     assert result["out"][1] is True and "stopped" in result["out"][0], result
+
+
+class _FakeKeyring:
+    def __init__(self):
+        self.store = {}
+
+    def set_password(self, svc, name, val):
+        self.store[(svc, name)] = val
+
+    def get_password(self, svc, name):
+        return self.store.get((svc, name))
+
+    def delete_password(self, svc, name):
+        self.store.pop((svc, name), None)
+
+
+def test_mail_account_settings_and_errors():
+    """Posta (0.7, M3): account dalle impostazioni, password solo nel
+    portachiavi, errori spiegati all'utente."""
+    from olladesk import config, mail, mail_account, secrets_store
+
+    assert [p.key for p in mail_account.PRESETS] == ["gmail", "disroot", "proton", "custom"]
+    assert mail_account.preset("proton").port == 1143
+    assert mail_account.preset("proton").security == "starttls"
+    assert mail_account.preset("nessuno") is None
+    for k in ("mail_preset", "mail_address", "mail_username", "mail_host", "mail_port",
+              "mail_security"):
+        assert k in config.DEFAULT_SETTINGS
+    assert not any("password" in k for k in config.DEFAULT_SETTINGS if k.startswith("mail"))
+
+    fake = _FakeKeyring()
+    orig = secrets_store._keyring
+    secrets_store._keyring = lambda: fake
+    try:
+        s = {**config.DEFAULT_SETTINGS, "mail_preset": "gmail", "mail_address": "Io@Gmail.com",
+             "mail_host": "imap.gmail.com"}
+        assert mail_account.account_from_settings(s) is None      # niente password
+        assert not mail_account.configured(s)
+        assert secrets_store.save_mail_password("io@gmail.com", "app-pw")
+        assert fake.store == {("olladesk", "mail:io@gmail.com"): "app-pw"}
+        acc = mail_account.account_from_settings(s)
+        assert acc is not None and acc.password == "app-pw" and acc.port == 993
+        assert acc.security == "tls" and acc.login == "Io@Gmail.com"
+        assert mail_account.configured(s)
+        # valori strani dal file: ripiego sicuro
+        odd = {**s, "mail_security": "none", "mail_port": "x", "mail_username": " utente "}
+        acc = mail_account.account_from_settings(odd)
+        assert acc.security == "tls" and acc.port == 993 and acc.login == "utente"
+        assert mail_account.account_from_settings({**s, "mail_host": ""}) is None
+        assert secrets_store.save_mail_password("io@gmail.com", "")
+        assert not fake.store
+    finally:
+        secrets_store._keyring = orig
+    secrets_store._keyring = lambda: None
+    try:
+        assert not secrets_store.save_mail_password("a@b.c", "x")
+        assert secrets_store.load_mail_password("a@b.c") == ""
+    finally:
+        secrets_store._keyring = orig
+
+    gm = mail.Account("a@gmail.com", "imap.gmail.com")
+    other = mail.Account("a@x.it", "mail.x.it")
+    bridge = mail.Account("a@proton.me", "127.0.0.1", port=1143, security="starttls")
+    ex = mail_account.explain
+    assert "password per le app" in ex("login refused by the mail server: [AUTH] bad", gm)
+    assert ex("login refused by the mail server: x", other) == (
+        "Il server ha rifiutato nome utente o password.")
+    assert "Proton Mail Bridge" in ex("cannot reach the mail server 127.0.0.1: refused", bridge)
+    assert "porta e sicurezza" in ex("cannot reach the mail server x: [SSL] wrong version number", other)
+    assert "certificato" in ex("cannot reach the mail server x: certificate verify failed", other)
+    assert "Server non raggiungibile" in ex("cannot reach the mail server x: timed out", other)
+    assert ex("boh", other) == "Errore del server di posta: boh"
+
+
+def test_settings_mail_page():
+    """Pagina «Posta»: modelli che compilano il server, password nel
+    portachiavi e mai in settings.json, prova della connessione nel worker,
+    rimozione dell'account."""
+    import imaplib
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config, mail, secrets_store
+    from olladesk.widgets.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+    fake = _FakeKeyring()
+    orig_kr = secrets_store._keyring
+    secrets_store._keyring = lambda: fake
+    srv = _mail_server()
+    orig_open = mail._Session._open
+    mail._Session._open = lambda self: imaplib.IMAP4("127.0.0.1", srv.port, timeout=5)
+
+    def wait(dlg):
+        end = time.time() + 10
+        while dlg._mail_worker is not None and time.time() < end:
+            app.processEvents()
+            time.sleep(0.02)
+        app.processEvents()
+
+    try:
+        with _isolated_config():
+            s = config.load_settings()
+            dlg = SettingsDialog(s, lambda: [], "dark", "?")
+            try:
+                assert dlg.mail_preset_combo.currentData() == ""
+                assert not dlg.mail_address_edit.isEnabled()
+                assert dlg.collect_settings()["mail_address"] == ""
+                # Gmail: server compilato e bloccato, aiuto con il link
+                dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("gmail"))
+                assert dlg.mail_host_edit.text() == "imap.gmail.com"
+                assert not dlg.mail_host_edit.isEnabled() and dlg.mail_address_edit.isEnabled()
+                assert "myaccount.google.com/apppasswords" in dlg.mail_help.text()
+                # Altro: campi liberi
+                dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("custom"))
+                assert dlg.mail_host_edit.isEnabled() and dlg.mail_port_spin.isEnabled()
+                dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("gmail"))
+                dlg.mail_address_edit.setText(srv.USER)
+                # prova senza password: avviso, nessuna connessione
+                dlg._test_mail()
+                assert "password" in dlg.mail_status.text() and srv.connections == 0
+                dlg.mail_password_edit.setText("sbagliata")
+                dlg._test_mail()
+                wait(dlg)
+                assert "password per le app" in dlg.mail_status.text(), dlg.mail_status.text()
+                dlg.mail_password_edit.setText(srv.PASSWORD)
+                dlg._test_mail()
+                wait(dlg)
+                assert dlg.mail_status.text().startswith("✓ Connessione riuscita: 3 cartelle"), \
+                    dlg.mail_status.text()
+                assert "tutta la posta" in dlg.mail_status.text()
+                assert srv.written() == []
+                dlg._on_save()
+            finally:
+                dlg.deleteLater()
+            saved = config.load_settings()
+            assert saved["mail_preset"] == "gmail" and saved["mail_address"] == srv.USER
+            assert saved["mail_host"] == "imap.gmail.com" and saved["mail_port"] == 993
+            raw = (config.config_dir() / "settings.json").read_text()
+            assert srv.PASSWORD not in raw and "sbagliata" not in raw
+            assert fake.store == {("olladesk", "mail:" + srv.USER): srv.PASSWORD}
+
+            # riaperta: password non mostrata, prova con quella salvata
+            dlg = SettingsDialog(saved, lambda: [], "dark", "?")
+            try:
+                assert dlg.mail_password_edit.text() == ""
+                assert "mantenere" in dlg.mail_password_edit.placeholderText()
+                dlg._test_mail()
+                wait(dlg)
+                assert dlg.mail_status.text().startswith("✓"), dlg.mail_status.text()
+                # rimozione: con «Salva» via impostazioni e portachiavi
+                dlg._remove_mail()
+                assert "rimosso" in dlg.mail_password_edit.placeholderText()
+                dlg._on_save()
+            finally:
+                dlg.deleteLater()
+            saved = config.load_settings()
+            assert saved["mail_address"] == "" and saved["mail_preset"] == ""
+            assert fake.store == {}
+
+        # senza portachiavi la pagina resta spenta
+        secrets_store._keyring = lambda: None
+        with _isolated_config():
+            dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
+            try:
+                assert not dlg.mail_preset_combo.isEnabled() and not dlg.mail_test_btn.isEnabled()
+            finally:
+                dlg.deleteLater()
+    finally:
+        mail._Session._open = orig_open
+        secrets_store._keyring = orig_kr
+        srv.close()
 
 
 if __name__ == "__main__":

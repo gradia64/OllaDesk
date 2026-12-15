@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__, app_update, config, icons, secrets_store, theme
+from .. import __version__, app_update, config, icons, mail_account, secrets_store, theme
 from .. import i18n
 from ..i18n import _
 from ..ollama_client import shutdown_workers
@@ -42,6 +42,34 @@ from . import about
 from .model_params import ModelParamsTab
 from .ollama_update import OllamaUpdateBox
 from .steppers import IntStepper
+
+
+class MailCheckWorker(QThread):
+    """«Prova la connessione» della pagina Posta: accesso e cartelle, in un
+    thread perché un server lento non blocchi la finestra."""
+
+    ok = Signal(int, bool)      # cartelle, è Gmail
+    failed = Signal(str)        # messaggio già spiegato all'utente
+
+    def __init__(self, account, parent=None):
+        super().__init__(parent)
+        self._account = account
+        self._box = None
+
+    def run(self) -> None:
+        from ..mail import MailError, Mailbox
+        self._box = Mailbox(self._account)
+        try:
+            folders = self._box.folders()
+            self.ok.emit(len(folders), self._box.gmail)
+        except MailError as e:
+            self.failed.emit(mail_account.explain(str(e), self._account))
+        finally:
+            self._box.close()
+
+    def stop(self) -> None:
+        if self._box is not None:
+            self._box.abort()
 
 
 class SettingsDialog(QDialog):
@@ -67,6 +95,7 @@ class SettingsDialog(QDialog):
         self._theme_name = theme_name
         self._installed_version = version
         self._app_check_worker: app_update.AppUpdateCheckWorker | None = None
+        self._mail_worker: MailCheckWorker | None = None
         # impostazioni non modificabili qui (es. data dell'ultimo controllo
         # aggiornamenti): «Salva» deve conservarle, non riportarle ai default
         self._base_settings = dict(settings)
@@ -99,6 +128,7 @@ class SettingsDialog(QDialog):
             ("settings", _("Generale"), self._build_general_page(settings)),
             ("palette", _("Aspetto"), self._build_look_page(settings)),
             ("globe", _("Ricerca web"), self._build_web_page(settings)),
+            ("mail", _("Posta"), self._build_mail_page(settings)),
             ("sliders-horizontal", _("Parametri modelli"), self._titled(_("Parametri modelli"), self.params_tab)),
             ("circle-arrow-up", _("Aggiornamenti"), self._build_updates_page(settings)),
             ("circle-question-mark", _("Aiuto"), self._build_help_page()),
@@ -397,6 +427,201 @@ class SettingsDialog(QDialog):
         self._update_provider_fields()
         return page
 
+    def _build_mail_page(self, s: dict) -> QWidget:
+        page, lay = self._page(_("Posta"), _(
+            "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. "
+            "Solo lettura: OllaDesk non invia, non sposta, non cancella e non segna "
+            "come lette le mail."))
+        w = lay.parentWidget()
+        self._mail_keyring_ok = secrets_store.available()
+        self._mail_old_address = str(s.get("mail_address") or "").strip()
+        self._mail_remove = False
+
+        form = self._form()
+        self.mail_preset_combo = QComboBox(w)
+        self.mail_preset_combo.addItem(_("Nessun account"), "")
+        for p in mail_account.PRESETS:
+            self.mail_preset_combo.addItem(_(p.label), p.key)
+        self.mail_address_edit = QLineEdit(self._mail_old_address, w)
+        self.mail_address_edit.setPlaceholderText(_("nome@esempio.it"))
+        self.mail_user_edit = QLineEdit(str(s.get("mail_username") or ""), w)
+        self.mail_user_edit.setPlaceholderText(_("come l'indirizzo"))
+        self.mail_host_edit = QLineEdit(str(s.get("mail_host") or ""), w)
+        self.mail_host_edit.setPlaceholderText("imap.esempio.it")
+        self.mail_port_spin = self._compact(IntStepper(w))
+        self.mail_port_spin.setRange(1, 65535)
+        self.mail_port_spin.setValue(int(s.get("mail_port") or 993))
+        self.mail_security_combo = QComboBox(w)
+        self.mail_security_combo.addItem("TLS", "tls")
+        self.mail_security_combo.addItem("STARTTLS", "starttls")
+        self.mail_security_combo.setCurrentIndex(
+            max(0, self.mail_security_combo.findData(s.get("mail_security", "tls"))))
+        self.mail_security_combo.setMaximumWidth(240)
+        self.mail_password_edit = QLineEdit("", w)
+        self.mail_password_edit.setEchoMode(QLineEdit.EchoMode.Password)
+
+        form.addRow(_("Servizio:"), self.mail_preset_combo)
+        form.addRow(_("Indirizzo:"), self.mail_address_edit)
+        form.addRow(_("Nome utente:"), self.mail_user_edit)
+        form.addRow(_("Server IMAP:"), self.mail_host_edit)
+        form.addRow(_("Porta:"), self.mail_port_spin)
+        form.addRow(_("Sicurezza:"), self.mail_security_combo)
+        form.addRow(_("Password:"), self.mail_password_edit)
+        lay.addLayout(form)
+
+        self.mail_help = QLabel("", w)
+        self.mail_help.setObjectName("metaLabel")
+        self.mail_help.setWordWrap(True)
+        self.mail_help.setTextFormat(Qt.TextFormat.RichText)
+        self.mail_help.setOpenExternalLinks(True)
+        lay.addWidget(self.mail_help)
+
+        row = QHBoxLayout()
+        self.mail_test_btn = QPushButton(_("Prova la connessione"), w)
+        self.mail_test_btn.clicked.connect(self._test_mail)
+        row.addWidget(self.mail_test_btn)
+        self.mail_remove_btn = QPushButton(_("Rimuovi l'account"), w)
+        self.mail_remove_btn.clicked.connect(self._remove_mail)
+        row.addWidget(self.mail_remove_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.mail_status = QLabel("", w)
+        self.mail_status.setWordWrap(True)
+        lay.addWidget(self.mail_status)
+
+        if not self._mail_keyring_ok:
+            note = QLabel(_(
+                "⚠ Portachiavi di sistema non disponibile: la password della posta si "
+                "salva solo lì, quindi la posta non si può attivare. Installa il modulo "
+                "Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."), w)
+            note.setWordWrap(True)
+            lay.insertWidget(2, note)
+            for wid in (self.mail_preset_combo, self.mail_address_edit, self.mail_user_edit,
+                        self.mail_host_edit, self.mail_port_spin, self.mail_security_combo,
+                        self.mail_password_edit, self.mail_test_btn, self.mail_remove_btn):
+                wid.setEnabled(False)
+
+        key = s.get("mail_preset") or ("custom" if s.get("mail_host") else "")
+        self.mail_preset_combo.setCurrentIndex(max(0, self.mail_preset_combo.findData(key)))
+        self.mail_preset_combo.currentIndexChanged.connect(lambda _i: self._mail_preset_changed(True))
+        self._mail_preset_changed(False)
+        lay.addStretch(1)
+        return page
+
+    def _mail_preset_changed(self, fill: bool) -> None:
+        """Un modello già pronto compila server, porta e sicurezza e li blocca;
+        «Altro server IMAP» li lascia scrivere; «Nessun account» spegne tutto."""
+        key = self.mail_preset_combo.currentData() or ""
+        p = mail_account.preset(key)
+        if p is not None and fill and p.key != "custom":
+            self.mail_host_edit.setText(p.host)
+            self.mail_port_spin.setValue(p.port)
+            self.mail_security_combo.setCurrentIndex(self.mail_security_combo.findData(p.security))
+        if p is not None and fill:
+            self._mail_remove = False
+        on = p is not None and self._mail_keyring_ok
+        free = on and key == "custom"
+        for wid in (self.mail_address_edit, self.mail_user_edit, self.mail_password_edit,
+                    self.mail_test_btn):
+            wid.setEnabled(on)
+        for wid in (self.mail_host_edit, self.mail_port_spin, self.mail_security_combo):
+            wid.setEnabled(free)
+        self.mail_remove_btn.setEnabled(self._mail_keyring_ok and bool(self._mail_old_address)
+                                        and not self._mail_remove)
+        self.mail_help.setText(_(p.help) if p is not None else "")
+        stored = bool(self._mail_old_address) and bool(
+            secrets_store.load_mail_password(self._mail_old_address))
+        if self._mail_remove:
+            self.mail_password_edit.setPlaceholderText(_("l'account verrà rimosso al salvataggio"))
+        elif stored:
+            self.mail_password_edit.setPlaceholderText(
+                _("lascia vuoto per mantenere quella nel portachiavi"))
+        else:
+            self.mail_password_edit.setPlaceholderText(_("salvata solo nel portachiavi di sistema"))
+
+    def _mail_settings(self) -> dict:
+        key = self.mail_preset_combo.currentData() or ""
+        if not key or self._mail_remove:
+            return {"mail_preset": "", "mail_address": "", "mail_username": "", "mail_host": "",
+                    "mail_port": 993, "mail_security": "tls"}
+        return {
+            "mail_preset": key,
+            "mail_address": self.mail_address_edit.text().strip(),
+            "mail_username": self.mail_user_edit.text().strip(),
+            "mail_host": self.mail_host_edit.text().strip(),
+            "mail_port": self.mail_port_spin.value(),
+            "mail_security": self.mail_security_combo.currentData() or "tls",
+        }
+
+    def _mail_password(self) -> str:
+        """La password scritta o, per lo stesso indirizzo, quella salvata."""
+        typed = self.mail_password_edit.text()
+        if typed:
+            return typed
+        address = self.mail_address_edit.text().strip()
+        if address and address.lower() == self._mail_old_address.lower():
+            return secrets_store.load_mail_password(address)
+        return ""
+
+    def _test_mail(self) -> None:
+        if self._mail_worker is not None:
+            return
+        s = self._mail_settings()
+        if not s["mail_address"] or not s["mail_host"]:
+            self.mail_status.setText(_("⚠ Indirizzo e server sono obbligatori."))
+            return
+        acc = mail_account.account_from_settings(s, self._mail_password())
+        if acc is None:
+            self.mail_status.setText(_("⚠ Scrivi la password."))
+            return
+        self.mail_test_btn.setEnabled(False)
+        self.mail_status.setText(_("Mi collego a {host}…").format(host=acc.host))
+        w = MailCheckWorker(acc, self)
+        w.ok.connect(self._on_mail_ok)
+        w.failed.connect(self._on_mail_failed)
+        w.finished.connect(lambda: self.mail_test_btn.setEnabled(True))
+        w.finished.connect(w.deleteLater)
+        w.finished.connect(self._clear_ref("_mail_worker", w))
+        self._mail_worker = w
+        w.start()
+
+    def _on_mail_ok(self, folders: int, gmail: bool) -> None:
+        msg = _("✓ Connessione riuscita: {n} cartelle.").format(n=folders)
+        if gmail:
+            msg += " " + _("Account Gmail: le ricerche usano tutta la posta.")
+        self.mail_status.setText(msg)
+
+    def _on_mail_failed(self, err: str) -> None:
+        self.mail_status.setText("⚠ " + err)
+
+    def _remove_mail(self) -> None:
+        """Segna l'account per la rimozione (effettiva con «Salva»)."""
+        self._mail_remove = True
+        self.mail_password_edit.clear()
+        self.mail_status.setText("")
+        self._mail_preset_changed(False)
+
+    def _save_mail_password(self) -> bool:
+        """Con «Salva»: password nel portachiavi, vecchia voce tolta se
+        l'indirizzo cambia o l'account si rimuove. False se il portachiavi
+        rifiuta (la password non va mai nel file)."""
+        if not self._mail_keyring_ok:
+            return True
+        new = self._mail_settings()["mail_address"]
+        old = self._mail_old_address
+        typed = self.mail_password_edit.text()
+        ok = True
+        if typed and new:
+            ok = secrets_store.save_mail_password(new, typed)
+        elif new and old and new.lower() != old.lower():
+            # stesso account con un altro indirizzo: la password segue
+            pw = secrets_store.load_mail_password(old)
+            if pw:
+                ok = secrets_store.save_mail_password(new, pw)
+        if ok and old and old.lower() != new.lower():
+            secrets_store.save_mail_password(old, "")
+        return ok
+
     def _build_info_page(self) -> QWidget:
         page, lay = self._page(_("Info"), _("Versioni, licenza, collegamenti e informazioni "
                                             "da allegare a una segnalazione."))
@@ -662,6 +887,7 @@ class SettingsDialog(QDialog):
             "web_api_key": self._file_api_key(),
             "web_searxng_url": self.searxng_edit.text().strip() or "http://localhost:8888",
             "system_prompt": self.sys_prompt.toPlainText().strip(),
+            **self._mail_settings(),
         }
 
     def _file_api_key(self) -> str:
@@ -713,6 +939,12 @@ class SettingsDialog(QDialog):
                     )
             elif self._file_key and secrets_store.load_api_key():
                 self._file_key = ""   # migrazione nel portachiavi già avvenuta
+        if not self._save_mail_password():
+            QMessageBox.warning(
+                self, _("Portachiavi non disponibile"),
+                _("Non è stato possibile salvare la password della posta nel portachiavi: "
+                  "la posta resta spenta finché non la salvi."),
+            )
         settings = self.collect_settings()
         if not config.save_settings(settings):
             QMessageBox.warning(
@@ -731,7 +963,8 @@ class SettingsDialog(QDialog):
     def done(self, r: int) -> None:
         # il dialogo viene distrutto dal chiamante: nessun worker deve restarvi
         # legato (un QThread distrutto in esecuzione fa abortire il processo)
-        shutdown_workers([*self.ollama_update.workers(), self._app_check_worker])
+        shutdown_workers([*self.ollama_update.workers(), self._app_check_worker,
+                          self._mail_worker])
         super().done(r)
 
     # chiusura gestita: parametri non salvati o aggiornamento in corso
