@@ -364,18 +364,20 @@ class ChatEngine(QObject):
         extra = file_tools.make_tools(shared, read_log, writable=writable)
         self._close_gate()
         self._close_mail()
-        if self._mail_on:
-            account = mail_account.account_from_settings(self.settings)
-            if account is not None:
-                # il testo delle mail entra nello stesso registro dei file:
-                # web_search rifiuta le query che ne ripetono un pezzo (M5)
-                mail, self._mail_box = mail_tools.make_tools(account, read_log)
-                extra += mail
+        account = mail_account.account_from_settings(self.settings) if self._mail_on else None
+        if writable or account is not None:
+            # conferma delle scritture dei file e del flag «letto» della posta
+            self._gate = write_tools.ApprovalGate(self._change_asked.emit)
+        if account is not None:
+            # il testo delle mail entra nello stesso registro dei file:
+            # web_search rifiuta le query che ne ripetono un pezzo (M5)
+            mail, self._mail_box = mail_tools.make_tools(account, read_log,
+                                                         confirm=self._gate.ask)
+            extra += mail
         if writable:
             self._journal.close()
             self._journal.discard()   # copie di una risposta mai salvata
             self._journal = write_tools.WriteJournal()
-            self._gate = write_tools.ApprovalGate(self._change_asked.emit)
             extra += write_tools.make_write_tools(shared, self._gate.ask, self._journal,
                                                   full=level == "full")
         if web:
@@ -1151,7 +1153,7 @@ class ChatEngine(QObject):
                 # un modello che si ripete mentre scrive una chiamata non manda
                 # nulla fino alla fine: senza tetto andava avanti fino al timeout
                 options["num_predict"] = TOOLS_MAX_TOKENS
-            if self._gate is not None:
+            if chat_tools_level(chat) in tools.WRITE_LEVELS:
                 self._max_rounds = tools.MAX_WRITE_ROUNDS
             mail_tool = self._turn_tools.get("search_mail") is not None
             if self._turn_tools.get("web_search") is not None or mail_tool:

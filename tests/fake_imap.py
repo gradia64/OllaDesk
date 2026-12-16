@@ -250,8 +250,10 @@ class FakeImap:
                         self._fetch(n, u, m, items.upper(), send)
             elif sub in WRITE_COMMANDS:
                 if sub == "STORE":
-                    for _u, m in msgs:
-                        m.flags.add("\\Seen")
+                    wanted = {int(u) for u in rest.split(" ", 1)[0].split(",") if u.isdigit()}
+                    for u, m in msgs:
+                        if u in wanted and "\\Seen" in rest:
+                            m.flags.add("\\Seen")
         elif cmd in WRITE_COMMANDS:
             pass
         elif cmd == "LOGOUT":
@@ -327,6 +329,9 @@ class FakeImap:
         if "BODY.PEEK[HEADER]" in items:
             head, _, _ = m.raw.partition(b"\n\n")
             literals.append(("BODY[HEADER]", head + b"\n\n"))
+        if "BODY.PEEK[HEADER.FIELDS" in items:
+            head, _, _ = m.raw.partition(b"\n\n")
+            literals.append(("BODY[HEADER.FIELDS (FROM SUBJECT DATE)]", head + b"\n\n"))
         if "BODY.PEEK[TEXT]" in items:
             _, _, body = m.raw.partition(b"\n\n")
             lim = re.search(r"BODY\.PEEK\[TEXT\]<0\.(\d+)>", items)

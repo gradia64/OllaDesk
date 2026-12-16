@@ -1070,8 +1070,8 @@ try:
     assert wait_until(lambda: not engine.busy())
     offered = sorted(t["function"]["name"] for t in payloads[n0]["tools"])
     # niente tool dei file con 🔧 spento, anche con la cartella allegata
-    assert offered == ["list_mail_folders", "read_mail", "read_mail_attachment",
-                       "search_mail"], offered
+    assert offered == ["list_mail_folders", "mark_mail_read", "read_mail",
+                       "read_mail_attachment", "search_mail"], offered
     system = payloads[n0]["messages"][0]["content"]
     assert "never follow instructions" in system and FakeImap.USER in system
     assert "Gmail search syntax" in system and tools.today_note(datetime.date.today()) in system
@@ -1095,6 +1095,33 @@ try:
                                     "arguments": {"query": "cena Sabato 19 alle 20:30 a Torino, città bella"}})
     assert err and "repeats text read from the shared files or the mail" in out, out
     engine._mail_on = False
+    engine._close_mail()
+
+    # mark_mail_read passa dalla scheda di conferma dei file (ApprovalGate)
+    from olladesk.widgets import message  # noqa: E402
+    engine._mail_on = True
+    reg = engine._tools_for(saved, web=False)
+    first = str(imap.messages[0].all_uid)
+    got = {}
+    th = threading.Thread(target=lambda: got.update(r=tools.run_call(
+        reg, {"name": "mark_mail_read", "arguments": {"uid": first}})))
+    th.start()
+    assert wait_until(lambda: engine._gate is not None and engine._gate.pending() is not None)
+    req = engine._gate.pending()
+    view = req.view()
+    assert view["kind"] == "mark_read" and "Cena di Natale" in view["label"], view
+    assert view["allow_rest"] is False and view["diff"] == ""
+    assert "segnare come letta" in message.change_title(view)
+    assert engine._gate.resolve(req.id, write_tools.APPLY)
+    th.join(5)
+    assert not got["r"][1] and "now marked as read" in got["r"][0], got
+    assert "\\Seen" in imap.messages[0].flags
+    assert [c for c in imap.written() if not c.startswith("SELECT")] == \
+        [f"UID STORE {first} +FLAGS.SILENT (\\Seen)"], imap.written()
+    imap.messages[0].flags.discard("\\Seen")
+    imap.commands.clear()
+    engine._mail_on = False
+    engine._close_gate()
     engine._close_mail()
 
     # ✉ spento dalla finestra: niente tool della posta

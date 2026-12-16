@@ -391,6 +391,9 @@ class _Session:
             raise MailError(f"command {cmd} is not allowed: the mailbox is read-only")
         if name == "uid" and cmd == "FETCH" and re.search(r"BODY\[|RFC822(?![.]SIZE)", str(args[2])):
             raise MailError("FETCH without PEEK would mark messages as read")
+        return self._raw(name, *args, **kw)
+
+    def _raw(self, name: str, *args, **kw):
         if self._aborted:
             raise MailError("stopped")
         try:
@@ -425,6 +428,33 @@ class _Session:
         if typ != "OK":
             raise MailError(f"folder {folder!r} not found: use list_mail_folders")
         self._folder = folder
+
+    def mark_seen(self, folder: str, uid: str):
+        """L'unica scrittura: il flag \\Seen di un messaggio, dopo la conferma
+        dell'utente (mail_tools.mark_mail_read). SELECT in scrittura solo per
+        questo, poi di nuovo EXAMINE: mai CLOSE, che cancellerebbe i messaggi
+        segnati come eliminati."""
+        if not uid.isdigit():
+            raise MailError("uid must be the number shown by search_mail")
+        name = folder if self.utf8 else utf7_encode(folder)
+        self._folder = None
+        try:
+            typ, _data = self._raw("select", quote(name))
+        except imaplib.IMAP4.error:
+            typ = "NO"
+        if typ != "OK":
+            raise MailError(f"folder {folder!r} not found: use list_mail_folders")
+        try:
+            typ, _data = self._raw("uid", "STORE", uid, "+FLAGS.SILENT", "(\\Seen)")
+        except imaplib.IMAP4.error as e:
+            raise MailError(f"the server refused to mark the message as read: {_text(e)}") from None
+        finally:
+            try:
+                self.examine(folder)      # di nuovo in sola lettura
+            except MailError:
+                self._folder = None
+        if typ != "OK":
+            raise MailError("the server refused to mark the message as read")
 
     def close(self):
         with self._lock:
@@ -560,7 +590,8 @@ class Mailbox:
         out = {"uid": uid, "folder": folder, "from": header(msg, "From"), "to": header(msg, "To"),
                "cc": header(msg, "Cc"), "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
                "subject": header(msg, "Subject") or "(no subject)", "attachments": att,
-               "text": text[:BODY_CHARS], "truncated": len(text) > BODY_CHARS}
+               "text": text[:BODY_CHARS], "truncated": len(text) > BODY_CHARS,
+               "unread": b"\\Seen" not in meta}
         if b"PARTIAL" in meta:
             out["truncated"] = True
         labels = parse_labels(meta)
@@ -641,6 +672,38 @@ class Mailbox:
         text = clean(text).strip()
         return {"uid": uid, "folder": folder, "name": wanted, "size": len(payload),
                 "text": text, "note": (note or "").replace("allegato" + suffix, wanted)}
+
+    def describe(self, uid, folder: str = "") -> dict:
+        """Mittente, oggetto, data e stato di lettura di un messaggio, per la
+        scheda di conferma: solo le intestazioni, con PEEK."""
+        s = self._s
+        s.ensure()
+        uid = str(uid or "").strip()
+        if not uid.isdigit():
+            raise MailError("uid must be the number shown by search_mail")
+        folder = (folder or "").strip() or self.default_folder
+        s.examine(folder)
+        typ, data = s._cmd("uid", "FETCH", uid,
+                           "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+        # un solo uid: i flag possono stare prima o dopo il literal
+        parts = data or [] if typ == "OK" else []
+        meta = b" ".join(p[0] if isinstance(p, tuple) else p for p in parts
+                         if isinstance(p, (tuple, bytes)))
+        head = next((p[1] for p in parts if isinstance(p, tuple)), b"")
+        if not re.search(rb"UID " + uid.encode() + rb"\b", meta):
+            raise MailError(f"no message with uid {uid} in {folder!r}: search again")
+        msg = email.message_from_bytes(head, policy=email.policy.default)
+        d = message_date(msg)
+        return {"uid": uid, "folder": folder, "from": header(msg, "From"),
+                "subject": header(msg, "Subject") or "(no subject)",
+                "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
+                "seen": b"\\Seen" in meta}
+
+    def mark_seen(self, uid, folder: str = ""):
+        s = self._s
+        s.ensure()
+        folder = (folder or "").strip() or self.default_folder
+        s.mark_seen(folder, str(uid or "").strip())
 
     def _fetch(self, uids: list[str]) -> dict:
         """uid → (messaggio, metadati). Messaggi enormi: intestazioni e

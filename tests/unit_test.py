@@ -4489,14 +4489,14 @@ def _mail_server(**kw):
     return srv
 
 
-def _mail_tools(srv, read_log=None):
+def _mail_tools(srv, read_log=None, confirm=None):
     import imaplib
 
     from olladesk import mail, mail_tools, tools
     acc = mail.Account("utente@example.com", "imap.gmail.com" if srv.gmail else "mail.example.com",
                        password=srv.PASSWORD)
     tl, box = mail_tools.make_tools(acc, read_log, connect=lambda: imaplib.IMAP4(
-        "127.0.0.1", srv.port, timeout=5))
+        "127.0.0.1", srv.port, timeout=5), confirm=confirm)
     reg = tools.ToolRegistry(tl)
     return reg, box, (lambda tool_, **args: tools.run_call(reg, {"name": tool_, "arguments": args}))
 
@@ -4607,6 +4607,56 @@ def test_mail_tools_read_only_gmail():
     # nessuna mail diventata «letta»
     assert ["\\Seen" in m.flags for m in srv.messages] == [False, False, True, False]
     assert srv.connections == 1     # una connessione per tutta la risposta
+
+
+def test_mail_mark_read_confirmed():
+    """mark_mail_read: l'unica scrittura della posta, solo il flag «letto» del
+    messaggio indicato e solo dopo la conferma; mai CLOSE né EXPUNGE."""
+    srv = _mail_server()
+    asked, answers = [], [False, True]
+    reg, box, call = _mail_tools(srv, confirm=lambda ch: (asked.append(ch), answers.pop(0))[1])
+    try:
+        def unread():
+            return sorted(m.all_uid for m in srv.messages if "\\Seen" not in m.flags)
+        before = unread()
+        assert 1004 in before
+        out, err = call("search_mail", query="F24")
+        assert not err and "uid 1004" in out
+        out, err = call("read_mail", uid="1004")       # non letta: il promemoria
+        assert not err and out.endswith("call mark_mail_read with uid 1004 now."), out[-200:]
+        out, err = call("mark_mail_read", uid="1004")          # rifiutata
+        assert err and "did not allow" in out, out
+        assert asked[0].kind == "mark_read" and "«F24»" in asked[0].label, asked[0]
+        assert srv.written() == [] and unread() == before
+        out, err = call("mark_mail_read", uid="1004")          # confermata
+        assert not err and "now marked as read" in out, out
+        assert unread() == [u for u in before if u != 1004], unread()
+        w = srv.written()
+        assert any(c.startswith("SELECT") for c in w), w
+        assert [c for c in w if not c.startswith("SELECT")] == \
+            ["UID STORE 1004 +FLAGS.SILENT (\\Seen)"], w
+        assert not any(c.split()[0] in ("CLOSE", "EXPUNGE") for c in srv.commands)
+        # dopo la scrittura si torna in sola lettura (EXAMINE) e si legge con PEEK
+        i = max(k for k, c in enumerate(srv.commands) if c.startswith("UID STORE"))
+        assert srv.commands[i + 1].startswith("EXAMINE"), srv.commands[i:i + 2]
+        out, err = call("read_mail", uid="1001")
+        assert not err and srv.written() == w
+        # già letta: niente conferma
+        out, err = call("mark_mail_read", uid="1004")
+        assert not err and "already marked as read" in out and len(asked) == 2
+    finally:
+        box.close()
+        srv.close()
+    # senza conferma il tool non c'è
+    srv = _mail_server()
+    reg, box, _call = _mail_tools(srv)
+    try:
+        assert reg.get("mark_mail_read") is None
+        out, err = _call("read_mail", uid="1004")      # e nessun promemoria
+        assert not err and "mark_mail_read" not in out
+    finally:
+        box.close()
+        srv.close()
 
 
 def test_mail_attachment_refused_fetch():

@@ -206,6 +206,7 @@ TOOL_LABELS = {
     "search_mail": N_("ricerca nella posta"),
     "read_mail": N_("lettura email"),
     "read_mail_attachment": N_("allegato email"),
+    "mark_mail_read": N_("email segnata come letta"),
     "list_mail_folders": N_("cartelle della posta"),
 }
 

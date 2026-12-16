@@ -44,6 +44,8 @@ def change_title(view: dict) -> str:
             return _("Il modello vuole rinominare {path} in {name}").format(
                 path=label, name=target.rpartition("/")[2])
         return _("Il modello vuole spostare {path} in {target}").format(path=label, target=target)
+    if kind == "mark_read":
+        return _("Il modello vuole segnare come letta la mail {path}").format(path=label)
     if kind == "delete":
         return _("Il modello vuole spostare nel cestino {path}").format(path=label)
     if kind == "mkdir":
