@@ -2067,8 +2067,11 @@ def test_secrets_store_stub_and_fallback():
 def _make_window():
     """MainWindow offscreen con QApplication condivisa (per i test GUI).
 
-    Richiede l'ambiente già isolato (_isolated_config): nessun timer viene
-    eseguito perché non c'è event loop.
+    Richiede l'ambiente già isolato (_isolated_config). I controlli degli
+    aggiornamenti sono spenti: alcuni test fanno girare il ciclo degli eventi
+    e dopo 3 s il timer di MainWindow avviava AppUpdateCheckWorker (rete verso
+    GitHub); il thread restava vivo alla fine della suite e Qt chiudeva il
+    processo con «QThread: Destroyed while thread is still running» (exit 134).
     """
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
@@ -2076,7 +2079,9 @@ def _make_window():
     QApplication.instance() or QApplication([])
     from olladesk.main_window import MainWindow
 
-    return MainWindow()
+    win = MainWindow()
+    win.settings.update(app_update_check=False, ollama_update_check=False)
+    return win
 
 
 def test_welcome_suggestions_change_and_cover_categories():
