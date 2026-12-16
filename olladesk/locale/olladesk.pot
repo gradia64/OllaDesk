@@ -2826,7 +2826,7 @@ msgid "SearXNG — URL:"
 msgstr ""
 
 #: olladesk/widgets/settings_dialog.py:431
-msgid "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. Solo lettura: OllaDesk non invia, non sposta, non cancella e non segna come lette le mail."
+msgid "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. OllaDesk non invia, non sposta e non cancella le mail; segna come letta una mail solo dopo la tua conferma."
 msgstr ""
 
 #: olladesk/widgets/settings_dialog.py:431

@@ -1,7 +1,9 @@
-"""Tool della posta: `search_mail`, `read_mail`, `list_mail_folders`.
+"""Tool della posta: `search_mail`, `read_mail`, `read_mail_attachment`,
+`list_mail_folders` e, con `confirm`, `mark_mail_read`.
 
-Sola lettura (vedi `mail.py`): il modello cerca e legge, non invia, non
-sposta, non cancella, non segna come letto. Si attivano per chat (✉) e
+Sola lettura (vedi `mail.py`) con un'eccezione: il modello cerca e legge,
+non invia, non sposta, non cancella; segna come letta una mail solo con
+`mark_mail_read`, dopo la conferma dell'utente. Si attivano per chat (✉) e
 indipendentemente dal livello dei tool sui file.
 
 Il testo delle mail lo scrive chiunque: ogni risultato arriva al modello

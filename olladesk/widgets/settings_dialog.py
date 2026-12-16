@@ -430,8 +430,8 @@ class SettingsDialog(QDialog):
     def _build_mail_page(self, s: dict) -> QWidget:
         page, lay = self._page(_("Posta"), _(
             "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. "
-            "Solo lettura: OllaDesk non invia, non sposta, non cancella e non segna "
-            "come lette le mail."))
+            "OllaDesk non invia, non sposta e non cancella le mail; segna come letta "
+            "una mail solo dopo la tua conferma."))
         w = lay.parentWidget()
         self._mail_keyring_ok = secrets_store.available()
         self._mail_old_address = str(s.get("mail_address") or "").strip()
