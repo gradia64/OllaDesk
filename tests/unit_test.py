@@ -4800,6 +4800,8 @@ def test_mail_note_and_stop():
     assert "cannot send" in note and "since" in note
     assert "A past due date does NOT mean unpaid" in note
     assert "Gmail" not in mail_tools.mail_note(other)
+    assert "mailbox (Lavoro, a@disroot.org)" in mail_tools.mail_note(other, "Lavoro")
+    assert "mailbox (a@disroot.org)" in mail_tools.mail_note(other, "a@disroot.org")
     assert "password" not in repr(mail.Account("a", "h", password="segreta"))
     # Stop: abort interrompe una connessione che non risponde
     import socket
@@ -5173,6 +5175,37 @@ def test_chat_area_mail_button():
         ca.set_mail(True)
         ca.set_mail_available(False)
         assert ca.mail_active()
+
+        # A3: con un account niente menu; con due la freccia sceglie la casella
+        a = {"id": "a", "name": "uno@x.it", "address": "uno@x.it"}
+        b = {"id": "b", "name": "Lavoro", "address": "due@x.it"}
+        ca.set_mail_available(True)
+        ca.set_mail_accounts([a], "a")
+        assert ca.mail_menu_btn.isHidden() and "Casella" not in ca.mail_btn.toolTip()
+        ca.set_mail_accounts([a, b], "a")
+        assert not ca.mail_menu_btn.isHidden() and ca.mail_menu_btn.menu() is ca._mail_menu
+        ca.set_mail_available(False)
+        assert ca.mail_menu_btn.isHidden()       # sparisce con ✉ (modello senza tool)
+        ca.set_mail_available(True)
+        acts = ca._mail_menu.actions()
+        assert [x.text() for x in acts] == ["uno@x.it  · predefinito", "Lavoro — due@x.it"]
+        assert acts[0].isChecked() and "Casella: uno@x.it" in ca.mail_btn.toolTip()
+        chosen = []
+        ca.mailAccountChosen.connect(chosen.append)
+        ca.set_mail(False)
+        got.clear()
+        ca._mail_menu.actions()[1].trigger()
+        assert chosen == ["b"] and ca.mail_account_id() == "b"
+        assert ca.mail_active() and got == [True]       # scegliere la casella accende ✉
+        assert ca._mail_menu.actions()[1].isChecked()
+        assert "Casella: Lavoro" in ca.mail_btn.toolTip()
+        ca._mail_menu.actions()[0].trigger()
+        assert chosen == ["b", ""] and ca.mail_account_id() == ""   # predefinita = ""
+        # chat aperta con una casella che non c'è più: il menu mostra la predefinita
+        ca.set_mail(True, "sparita")
+        assert ca.mail_account_id() == "sparita" and ca._mail_menu.actions()[0].isChecked()
+        ca.set_mail(False)
+        assert ca.mail_account_id() == ""
     finally:
         ca.deleteLater()
 

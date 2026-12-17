@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from . import (__version__, app_update, companion, config, icons, mail_account, theme, tools,
                updater, web_search)
 from .i18n import _
-from .engine import ChatEngine, chat_tools_level, failure_hint
+from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint
 from .ollama_client import shutdown_workers
 from .widgets.chat_area import ChatArea
 from .widgets.model_manager import ModelManagerDialog
@@ -262,6 +262,8 @@ class MainWindow(QMainWindow):
         self.chat_area.thinkingToggled.connect(self._on_thinking_toggled)
         self.chat_area.toolsLevelChanged.connect(self._on_tools_level)
         self.chat_area.mailToggled.connect(self._on_mail_toggled)
+        self.chat_area.mailAccountChosen.connect(self._on_mail_account_chosen)
+        self._show_mail_accounts()
         self.chat_area.changeDecided.connect(self._on_change_decided)
         self.chat_area.undoRequested.connect(self._on_undo_requested)
         self.chat_area.unshareRequested.connect(self._on_unshare)
@@ -553,7 +555,7 @@ class MainWindow(QMainWindow):
     def _render_chat(self, chat: dict) -> None:
         self.chat_area.clear_messages()
         self.chat_area.set_tools(chat_tools_level(chat))
-        self.chat_area.set_mail(chat.get("mail") is True)
+        self.chat_area.set_mail(chat.get("mail") is True, chat_mail_account(chat))
         msgs = chat["messages"]
         for i, m in enumerate(msgs):
             is_answer = m["role"] == "assistant"
@@ -736,6 +738,7 @@ class MainWindow(QMainWindow):
             think=bool(self.settings.get("thinking", True)),
             tools=self.chat_area.tools_level(),
             mail=self.chat_area.mail_active(),
+            mailbox=self.chat_area.mail_account_id(),
         )
 
     def _on_stop(self) -> None:
@@ -933,6 +936,15 @@ class MainWindow(QMainWindow):
         if self._view_id and self.engine.chat(self._view_id) is not None:
             self.engine.set_chat_tools(self._view_id, level)
             self._refresh_shared()
+
+    def _on_mail_account_chosen(self, account_id: str) -> None:
+        if self._view_id and self.engine.chat(self._view_id) is not None:
+            self.engine.set_chat_mail_account(self._view_id, account_id)
+
+    def _show_mail_accounts(self) -> None:
+        self.chat_area.set_mail_accounts(
+            mail_account.entries(self.settings),
+            (mail_account.default_entry(self.settings) or {}).get("id", ""))
 
     def _on_mail_toggled(self, on: bool) -> None:
         # come i 🔧: una chat salvata ricorda subito, una nuova al primo invio
@@ -1155,6 +1167,7 @@ class MainWindow(QMainWindow):
         self.settings = dict(s)
         self.engine.set_settings(self.settings)
         self._show_model_caps()   # ✉ compare o sparisce con l'account della posta
+        self._show_mail_accounts()
         if not s.get("app_update_check", True):
             self._set_app_update(None)   # controllo disattivato: via l'avviso
         self._apply_theme_now()

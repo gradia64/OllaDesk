@@ -65,9 +65,12 @@ def is_gmail(account: Account) -> bool:
     return host in ("imap.gmail.com", "imap.googlemail.com")
 
 
-def mail_note(account: Account) -> str:
-    """Nota di sistema dei turni con la posta attiva."""
-    return MAIL_NOTE.format(address=account.address) + (GMAIL_NOTE if is_gmail(account) else "")
+def mail_note(account: Account, name: str = "") -> str:
+    """Nota di sistema dei turni con la posta attiva. `name`: il nome che
+    l'utente ha dato alla casella (0.8), se diverso dall'indirizzo."""
+    label = f"{name}, {account.address}" if name and name != account.address \
+        else account.address
+    return MAIL_NOTE.format(address=label) + (GMAIL_NOTE if is_gmail(account) else "")
 
 
 def untrusted(text: str) -> str:

@@ -178,6 +178,7 @@ class ChatEngine(QObject):
         self._max_rounds = tools.MAX_ROUNDS
         self._change_asked.connect(self._on_change_asked)
         self._turn_tools = self.tools   # registro del turno: fissi + file della chat
+        self._turn_mail: dict | None = None   # casella della risposta (A3)
         self._web_tool = False          # 🌐 come tool in questo turno
         self._tool_worker: tools.ToolWorker | None = None
         self._payload: dict | None = None
@@ -364,7 +365,11 @@ class ChatEngine(QObject):
         extra = file_tools.make_tools(shared, read_log, writable=writable)
         self._close_gate()
         self._close_mail()
-        account = mail_account.account_from_settings(self.settings) if self._mail_on else None
+        account = None
+        self._turn_mail = None
+        if self._mail_on:
+            self._turn_mail = self._mail_entry(chat)
+            account = mail_account.account_from_entry(self._turn_mail)
         if writable or account is not None:
             # conferma delle scritture dei file e del flag «letto» della posta
             self._gate = write_tools.ApprovalGate(self._change_asked.emit)
@@ -700,6 +705,37 @@ class ChatEngine(QObject):
                 box.abort()     # Stop: una chiamata ancora in corso finisce subito
             threading.Thread(target=box.close, daemon=True).start()
 
+    def _mail_entry(self, chat: dict) -> dict | None:
+        """La casella della risposta: quella scelta per la chat (A3) o la
+        predefinita. Se quella scelta non c'è più o non ha la password si usa
+        la predefinita, con un avviso ℹ; un account tolto si dimentica."""
+        chosen = chat_mail_account(chat)
+        default = mail_account.default_entry(self.settings)
+        if not chosen:
+            return default
+        e = mail_account.entry(self.settings, chosen)
+        if e is not None and mail_account.account_from_entry(e) is not None:
+            return e
+        name = default["name"] if default else ""
+        if e is None:
+            chat.pop("mail_account", None)
+            self._persist(chat)
+            text = _("La casella scelta per questa chat non c'è più: uso quella predefinita "
+                     "({name}).").format(name=name)
+        else:
+            text = _("La casella «{chosen}» non ha la password nel portachiavi: uso quella "
+                     "predefinita ({name}).").format(chosen=e["name"], name=name)
+        self.notice.emit(chat["id"], "ℹ " + text)
+        return default
+
+    def set_chat_mail_account(self, chat_id: str, account_id: str) -> None:
+        """Casella di una conversazione esistente ("" = la predefinita)."""
+        chat = self.chat(chat_id)
+        if chat is None or chat_mail_account(chat) == (account_id or ""):
+            return
+        _set_mail_account(chat, account_id)
+        self._persist(chat)
+
     def set_chat_mail(self, chat_id: str, on: bool) -> None:
         """✉ di una conversazione esistente, salvato subito (vale anche per i
         messaggi dal telefono)."""
@@ -827,7 +863,8 @@ class ChatEngine(QObject):
 
     def send(self, chat_id: str | None, text: str, model: str, *,
              attachments=(), web: bool = False, think: bool = True,
-             tools: bool | str | None = None, mail: bool | None = None) -> str | None:
+             tools: bool | str | None = None, mail: bool | None = None,
+             mailbox: str | None = None) -> str | None:
         """Aggiunge un messaggio utente e avvia la risposta.
 
         `chat_id` è una conversazione esistente o un id nuovo (`new_chat_id`):
@@ -842,7 +879,8 @@ class ChatEngine(QObject):
 
         `mail` è ✉ della conversazione (None: quello salvato): i tool della
         posta, indipendenti dal livello dei file, solo con un account
-        configurato (`mail_available`).
+        configurato (`mail_available`). `mailbox` è l'id della casella scelta
+        per la chat ("" = la predefinita, None: quella salvata).
         """
         if self.busy() or self._closed or self.send_refusal(model):
             return None
@@ -885,6 +923,7 @@ class ChatEngine(QObject):
             "think": think,
             "tools": tools,
             "mail": mail,
+            "mail_account": mailbox,
             "web_tool": web_tool,
         }
         self._active_id = chat_id
@@ -1020,6 +1059,8 @@ class ChatEngine(QObject):
             _set_tools_level(chat, p["tools"])
         if p.get("mail") is not None:
             _set_mail(chat, p["mail"])
+        if p.get("mail_account") is not None:
+            _set_mail_account(chat, p["mail_account"])
         self._tools_level = chat_tools_level(chat)
         self._mail_on = bool(chat.get("mail")) and self.mail_available()
         self._use_tools = self._tools_level != "off" or self._mail_on
@@ -1160,9 +1201,10 @@ class ChatEngine(QObject):
                 # con la ricerca (web o posta) il modello deve sapere che giorno è
                 _add_system_note(messages, tools.today_note(datetime.date.today()))
             if mail_tool:
-                account = mail_account.account_from_settings(self.settings)
+                account = mail_account.account_from_entry(self._turn_mail)
                 if account is not None:
-                    _add_system_note(messages, mail_tools.mail_note(account))
+                    _add_system_note(messages, mail_tools.mail_note(
+                        account, self._turn_mail.get("name", "")))
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
                                              payload.get("tools"))
@@ -1657,6 +1699,20 @@ def _normalize_level(value) -> str:
 def chat_tools_level(chat: dict) -> str:
     """Livello dei tool salvato nella conversazione ("off" se manca)."""
     return tools.normalize_level(chat.get("tools"))
+
+
+def chat_mail_account(chat: dict) -> str:
+    """Id della casella scelta per la conversazione ("" = la predefinita).
+    Campo a parte da "mail": spegnere e riaccendere ✉ non la dimentica."""
+    v = chat.get("mail_account")
+    return v if isinstance(v, str) else ""
+
+
+def _set_mail_account(chat: dict, account_id: str) -> None:
+    if account_id:
+        chat["mail_account"] = account_id
+    else:
+        chat.pop("mail_account", None)
 
 
 def _set_mail(chat: dict, on) -> None:

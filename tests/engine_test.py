@@ -1125,6 +1125,49 @@ try:
     engine._close_gate()
     engine._close_mail()
 
+    # A3: casella scelta per la chat, con il nome nella nota di sistema
+    notices: list[tuple[str, str]] = []
+    engine.notice.connect(lambda cid, text: notices.append((cid, text)))
+    one = engine.settings["mail_accounts"][0]
+    work = {"id": "m2", "name": "Lavoro", "preset": "custom", "address": "lavoro@esempio.it",
+            "username": FakeImap.USER, "host": "imap.gmail.com", "port": 993}
+    secrets_store.save_mail_password("lavoro@esempio.it", FakeImap.PASSWORD)
+    engine.set_settings({**engine.settings, "mail_accounts": [one, work]})
+    n0 = len(payloads)
+    engine.send(cm, "guarda la casella", "finto", mail=True, mailbox="m2")
+    assert wait_until(lambda: not engine.busy())
+    system = payloads[n0]["messages"][0]["content"]
+    assert "(Lavoro, lavoro@esempio.it)" in system, system
+    assert config.load_chat(cm)["mail_account"] == "m2"
+    engine.set_chat_mail(cm, False)
+    engine.set_chat_mail(cm, True)
+    assert config.load_chat(cm)["mail_account"] == "m2"      # ✉ spento e riacceso: resta
+    # senza password: la predefinita, con un avviso, e la scelta resta
+    secrets_store.save_mail_password("lavoro@esempio.it", "")
+    engine.set_settings(dict(engine.settings))
+    n0, k0 = len(payloads), len(notices)
+    engine.send(cm, "guarda la casella", "finto")
+    assert wait_until(lambda: not engine.busy())
+    assert f"({FakeImap.USER})" in payloads[n0]["messages"][0]["content"]
+    assert any(cid == cm and "«Lavoro» non ha la password" in t for cid, t in notices[k0:]), notices
+    assert config.load_chat(cm)["mail_account"] == "m2"
+    # account tolto: la predefinita, un avviso, e la chat lo dimentica
+    engine.set_settings({**engine.settings, "mail_accounts": [one]})
+    n0, k0 = len(payloads), len(notices)
+    engine.send(cm, "guarda la casella", "finto")
+    assert wait_until(lambda: not engine.busy())
+    assert f"({FakeImap.USER})" in payloads[n0]["messages"][0]["content"]
+    assert any(t.startswith("ℹ ") and "non c'è più" in t for _c, t in notices[k0:]), notices
+    assert "mail_account" not in config.load_chat(cm)
+    k0 = len(notices)
+    engine.send(cm, "guarda la casella", "finto")
+    assert wait_until(lambda: not engine.busy())
+    assert not any("casella" in t.lower() for _c, t in notices[k0:])   # una volta sola
+    engine.set_chat_mail_account(cm, "m1")
+    assert config.load_chat(cm)["mail_account"] == "m1"
+    engine.set_chat_mail_account(cm, "")
+    assert "mail_account" not in config.load_chat(cm)
+
     # ✉ spento dalla finestra: niente tool della posta
     engine.set_chat_mail(cm, False)
     assert "mail" not in config.load_chat(cm)

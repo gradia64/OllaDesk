@@ -209,6 +209,7 @@ class ChatArea(QWidget):
     thinkingToggled = Signal(bool)
     toolsLevelChanged = Signal(str)   # livello dei tool: off, read, write, full
     mailToggled = Signal(bool)        # ✉ della conversazione
+    mailAccountChosen = Signal(str)   # casella della conversazione ("" = predefinita)
     changeDecided = Signal(int, str)  # richiesta di modifica: id, scelta dell'utente
     undoRequested = Signal(int)       # «Annulla le modifiche»: indice della risposta
     unshareRequested = Signal(str)    # × su un chip dei condivisi: percorso
@@ -316,8 +317,29 @@ class ChatArea(QWidget):
         self.mail_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mail_btn.toggled.connect(self._on_mail_toggled)
         self.mail_btn.setVisible(False)
+        # 0.8 (A3): con più account la freccia accanto a ✉ sceglie la casella
+        self._mail_accounts: list[dict] = []
+        self._mail_default = ""
+        self._mail_account = ""          # "" = la predefinita
+        self.mail_menu_btn = QToolButton(self.input_frame)
+        self.mail_menu_btn.setIconSize(QSize(12, 12))
+        self.mail_menu_btn.setFixedWidth(16)
+        self.mail_menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.mail_menu_btn.setStyleSheet(
+            "QToolButton { padding: 4px 0px; } "
+            "QToolButton::menu-indicator { image: none; width: 0px; }")
+        self.mail_menu_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mail_menu_btn.setToolTip(_("Scegli la casella di posta della conversazione"))
+        self._mail_menu = QMenu(self.mail_menu_btn)
+        self._mail_group = QActionGroup(self._mail_menu)
+        self._mail_group.setExclusive(True)
+        self._mail_group.triggered.connect(lambda act: self._on_mail_account(act.data()))
+        self.mail_menu_btn.setMenu(self._mail_menu)
+        self.mail_menu_btn.setVisible(False)
+        self._mail_shown = False
         self._update_mail_icon()
         fl.addWidget(self.mail_btn)
+        fl.addWidget(self.mail_menu_btn)
 
         # thinking: attivo (= comportamento predefinito del modello) o forzato
         # a off inviando "think": false a /api/chat (modelli qwen3, deepseek-r1…)
@@ -890,21 +912,72 @@ class ChatArea(QWidget):
         t = theme.palette_for(self.theme_name)
         icons.set_icon(self.mail_btn, "mail", theme.WEB_ACTIVE_COLOR if on else t["dim"], 18,
                        fallback="✉")
+        icons.set_icon(self.mail_menu_btn, "chevron-down", t["dim"], 12, fallback="▾")
+        tip = (_("Posta: accesa") if on else _("Posta: spenta")) + "\n"
+        box = self._mail_box_entry()
+        if len(self._mail_accounts) > 1 and box is not None:
+            tip += _("Casella: {name}").format(name=box["name"]) + "\n"
         self.mail_btn.setToolTip(
-            (_("Posta: accesa") if on else _("Posta: spenta")) + "\n"
+            tip
             + _("Con la posta accesa il modello può cercare e leggere le tue mail, in sola "
                 "lettura: non può inviare, spostare o cancellare.") + "\n"
             + _("Vale per questa conversazione."))
 
-    def set_mail(self, on: bool) -> None:
-        """✉ della conversazione aperta, senza emettere mailToggled."""
+    def _mail_box_entry(self) -> dict | None:
+        """L'account che userà la conversazione (la predefinita se quello
+        scelto non c'è più)."""
+        by_id = {e["id"]: e for e in self._mail_accounts}
+        return by_id.get(self._mail_account) or by_id.get(self._mail_default)
+
+    def set_mail_accounts(self, entries: list[dict], default_id: str) -> None:
+        """Account delle Impostazioni: con due o più, la freccia di ✉ apre
+        la scelta della casella."""
+        self._mail_accounts = list(entries)
+        self._mail_default = default_id
+        self._rebuild_mail_menu()
+
+    def _rebuild_mail_menu(self) -> None:
+        self._mail_menu.clear()
+        for act in self._mail_group.actions():
+            self._mail_group.removeAction(act)
+        box = self._mail_box_entry()
+        for e in self._mail_accounts:
+            label = e["name"] if e["name"] == e["address"] else f"{e['name']} — {e['address']}"
+            if e["id"] == self._mail_default:
+                label += "  · " + _("predefinito")
+            act = QAction(label, self._mail_menu, checkable=True)
+            act.setData(e["id"])
+            act.setChecked(box is not None and e["id"] == box["id"])
+            self._mail_group.addAction(act)
+            self._mail_menu.addAction(act)
+        self.mail_menu_btn.setVisible(self._mail_shown and len(self._mail_accounts) > 1)
+        self._update_mail_icon()
+
+    def _on_mail_account(self, account_id: str) -> None:
+        # scegliere la casella accende anche la posta della conversazione;
+        # la predefinita si salva come "" (segue un cambio del predefinito)
+        self._mail_account = "" if account_id == self._mail_default else account_id
+        self._rebuild_mail_menu()
+        self.mailAccountChosen.emit(self._mail_account)
+        if not self.mail_btn.isChecked():
+            self.mail_btn.setChecked(True)
+
+    def set_mail(self, on: bool, account_id: str = "") -> None:
+        """✉ e casella della conversazione aperta, senza emettere segnali."""
         self.mail_btn.blockSignals(True)
         self.mail_btn.setChecked(bool(on))
         self.mail_btn.blockSignals(False)
-        self._update_mail_icon()
+        self._mail_account = account_id or ""
+        self._rebuild_mail_menu()
+
+    def mail_account_id(self) -> str:
+        """Casella della conversazione ("" = la predefinita)."""
+        return self._mail_account
 
     def set_mail_available(self, on: bool) -> None:
+        self._mail_shown = on
         self.mail_btn.setVisible(on)
+        self.mail_menu_btn.setVisible(on and len(self._mail_accounts) > 1)
 
     def mail_active(self) -> bool:
         """✉ della conversazione, anche col pulsante nascosto: il motore
