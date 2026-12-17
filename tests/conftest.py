@@ -28,3 +28,36 @@ collect_ignore = [
     "sync_test.py",
     "companion_models_test.py",
 ]
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Nessun QThread vivo alla chiusura dell'interprete.
+
+    Un QThread distrutto mentre gira fa abortire il processo («QThread:
+    Destroyed while thread is still running», exit 134) anche con tutti i test
+    passati. Il 2026-12-17 è successo una volta su più di 20 esecuzioni dopo la
+    correzione di d5dc4da, senza riprodursi: qui si fermano e si aspettano i
+    thread rimasti, e si scrive quali erano per trovare il test che li lascia.
+    """
+    import gc
+    import sys
+
+    try:
+        from PySide6.QtCore import QThread
+    except ImportError:
+        return
+    for obj in gc.get_objects():
+        try:
+            running = isinstance(obj, QThread) and obj.isRunning()
+        except RuntimeError:     # oggetto C++ già distrutto
+            continue
+        if not running:
+            continue
+        print(f"\nconftest: QThread ancora attivo a fine sessione: "
+              f"{type(obj).__module__}.{type(obj).__name__}", file=sys.stderr)
+        stop = getattr(obj, "stop", None)
+        if callable(stop):
+            stop()
+        obj.quit()
+        if not obj.wait(10_000):
+            print("conftest: il thread non si è fermato in 10 s", file=sys.stderr)
