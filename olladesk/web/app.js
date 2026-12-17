@@ -722,8 +722,10 @@ function renderShared(chat) {
   const chips = items.map((s) => el("span", "chip", (s.dir ? "📁 " : "📄 ") + s.name + (s.dir ? "/" : "")));
   if (mail) {
     // ✉ acceso sul PC: la posta non dipende dai 🔧, il chip non si attenua
-    const chip = el("span", "chip mail", "✉ " + tr("Posta"));
-    chip.title = tr("Il modello può cercare e leggere le tue mail, in sola lettura. Si cambia dal PC.");
+    const box = chat.mailbox || "";
+    const chip = el("span", "chip mail", "✉ " + (box ? box : tr("Posta")));
+    chip.title = (box ? trf("Casella: {name}", { name: box }) + "\n" : "")
+      + tr("Il modello può cercare e leggere le tue mail, in sola lettura. Si cambia dal PC.");
     chips.push(chip);
   }
   box.replaceChildren(head, ...chips);

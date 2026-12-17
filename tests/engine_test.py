@@ -1133,12 +1133,22 @@ try:
             "username": FakeImap.USER, "host": "imap.gmail.com", "port": 993}
     secrets_store.save_mail_password("lavoro@esempio.it", FakeImap.PASSWORD)
     engine.set_settings({**engine.settings, "mail_accounts": [one, work]})
+    # A4: il nome per il telefono, senza avvisi
+    assert engine.mailbox_name({"mail": True, "mail_account": "m2"}) == "Lavoro"
+    assert engine.mailbox_name({"mail": True}) == FakeImap.USER
+    assert engine.mailbox_name({"mail": True, "mail_account": "sparita"}) == FakeImap.USER
+    from olladesk import companion  # noqa: E402
+    hub = companion.EventHub(engine)
+    snap = companion.chat_snapshot(engine, hub, cm)
+    assert snap["mailbox"] == FakeImap.USER         # nessuna scelta: la predefinita
     n0 = len(payloads)
     engine.send(cm, "guarda la casella", "finto", mail=True, mailbox="m2")
     assert wait_until(lambda: not engine.busy())
     system = payloads[n0]["messages"][0]["content"]
     assert "(Lavoro, lavoro@esempio.it)" in system, system
     assert config.load_chat(cm)["mail_account"] == "m2"
+    snap = companion.chat_snapshot(engine, hub, cm)
+    assert companion.render_chat(snap)["mailbox"] == "Lavoro"
     engine.set_chat_mail(cm, False)
     engine.set_chat_mail(cm, True)
     assert config.load_chat(cm)["mail_account"] == "m2"      # ✉ spento e riacceso: resta

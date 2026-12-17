@@ -362,6 +362,7 @@ def chat_snapshot(engine, hub, chat_id: str) -> dict | None:
     snap = copy.deepcopy(c) if c is not None else {"id": chat_id, "messages": []}
     snap["seq"] = hub.seq()
     snap["state"] = engine.phase() if active else None
+    snap["mailbox"] = engine.mailbox_name(snap) if snap.get("mail") else ""
     return snap
 
 
@@ -542,6 +543,8 @@ def render_chat(chat: dict) -> dict:
         "tools_on": tools.normalize_level(chat.get("tools")) != "off",
         # ✉ della chat: solo da vedere, si cambia dal PC
         "mail_on": chat.get("mail") is True,
+        # A4: con più account, la casella che usa la chat (solo il nome)
+        "mailbox": chat.get("mailbox", "") if chat.get("mail") is True else "",
     }
     for k in ("seq", "state"):
         if k in chat:

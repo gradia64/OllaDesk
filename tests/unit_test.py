@@ -1737,6 +1737,10 @@ def test_shared_row_in_chat():
         assert out["tools_on"] is True and tmp not in json.dumps(out)
         assert out["mail_on"] is False
         assert companion.render_chat({**chat, "mail": True})["mail_on"] is True
+        # A4: il nome della casella solo con ✉ acceso
+        assert out["mailbox"] == ""
+        assert companion.render_chat({**chat, "mail": True, "mailbox": "Lavoro"})["mailbox"] == "Lavoro"
+        assert companion.render_chat({**chat, "mailbox": "Lavoro"})["mailbox"] == ""
 
         # togliere e allegare di nuovo
         assert file_tools.unshare_path(chat, str(nota))

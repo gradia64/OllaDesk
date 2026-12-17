@@ -728,6 +728,18 @@ class ChatEngine(QObject):
         self.notice.emit(chat["id"], "ℹ " + text)
         return default
 
+    def mailbox_name(self, chat: dict) -> str:
+        """Nome della casella che userà la conversazione, per il telefono
+        (A4); "" con un solo account (non c'è niente da scegliere). Senza
+        effetti: l'avviso del ripiego lo dà `_mail_entry` all'invio. Non
+        legge il portachiavi (fino a ~200 ms nel thread della UI a ogni
+        richiesta del telefono): una casella senza password resta indicata."""
+        if len(mail_account.entries(self.settings)) < 2:
+            return ""
+        e = (mail_account.entry(self.settings, chat_mail_account(chat))
+             or mail_account.default_entry(self.settings))
+        return e["name"] if e else ""
+
     def set_chat_mail_account(self, chat_id: str, account_id: str) -> None:
         """Casella di una conversazione esistente ("" = la predefinita)."""
         chat = self.chat(chat_id)
