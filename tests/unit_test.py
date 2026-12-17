@@ -4979,21 +4979,17 @@ def test_mail_accounts_list_and_migration():
                                         "mail_host": "imap.gmail.com"}))
             assert config.load_settings()["mail_accounts"] == []
 
-        # la pagina Posta modifica il predefinito e lascia gli altri
+        # la pagina Posta salva la lista com'è, senza toccare gli altri account
         app = QApplication.instance() or QApplication([])
         with _isolated_config():
             two = {**config.DEFAULT_SETTINGS, "mail_accounts": [a, b], "mail_default": "b"}
             dlg = SettingsDialog(two, lambda: [], "dark", "?")
             try:
-                assert dlg.mail_address_edit.text() == "due@esempio.it"
-                assert dlg.mail_port_spin.value() == 143
-                dlg.mail_user_edit.setText("utente")
                 out = dlg.collect_settings()
-                assert [e["id"] for e in out["mail_accounts"]] == ["a", "b"]
+                assert out["mail_accounts"] == mail_account.entries(two)
                 assert out["mail_default"] == "b"
-                assert mail_account.entry(out, "b")["username"] == "utente"
-                assert mail_account.entry(out, "b")["name"] == "Lavoro"
-                assert mail_account.entry(out, "a") == mail_account.entries({"mail_accounts": [a]})[0]
+                assert dlg.mail_list.item(0).text().endswith("· senza password")
+                dlg.mail_list.setCurrentRow(1)
                 dlg._remove_mail()
                 out = dlg.collect_settings()
                 assert [e["id"] for e in out["mail_accounts"]] == ["a"]
@@ -5006,15 +5002,17 @@ def test_mail_accounts_list_and_migration():
 
 
 def test_settings_mail_page():
-    """Pagina «Posta»: modelli che compilano il server, password nel
-    portachiavi e mai in settings.json, prova della connessione nel worker,
-    rimozione dell'account."""
+    """Pagina «Posta» (0.8, A2): elenco degli account, dialogo di un account
+    con i modelli che compilano il server e la prova della connessione nel
+    worker, predefinito, rimozione; password solo nel portachiavi e solo con
+    «Salva»."""
     import imaplib
     import time
 
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QDialog
 
     from olladesk import config, mail, mail_account, secrets_store
+    from olladesk.widgets import mail_account_dialog
     from olladesk.widgets.settings_dialog import SettingsDialog
 
     app = QApplication.instance() or QApplication([])
@@ -5024,88 +5022,130 @@ def test_settings_mail_page():
     srv = _mail_server()
     orig_open = mail._Session._open
     mail._Session._open = lambda self: imaplib.IMAP4("127.0.0.1", srv.port, timeout=5)
+    orig_exec = mail_account_dialog.MailAccountDialog.exec
 
-    def wait(dlg):
+    def wait(d):
         end = time.time() + 10
-        while dlg._mail_worker is not None and time.time() < end:
+        while d._worker is not None and time.time() < end:
             app.processEvents()
             time.sleep(0.02)
         app.processEvents()
 
+    def texts(dlg):
+        return [dlg.mail_list.item(i).text() for i in range(dlg.mail_list.count())]
+
     try:
         with _isolated_config():
-            s = config.load_settings()
-            dlg = SettingsDialog(s, lambda: [], "dark", "?")
+            dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
             try:
-                assert dlg.mail_preset_combo.currentData() == ""
-                assert not dlg.mail_address_edit.isEnabled()
+                assert dlg.mail_list.count() == 0 and "Nessun account" in dlg.mail_status.text()
+                assert dlg.mail_add_btn.isEnabled() and not dlg.mail_edit_btn.isEnabled()
                 assert dlg.collect_settings()["mail_accounts"] == []
-                # Gmail: server compilato e bloccato, aiuto con il link
-                dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("gmail"))
-                assert dlg.mail_host_edit.text() == "imap.gmail.com"
-                assert not dlg.mail_host_edit.isEnabled() and dlg.mail_address_edit.isEnabled()
-                assert "myaccount.google.com/apppasswords" in dlg.mail_help.text()
-                # Altro: campi liberi
-                dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("custom"))
-                assert dlg.mail_host_edit.isEnabled() and dlg.mail_port_spin.isEnabled()
-                dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("gmail"))
-                dlg.mail_address_edit.setText(srv.USER)
-                # prova senza password: avviso, nessuna connessione
-                dlg._test_mail()
-                assert "password" in dlg.mail_status.text() and srv.connections == 0
-                dlg.mail_password_edit.setText("sbagliata")
-                dlg._test_mail()
-                wait(dlg)
-                assert "password per le app" in dlg.mail_status.text(), dlg.mail_status.text()
-                dlg.mail_password_edit.setText(srv.PASSWORD)
-                dlg._test_mail()
-                wait(dlg)
-                assert dlg.mail_status.text().startswith("✓ Connessione riuscita: 3 cartelle"), \
-                    dlg.mail_status.text()
-                assert "tutta la posta" in dlg.mail_status.text()
-                assert srv.written() == []
+
+                # dialogo nuovo: Gmail già scelto, server compilato e bloccato
+                d = dlg._open_mail_dialog(None)
+                assert d.preset_combo.currentData() == "gmail"
+                assert d.host_edit.text() == "imap.gmail.com" and not d.host_edit.isEnabled()
+                assert "myaccount.google.com/apppasswords" in d.help.text()
+                d.preset_combo.setCurrentIndex(d.preset_combo.findData("custom"))
+                assert d.host_edit.isEnabled() and d.port_spin.isEnabled()
+                d.preset_combo.setCurrentIndex(d.preset_combo.findData("gmail"))
+                d.test_connection()
+                assert "obbligatori" in d.status.text()
+                d.address_edit.setText(srv.USER)
+                d.test_connection()
+                assert "password" in d.status.text() and srv.connections == 0
+                d.password_edit.setText("sbagliata")
+                d.test_connection()
+                wait(d)
+                assert "password per le app" in d.status.text(), d.status.text()
+                d.password_edit.setText(srv.PASSWORD)
+                d.test_connection()
+                wait(d)
+                assert d.status.text().startswith("✓ Connessione riuscita: 3 cartelle"), \
+                    d.status.text()
+                assert "tutta la posta" in d.status.text()
+                assert srv.written() == [] and fake.store == {}   # niente prima di «Salva»
+                dlg._apply_mail_dialog(d)
+                d.deleteLater()
+                first = mail_account.default_entry(dlg.collect_settings())
+                assert first["address"] == srv.USER and texts(dlg) == [srv.USER + "  · predefinito"]
+
+                # secondo account con «Aggiungi» (exec finto), nome scelto
+                def fill(d2):
+                    d2.preset_combo.setCurrentIndex(d2.preset_combo.findData("custom"))
+                    d2.name_edit.setText("Lavoro")
+                    d2.address_edit.setText(srv.USER.upper())      # stesso indirizzo
+                    d2._on_ok()
+                    assert "già questo indirizzo" in d2.status.text()
+                    d2.address_edit.setText("lavoro@esempio.it")
+                    d2.host_edit.setText("imap.esempio.it")
+                    d2.password_edit.setText("pw-lavoro")
+                    return QDialog.DialogCode.Accepted
+                mail_account_dialog.MailAccountDialog.exec = fill
+                dlg._add_mail()
+                assert texts(dlg)[1] == "Lavoro — lavoro@esempio.it"
+                dlg.mail_list.setCurrentRow(1)
+                assert dlg.mail_default_btn.isEnabled()
+                dlg._set_default_mail()
+                assert texts(dlg) == [srv.USER, "Lavoro — lavoro@esempio.it  · predefinito"]
+                assert not dlg.mail_default_btn.isEnabled()
                 dlg._on_save()
             finally:
                 dlg.deleteLater()
             saved = config.load_settings()
-            acc = mail_account.default_entry(saved)
-            assert len(saved["mail_accounts"]) == 1 and saved["mail_default"] == acc["id"]
-            assert acc["preset"] == "gmail" and acc["address"] == srv.USER
-            assert acc["host"] == "imap.gmail.com" and acc["port"] == 993
+            assert [e["address"] for e in saved["mail_accounts"]] == [srv.USER,
+                                                                     "lavoro@esempio.it"]
+            assert mail_account.default_entry(saved)["name"] == "Lavoro"
             raw = (config.config_dir() / "settings.json").read_text()
-            assert srv.PASSWORD not in raw and "sbagliata" not in raw
-            assert fake.store == {("olladesk", "mail:" + srv.USER): srv.PASSWORD}
+            assert srv.PASSWORD not in raw and "sbagliata" not in raw and "pw-lavoro" not in raw
+            assert fake.store == {("olladesk", "mail:" + srv.USER): srv.PASSWORD,
+                                  ("olladesk", "mail:lavoro@esempio.it"): "pw-lavoro"}
 
-            # riaperta: password non mostrata, prova con quella salvata
+            # riaperta: modifica con la password salvata, cambio d'indirizzo
             dlg = SettingsDialog(saved, lambda: [], "dark", "?")
             try:
-                assert dlg.mail_password_edit.text() == ""
-                assert "mantenere" in dlg.mail_password_edit.placeholderText()
-                dlg._test_mail()
-                wait(dlg)
-                assert dlg.mail_status.text().startswith("✓"), dlg.mail_status.text()
-                # rimozione: con «Salva» via impostazioni e portachiavi
+                assert "senza password" not in " ".join(texts(dlg))
+                dlg.mail_list.setCurrentRow(0)
+                d = dlg._open_mail_dialog(dlg._selected_mail())
+                assert d.password_edit.text() == ""
+                assert "mantenere" in d.password_edit.placeholderText()
+                d.test_connection()
+                wait(d)
+                assert d.status.text().startswith("✓"), d.status.text()
+                d.deleteLater()
+                dlg.mail_list.setCurrentRow(1)
+                d = dlg._open_mail_dialog(dlg._selected_mail())
+                assert d.name_edit.text() == "Lavoro" and d.host_edit.text() == "imap.esempio.it"
+                d.address_edit.setText("ufficio@esempio.it")
+                dlg._apply_mail_dialog(d)
+                d.deleteLater()
+                # rimozione del primo: il predefinito resta l'altro
+                dlg.mail_list.setCurrentRow(0)
                 dlg._remove_mail()
-                assert "rimosso" in dlg.mail_password_edit.placeholderText()
+                assert texts(dlg) == ["Lavoro — ufficio@esempio.it  · predefinito"]
                 dlg._on_save()
             finally:
                 dlg.deleteLater()
             saved = config.load_settings()
-            assert saved["mail_accounts"] == [] and saved["mail_default"] == ""
-            assert fake.store == {}
+            assert [e["address"] for e in saved["mail_accounts"]] == ["ufficio@esempio.it"]
+            # la password segue l'indirizzo; quelle non più usate spariscono
+            assert fake.store == {("olladesk", "mail:ufficio@esempio.it"): "pw-lavoro"}
 
         # senza portachiavi la pagina resta spenta
         secrets_store._keyring = lambda: None
         with _isolated_config():
             dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
             try:
-                assert not dlg.mail_preset_combo.isEnabled() and not dlg.mail_test_btn.isEnabled()
+                assert not dlg.mail_add_btn.isEnabled()
             finally:
                 dlg.deleteLater()
     finally:
+        mail_account_dialog.MailAccountDialog.exec = orig_exec
         mail._Session._open = orig_open
         secrets_store._keyring = orig_kr
         srv.close()
+        app.processEvents()
 
 
 def test_chat_area_mail_button():
