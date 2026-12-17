@@ -434,7 +434,14 @@ class SettingsDialog(QDialog):
             "una mail solo dopo la tua conferma."))
         w = lay.parentWidget()
         self._mail_keyring_ok = secrets_store.available()
-        self._mail_old_address = str(s.get("mail_address") or "").strip()
+        # 0.8 (A1): la pagina modifica l'account predefinito; gli altri della
+        # lista restano com'erano (l'elenco completo arriva con A2)
+        self._mail_base = {"mail_accounts": mail_account.entries(s),
+                           "mail_default": s.get("mail_default", "")}
+        cur = mail_account.default_entry(s) or {}
+        self._mail_id = cur.get("id") or mail_account.new_id()
+        self._mail_name = cur.get("name", "")
+        self._mail_old_address = cur.get("address", "")
         self._mail_remove = False
 
         form = self._form()
@@ -444,18 +451,18 @@ class SettingsDialog(QDialog):
             self.mail_preset_combo.addItem(_(p.label), p.key)
         self.mail_address_edit = QLineEdit(self._mail_old_address, w)
         self.mail_address_edit.setPlaceholderText(_("nome@esempio.it"))
-        self.mail_user_edit = QLineEdit(str(s.get("mail_username") or ""), w)
+        self.mail_user_edit = QLineEdit(cur.get("username", ""), w)
         self.mail_user_edit.setPlaceholderText(_("come l'indirizzo"))
-        self.mail_host_edit = QLineEdit(str(s.get("mail_host") or ""), w)
+        self.mail_host_edit = QLineEdit(cur.get("host", ""), w)
         self.mail_host_edit.setPlaceholderText("imap.esempio.it")
         self.mail_port_spin = self._compact(IntStepper(w))
         self.mail_port_spin.setRange(1, 65535)
-        self.mail_port_spin.setValue(int(s.get("mail_port") or 993))
+        self.mail_port_spin.setValue(int(cur.get("port") or 993))
         self.mail_security_combo = QComboBox(w)
         self.mail_security_combo.addItem("TLS", "tls")
         self.mail_security_combo.addItem("STARTTLS", "starttls")
         self.mail_security_combo.setCurrentIndex(
-            max(0, self.mail_security_combo.findData(s.get("mail_security", "tls"))))
+            max(0, self.mail_security_combo.findData(cur.get("security", "tls"))))
         self.mail_security_combo.setMaximumWidth(240)
         self.mail_password_edit = QLineEdit("", w)
         self.mail_password_edit.setEchoMode(QLineEdit.EchoMode.Password)
@@ -507,7 +514,7 @@ class SettingsDialog(QDialog):
                         self.mail_password_edit, self.mail_test_btn, self.mail_remove_btn):
                 wid.setEnabled(False)
 
-        key = s.get("mail_preset") or ("custom" if s.get("mail_host") else "")
+        key = cur.get("preset") or ("custom" if cur.get("host") else "")
         self.mail_preset_combo.setCurrentIndex(max(0, self.mail_preset_combo.findData(key)))
         self.mail_preset_combo.currentIndexChanged.connect(lambda _i: self._mail_preset_changed(True))
         self._mail_preset_changed(False)
@@ -550,19 +557,40 @@ class SettingsDialog(QDialog):
         else:
             self.mail_password_edit.setPlaceholderText(_("salvata solo nel portachiavi di sistema"))
 
-    def _mail_settings(self) -> dict:
+    def _mail_entry(self) -> dict:
+        """L'account del modulo; indirizzo e server vuoti con «Nessun
+        account» o dopo «Rimuovi l'account»."""
         key = self.mail_preset_combo.currentData() or ""
         if not key or self._mail_remove:
-            return {"mail_preset": "", "mail_address": "", "mail_username": "", "mail_host": "",
-                    "mail_port": 993, "mail_security": "tls"}
+            return {"id": self._mail_id, "address": "", "host": ""}
+        address = self.mail_address_edit.text().strip()
         return {
-            "mail_preset": key,
-            "mail_address": self.mail_address_edit.text().strip(),
-            "mail_username": self.mail_user_edit.text().strip(),
-            "mail_host": self.mail_host_edit.text().strip(),
-            "mail_port": self.mail_port_spin.value(),
-            "mail_security": self.mail_security_combo.currentData() or "tls",
+            "id": self._mail_id,
+            # il nome segue l'indirizzo finché A2 non permette di sceglierlo
+            "name": (self._mail_name if self._mail_name
+                     and self._mail_name != self._mail_old_address else address),
+            "preset": key,
+            "address": address,
+            "username": self.mail_user_edit.text().strip(),
+            "host": self.mail_host_edit.text().strip(),
+            "port": self.mail_port_spin.value(),
+            "security": self.mail_security_combo.currentData() or "tls",
         }
+
+    def _mail_settings(self) -> dict:
+        """mail_accounts e mail_default con l'account del modulo al suo posto
+        (predefinito), tolto se rimosso o lasciato vuoto."""
+        out = {"mail_accounts": list(self._mail_base["mail_accounts"]),
+               "mail_default": self._mail_base["mail_default"]}
+        e = self._mail_entry()
+        if not e["address"] or not e["host"]:
+            mail_account.remove_entry(out, self._mail_id)
+            return out
+        try:
+            mail_account.put_entry(out, e, make_default=True)
+        except mail_account.DuplicateAddress:
+            pass        # un altro account ha già l'indirizzo: lista invariata
+        return out
 
     def _mail_password(self) -> str:
         """La password scritta o, per lo stesso indirizzo, quella salvata."""
@@ -577,11 +605,11 @@ class SettingsDialog(QDialog):
     def _test_mail(self) -> None:
         if self._mail_worker is not None:
             return
-        s = self._mail_settings()
-        if not s["mail_address"] or not s["mail_host"]:
+        e = self._mail_entry()
+        if not e["address"] or not e["host"]:
             self.mail_status.setText(_("⚠ Indirizzo e server sono obbligatori."))
             return
-        acc = mail_account.account_from_settings(s, self._mail_password())
+        acc = mail_account.account_from_entry(e, self._mail_password())
         if acc is None:
             self.mail_status.setText(_("⚠ Scrivi la password."))
             return
@@ -618,7 +646,7 @@ class SettingsDialog(QDialog):
         rifiuta (la password non va mai nel file)."""
         if not self._mail_keyring_ok:
             return True
-        new = self._mail_settings()["mail_address"]
+        new = self._mail_entry()["address"]
         old = self._mail_old_address
         typed = self.mail_password_edit.text()
         ok = True

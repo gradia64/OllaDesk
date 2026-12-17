@@ -4,6 +4,7 @@ I file vivono in ``$XDG_CONFIG_HOME/olladesk`` (di default ``~/.config/olladesk`
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -57,14 +58,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # archivio: le chat senza messaggi da N giorni vanno nell'archivio
     # all'avvio (0 = mai, solo a mano)
     "archive_after_days": 0,
-    # posta in sola lettura (mail.py, mail_account.py): un account; la
-    # password è nel portachiavi, mai qui
-    "mail_preset": "",          # "" | "gmail" | "disroot" | "proton" | "custom"
-    "mail_address": "",
-    "mail_username": "",        # vuoto = l'indirizzo
-    "mail_host": "",
-    "mail_port": 993,
-    "mail_security": "tls",     # "tls" | "starttls"
+    # posta (mail.py, mail_account.py, 0.8): più account, ognuno un dict
+    # {"id", "name", "preset", "address", "username", "host", "port",
+    # "security"}; la password è nel portachiavi per indirizzo, mai qui.
+    # Le chiavi piatte mail_* della 0.7 diventano il primo account in
+    # load_settings (_legacy_mail_account).
+    "mail_accounts": [],
+    "mail_default": "",         # id dell'account predefinito
 }
 
 
@@ -181,7 +181,45 @@ def load_settings() -> dict:
             v = _coerce_setting(v, DEFAULT_SETTINGS[k])
             if v is not None:
                 out[k] = v
+    if "mail_accounts" not in data:
+        legacy = _legacy_mail_account(data)
+        if legacy is not None:
+            out["mail_accounts"] = [legacy]
+            out["mail_default"] = legacy["id"]
     return out
+
+
+def _legacy_mail_account(data: dict) -> dict | None:
+    """L'account della 0.7 (chiavi piatte mail_*) come primo della lista.
+
+    L'id dipende dall'indirizzo, così è lo stesso a ogni avvio finché il
+    file non viene salvato con la lista nuova (le chiavi vecchie spariscono
+    al primo salvataggio, come tutte quelle che non sono nei predefiniti).
+    La password resta dov'era: nel portachiavi la chiave è già l'indirizzo.
+    """
+    address = data.get("mail_address")
+    host = data.get("mail_host")
+    if not (isinstance(address, str) and address.strip()
+            and isinstance(host, str) and host.strip()):
+        return None
+    address = address.strip()
+    try:
+        port = int(data.get("mail_port") or 993)
+    except (TypeError, ValueError):
+        port = 993
+    security = data.get("mail_security")
+    preset = data.get("mail_preset")
+    username = data.get("mail_username")
+    return {
+        "id": "m" + hashlib.sha1(address.lower().encode()).hexdigest()[:8],
+        "name": address,
+        "preset": preset if isinstance(preset, str) and preset else "custom",
+        "address": address,
+        "username": username.strip() if isinstance(username, str) else "",
+        "host": host.strip(),
+        "port": port,
+        "security": security if security in ("tls", "starttls") else "tls",
+    }
 
 
 def _coerce_setting(value: Any, default: Any) -> Any:

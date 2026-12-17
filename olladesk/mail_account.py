@@ -2,10 +2,15 @@
 portachiavi, prova della connessione ed errori spiegati all'utente.
 
 Senza Qt: la pagina «Posta» delle Impostazioni (widgets/settings_dialog.py)
-e il motore lo usano entrambi. Un account solo (scelta del 2026-12-15).
+e il motore lo usano entrambi. Dalla 0.8 più account in
+`settings["mail_accounts"]` (lista di dict, vedi `config.DEFAULT_SETTINGS`)
+con un predefinito in `settings["mail_default"]`; la password è nel
+portachiavi per indirizzo, quindi due account non possono avere lo stesso
+indirizzo.
 """
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 
 from . import secrets_store
@@ -45,28 +50,131 @@ def preset(key: str) -> Preset | None:
     return next((p for p in PRESETS if p.key == key), None)
 
 
-def account_from_settings(s: dict, password: str | None = None) -> Account | None:
-    """L'account configurato, con la password del portachiavi (o quella data).
+_SECURITY = ("tls", "starttls")
 
-    None se manca qualcosa: indirizzo, server o password."""
-    address = str(s.get("mail_address") or "").strip()
-    host = str(s.get("mail_host") or "").strip()
-    if not address or not host:
+
+class DuplicateAddress(ValueError):
+    """Un altro account ha già questo indirizzo (la password nel portachiavi
+    è per indirizzo: due account la sovrascriverebbero a vicenda)."""
+
+
+def new_id() -> str:
+    return "m" + uuid.uuid4().hex[:8]
+
+
+def _clean(e: object) -> dict | None:
+    """Una voce di mail_accounts ripulita, None se inservibile.
+
+    settings.json si può scrivere a mano: tipi sbagliati diventano i valori
+    predefiniti invece di far fallire l'avvio."""
+    if not isinstance(e, dict):
         return None
-    if password is None:
-        password = secrets_store.load_mail_password(address)
-    if not password:
+    def text(key: str) -> str:
+        v = e.get(key)
+        return v.strip() if isinstance(v, str) else ""
+    aid, address, host = text("id"), text("address"), text("host")
+    if not aid or not address or not host:
         return None
-    security = s.get("mail_security") if s.get("mail_security") in ("tls", "starttls") else "tls"
     try:
-        port = int(s.get("mail_port") or 993)
+        port = int(e.get("port") or 993)
     except (TypeError, ValueError):
         port = 993
-    return Account(address, host, password=password, port=port, security=security,
-                   username=str(s.get("mail_username") or "").strip())
+    if not 0 < port < 65536:
+        port = 993
+    security = e.get("security") if e.get("security") in _SECURITY else "tls"
+    return {"id": aid, "name": text("name") or address, "preset": text("preset") or "custom",
+            "address": address, "username": text("username"), "host": host,
+            "port": port, "security": security}
+
+
+def entries(s: dict) -> list[dict]:
+    """Gli account configurati, ripuliti; id e indirizzi ripetuti tolti
+    (resta il primo)."""
+    out: list[dict] = []
+    ids: set[str] = set()
+    addresses: set[str] = set()
+    raw = s.get("mail_accounts")
+    for e in raw if isinstance(raw, list) else []:
+        c = _clean(e)
+        if c is None or c["id"] in ids or c["address"].lower() in addresses:
+            continue
+        ids.add(c["id"])
+        addresses.add(c["address"].lower())
+        out.append(c)
+    return out
+
+
+def entry(s: dict, account_id: str) -> dict | None:
+    return next((e for e in entries(s) if e["id"] == account_id), None)
+
+
+def default_entry(s: dict) -> dict | None:
+    """L'account predefinito: quello di mail_default o, se non c'è più, il primo."""
+    all_ = entries(s)
+    return next((e for e in all_ if e["id"] == s.get("mail_default")), all_[0] if all_ else None)
+
+
+def put_entry(s: dict, e: dict, make_default: bool = False) -> dict:
+    """Aggiunge o sostituisce (per id) un account in `s`, che modifica.
+
+    DuplicateAddress se un altro account ha lo stesso indirizzo. Il primo
+    account diventa il predefinito."""
+    c = _clean(e)
+    if c is None:
+        raise ValueError("account without id, address or server")
+    all_ = entries(s)
+    if any(o["id"] != c["id"] and o["address"].lower() == c["address"].lower() for o in all_):
+        raise DuplicateAddress(c["address"])
+    for i, o in enumerate(all_):
+        if o["id"] == c["id"]:
+            all_[i] = c
+            break
+    else:
+        all_.append(c)
+    s["mail_accounts"] = all_
+    if make_default or not any(o["id"] == s.get("mail_default") for o in all_):
+        s["mail_default"] = c["id"] if make_default else all_[0]["id"]
+    return c
+
+
+def remove_entry(s: dict, account_id: str) -> dict | None:
+    """Toglie un account da `s` e ne restituisce la voce (per togliere anche
+    la password dal portachiavi). Se era il predefinito, lo diventa il primo
+    rimasto."""
+    all_ = entries(s)
+    gone = next((e for e in all_ if e["id"] == account_id), None)
+    if gone is None:
+        return None
+    rest = [e for e in all_ if e["id"] != account_id]
+    s["mail_accounts"] = rest
+    if s.get("mail_default") == account_id or not rest:
+        s["mail_default"] = rest[0]["id"] if rest else ""
+    return gone
+
+
+def account_from_entry(e: dict | None, password: str | None = None) -> Account | None:
+    """L'Account di una voce, con la password del portachiavi (o quella data).
+    None se manca qualcosa: indirizzo, server o password."""
+    c = _clean(e)
+    if c is None:
+        return None
+    if password is None:
+        password = secrets_store.load_mail_password(c["address"])
+    if not password:
+        return None
+    return Account(c["address"], c["host"], password=password, port=c["port"],
+                   security=c["security"], username=c["username"])
+
+
+def account_from_settings(s: dict, password: str | None = None,
+                          account_id: str | None = None) -> Account | None:
+    """L'account indicato o il predefinito, pronto per collegarsi."""
+    e = entry(s, account_id) if account_id else default_entry(s)
+    return account_from_entry(e, password)
 
 
 def configured(s: dict) -> bool:
+    """C'è un account predefinito con la password nel portachiavi."""
     return account_from_settings(s) is not None
 
 

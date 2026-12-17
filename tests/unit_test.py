@@ -4856,17 +4856,17 @@ def test_mail_account_settings_and_errors():
     assert mail_account.preset("proton").port == 1143
     assert mail_account.preset("proton").security == "starttls"
     assert mail_account.preset("nessuno") is None
-    for k in ("mail_preset", "mail_address", "mail_username", "mail_host", "mail_port",
-              "mail_security"):
-        assert k in config.DEFAULT_SETTINGS
+    assert config.DEFAULT_SETTINGS["mail_accounts"] == []
+    assert config.DEFAULT_SETTINGS["mail_default"] == ""
     assert not any("password" in k for k in config.DEFAULT_SETTINGS if k.startswith("mail"))
 
     fake = _FakeKeyring()
     orig = secrets_store._keyring
     secrets_store._keyring = lambda: fake
     try:
-        s = {**config.DEFAULT_SETTINGS, "mail_preset": "gmail", "mail_address": "Io@Gmail.com",
-             "mail_host": "imap.gmail.com"}
+        gm = {"id": "g", "preset": "gmail", "address": "Io@Gmail.com",
+              "host": "imap.gmail.com"}
+        s = {**config.DEFAULT_SETTINGS, "mail_accounts": [gm], "mail_default": "g"}
         assert mail_account.account_from_settings(s) is None      # niente password
         assert not mail_account.configured(s)
         assert secrets_store.save_mail_password("io@gmail.com", "app-pw")
@@ -4876,10 +4876,12 @@ def test_mail_account_settings_and_errors():
         assert acc.security == "tls" and acc.login == "Io@Gmail.com"
         assert mail_account.configured(s)
         # valori strani dal file: ripiego sicuro
-        odd = {**s, "mail_security": "none", "mail_port": "x", "mail_username": " utente "}
+        odd = {**s, "mail_accounts": [{**gm, "security": "none", "port": "x",
+                                         "username": " utente "}]}
         acc = mail_account.account_from_settings(odd)
         assert acc.security == "tls" and acc.port == 993 and acc.login == "utente"
-        assert mail_account.account_from_settings({**s, "mail_host": ""}) is None
+        assert mail_account.account_from_settings(
+            {**s, "mail_accounts": [{**gm, "host": ""}]}) is None
         assert secrets_store.save_mail_password("io@gmail.com", "")
         assert not fake.store
     finally:
@@ -4905,6 +4907,104 @@ def test_mail_account_settings_and_errors():
     assert ex("boh", other) == "Errore del server di posta: boh"
 
 
+def test_mail_accounts_list_and_migration():
+    """Più account (0.8, A1): lista ripulita, predefinito, niente indirizzi
+    doppi, account della 0.7 migrato una volta con la sua password, gli altri
+    account conservati dalla pagina Posta."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config, mail_account, secrets_store
+    from olladesk.widgets.settings_dialog import SettingsDialog
+
+    a = {"id": "a", "address": "uno@esempio.it", "host": "imap.esempio.it"}
+    b = {"id": "b", "address": "due@esempio.it", "host": "imap.esempio.it", "port": 143,
+         "security": "starttls", "name": "Lavoro"}
+    s = {"mail_accounts": [a, "rotto", {"id": "c", "address": "UNO@esempio.it", "host": "x"},
+                           {**b}, {"id": "b", "address": "tre@x.it", "host": "x"}, {"id": "d"}],
+         "mail_default": "b"}
+    got = mail_account.entries(s)
+    assert [e["id"] for e in got] == ["a", "b"]        # voce rotta, indirizzo e id doppi via
+    assert got[0]["name"] == "uno@esempio.it" and got[0]["port"] == 993
+    assert got[0]["preset"] == "custom" and got[1]["name"] == "Lavoro"
+    assert mail_account.default_entry(s)["id"] == "b"
+    assert mail_account.default_entry({**s, "mail_default": "sparito"})["id"] == "a"
+    assert mail_account.default_entry({}) is None
+
+    t: dict = {}
+    mail_account.put_entry(t, a)
+    assert t["mail_default"] == "a"                     # il primo è il predefinito
+    mail_account.put_entry(t, b)
+    assert t["mail_default"] == "a" and len(t["mail_accounts"]) == 2
+    mail_account.put_entry(t, {**b, "host": "imap2.esempio.it"}, make_default=True)
+    assert t["mail_default"] == "b" and mail_account.entry(t, "b")["host"] == "imap2.esempio.it"
+    try:
+        mail_account.put_entry(t, {"id": "z", "address": "Uno@Esempio.it", "host": "h"})
+        raise AssertionError("indirizzo doppio accettato")
+    except mail_account.DuplicateAddress:
+        pass
+    assert mail_account.remove_entry(t, "b")["address"] == "due@esempio.it"
+    assert t["mail_default"] == "a" and mail_account.remove_entry(t, "b") is None
+    mail_account.remove_entry(t, "a")
+    assert t == {"mail_accounts": [], "mail_default": ""}
+    assert mail_account.new_id() != mail_account.new_id()
+
+    fake = _FakeKeyring()
+    orig = secrets_store._keyring
+    secrets_store._keyring = lambda: fake
+    try:
+        secrets_store.save_mail_password("due@esempio.it", "pw-b")
+        acc = mail_account.account_from_settings(s, account_id="b")
+        assert acc.login == "due@esempio.it" and acc.port == 143 and acc.password == "pw-b"
+        assert mail_account.account_from_settings(s, account_id="a") is None  # senza password
+
+        with _isolated_config():
+            path = config.config_dir() / "settings.json"
+            path.write_text(json.dumps({"mail_preset": "gmail", "mail_address": "Io@Gmail.com",
+                                        "mail_username": "", "mail_host": "imap.gmail.com",
+                                        "mail_port": 993, "mail_security": "tls"}))
+            secrets_store.save_mail_password("io@gmail.com", "app-pw")
+            first = config.load_settings()
+            assert first["mail_accounts"] == [{
+                "id": first["mail_default"], "name": "Io@Gmail.com", "preset": "gmail",
+                "address": "Io@Gmail.com", "username": "", "host": "imap.gmail.com",
+                "port": 993, "security": "tls"}]
+            assert config.load_settings()["mail_default"] == first["mail_default"]  # stabile
+            assert mail_account.account_from_settings(first).password == "app-pw"
+            assert not any(k in first for k in ("mail_address", "mail_host", "mail_preset"))
+            assert config.save_settings(first)
+            raw = json.loads(path.read_text())
+            assert "mail_address" not in raw and raw["mail_accounts"] == first["mail_accounts"]
+            # tolto l'account, le chiavi vecchie non lo fanno tornare
+            path.write_text(json.dumps({"mail_accounts": [], "mail_address": "Io@Gmail.com",
+                                        "mail_host": "imap.gmail.com"}))
+            assert config.load_settings()["mail_accounts"] == []
+
+        # la pagina Posta modifica il predefinito e lascia gli altri
+        app = QApplication.instance() or QApplication([])
+        with _isolated_config():
+            two = {**config.DEFAULT_SETTINGS, "mail_accounts": [a, b], "mail_default": "b"}
+            dlg = SettingsDialog(two, lambda: [], "dark", "?")
+            try:
+                assert dlg.mail_address_edit.text() == "due@esempio.it"
+                assert dlg.mail_port_spin.value() == 143
+                dlg.mail_user_edit.setText("utente")
+                out = dlg.collect_settings()
+                assert [e["id"] for e in out["mail_accounts"]] == ["a", "b"]
+                assert out["mail_default"] == "b"
+                assert mail_account.entry(out, "b")["username"] == "utente"
+                assert mail_account.entry(out, "b")["name"] == "Lavoro"
+                assert mail_account.entry(out, "a") == mail_account.entries({"mail_accounts": [a]})[0]
+                dlg._remove_mail()
+                out = dlg.collect_settings()
+                assert [e["id"] for e in out["mail_accounts"]] == ["a"]
+                assert out["mail_default"] == "a"
+            finally:
+                dlg.deleteLater()
+                app.processEvents()
+    finally:
+        secrets_store._keyring = orig
+
+
 def test_settings_mail_page():
     """Pagina «Posta»: modelli che compilano il server, password nel
     portachiavi e mai in settings.json, prova della connessione nel worker,
@@ -4914,7 +5014,7 @@ def test_settings_mail_page():
 
     from PySide6.QtWidgets import QApplication
 
-    from olladesk import config, mail, secrets_store
+    from olladesk import config, mail, mail_account, secrets_store
     from olladesk.widgets.settings_dialog import SettingsDialog
 
     app = QApplication.instance() or QApplication([])
@@ -4939,7 +5039,7 @@ def test_settings_mail_page():
             try:
                 assert dlg.mail_preset_combo.currentData() == ""
                 assert not dlg.mail_address_edit.isEnabled()
-                assert dlg.collect_settings()["mail_address"] == ""
+                assert dlg.collect_settings()["mail_accounts"] == []
                 # Gmail: server compilato e bloccato, aiuto con il link
                 dlg.mail_preset_combo.setCurrentIndex(dlg.mail_preset_combo.findData("gmail"))
                 assert dlg.mail_host_edit.text() == "imap.gmail.com"
@@ -4968,8 +5068,10 @@ def test_settings_mail_page():
             finally:
                 dlg.deleteLater()
             saved = config.load_settings()
-            assert saved["mail_preset"] == "gmail" and saved["mail_address"] == srv.USER
-            assert saved["mail_host"] == "imap.gmail.com" and saved["mail_port"] == 993
+            acc = mail_account.default_entry(saved)
+            assert len(saved["mail_accounts"]) == 1 and saved["mail_default"] == acc["id"]
+            assert acc["preset"] == "gmail" and acc["address"] == srv.USER
+            assert acc["host"] == "imap.gmail.com" and acc["port"] == 993
             raw = (config.config_dir() / "settings.json").read_text()
             assert srv.PASSWORD not in raw and "sbagliata" not in raw
             assert fake.store == {("olladesk", "mail:" + srv.USER): srv.PASSWORD}
@@ -4989,7 +5091,7 @@ def test_settings_mail_page():
             finally:
                 dlg.deleteLater()
             saved = config.load_settings()
-            assert saved["mail_address"] == "" and saved["mail_preset"] == ""
+            assert saved["mail_accounts"] == [] and saved["mail_default"] == ""
             assert fake.store == {}
 
         # senza portachiavi la pagina resta spenta

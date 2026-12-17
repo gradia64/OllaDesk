@@ -1061,8 +1061,9 @@ try:
     engine.delete_chat(cm0)
 
     secrets_store.save_mail_password(FakeImap.USER, FakeImap.PASSWORD)
-    engine.set_settings({**engine.settings, "mail_preset": "gmail", "mail_address": FakeImap.USER,
-                         "mail_host": "imap.gmail.com", "mail_port": 993})
+    engine.set_settings({**engine.settings, "mail_default": "m1", "mail_accounts": [
+        {"id": "m1", "preset": "gmail", "address": FakeImap.USER, "host": "imap.gmail.com",
+         "port": 993}]})
     assert engine.mail_available()
     n0 = len(payloads)
     cm = engine.send(None, "guarda la casella", "finto", mail=True,
