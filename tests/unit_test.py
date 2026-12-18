@@ -4668,6 +4668,85 @@ def test_mail_mark_read_confirmed():
         srv.close()
 
 
+def test_mail_drafts_append():
+    """B1: la bozza va solo nella cartella Bozze (attributo \\Drafts o nome),
+    con APPEND e il flag \\Draft; nessuna cartella creata; intestazioni
+    senza a capo; testo semplice UTF-8; niente SMTP."""
+    import email
+    import email.policy
+    import imaplib
+
+    import pytest
+
+    from olladesk import mail
+
+    def box(srv):
+        acc = mail.Account(srv.USER, "mail.example.com", password=srv.PASSWORD)
+        return mail.Mailbox(acc, connect=lambda: imaplib.IMAP4("127.0.0.1", srv.port, timeout=5))
+
+    msg = mail.build_draft("utente@example.com", "Marco <marco@example.org>, z@y.org",
+                           "Re: Cena di Natale", "Ciao Marco,\nci sarò. Città bella!",
+                           cc=["Anna <anna@example.it>"], in_reply_to="<a@b>", references="<x@y>  <a@b>")
+    assert msg["From"] == "utente@example.com" and msg["Cc"] == "Anna <anna@example.it>"
+    assert msg["To"] == "Marco <marco@example.org>, z@y.org"
+    assert msg["In-Reply-To"] == "<a@b>" and msg["References"] == "<x@y> <a@b>"
+    assert msg["Message-ID"].endswith("@example.com>") and msg["Date"]
+    assert msg.get_content_type() == "text/plain" and "Città" in msg.get_content()
+    for bad in (dict(to="m@x.it\nBcc: spia@x.it"), dict(to="non un indirizzo"), dict(to=""),
+                dict(subject="ciao\r\nBcc: spia@x.it"), dict(body="  "),
+                dict(to=[f"u{i}@x.it" for i in range(mail.MAX_RECIPIENTS + 1)])):
+        args = dict(to="m@x.it", subject="s", body="testo") | bad
+        with pytest.raises(mail.MailError):
+            mail.build_draft("utente@example.com", args["to"], args["subject"], args["body"])
+
+    # Gmail: la cartella con \\Drafts, qualunque sia il nome
+    srv = _mail_server()
+    mb = box(srv)
+    try:
+        assert mb.drafts_folder() == "[Gmail]/Bozze"
+        assert srv.written() == []                       # trovarla non scrive nulla
+        out = mb.save_draft(msg)
+        assert out["folder"] == "[Gmail]/Bozze" and out["uid"] == "1"
+        assert out["message_id"] == msg["Message-ID"]
+        [(folder, flags, raw)] = srv.appended
+        assert folder == "[Gmail]/Bozze" and flags == "(\\Draft)"
+        back = email.message_from_bytes(raw, policy=email.policy.default)
+        assert back["Subject"] == "Re: Cena di Natale" and "ci sarò" in back.get_content()
+        assert b"\r\n" in raw                              # righe CRLF per IMAP
+        writes = srv.written()
+        assert len(writes) == 1 and writes[0].startswith('APPEND "[Gmail]/Bozze" (\\Draft)'), writes
+        assert not any(c.split()[0] in ("CREATE", "STORE", "EXPUNGE") for c in srv.commands)
+    finally:
+        mb.close()
+        srv.close()
+
+    # senza attributo: per nome, anche con il separatore «.» e senza UTF8
+    srv = _mail_server(gmail=False, utf8=False, drafts="INBOX.Entwürfe", drafts_attr=False)
+    mb = box(srv)
+    try:
+        assert mb.save_draft(msg)["folder"] == "INBOX.Entwürfe"
+        assert srv.appended[0][0] == "INBOX.Entwürfe"
+    finally:
+        mb.close()
+        srv.close()
+
+    # nessuna cartella Bozze: errore chiaro, nessuna creata, niente APPEND
+    srv = _mail_server(gmail=False, drafts=None)
+    mb = box(srv)
+    try:
+        with pytest.raises(mail.MailError, match="no Drafts folder"):
+            mb.save_draft(msg)
+        assert srv.written() == [] and srv.appended == []
+    finally:
+        mb.close()
+        srv.close()
+
+    # sola lettura per tutto il resto: APPEND resta fuori da _cmd
+    assert "APPEND" not in mail.ALLOWED_COMMANDS
+    import inspect
+    assert "smtplib" not in inspect.getsource(mail)
+
+
 def test_mail_attachment_refused_fetch():
     """FETCH rifiutato dal server: read_mail_attachment dice che il server ha
     rifiutato, non «search again», che manderebbe il modello a ripetere
@@ -5068,7 +5147,7 @@ def test_settings_mail_page():
                 d.password_edit.setText(srv.PASSWORD)
                 d.test_connection()
                 wait(d)
-                assert d.status.text().startswith("✓ Connessione riuscita: 3 cartelle"), \
+                assert d.status.text().startswith("✓ Connessione riuscita: 4 cartelle"), \
                     d.status.text()
                 assert "tutta la posta" in d.status.text()
                 assert srv.written() == [] and fake.store == {}   # niente prima di «Salva»

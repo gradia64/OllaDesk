@@ -102,11 +102,17 @@ class FakeImap:
     PASSWORD = "password-di-prova"
 
     def __init__(self, gmail: bool = True, all_name: str = "[Gmail]/Tutti i messaggi",
-                 utf8: bool = True):
+                 utf8: bool = True, drafts: str | None = "[Gmail]/Bozze",
+                 drafts_attr: bool = True):
         self.gmail = gmail
         self.utf8 = utf8
         self.all_name = all_name
         self.folders: list[str] = ["INBOX"]
+        # cartella Bozze (0.8): con l'attributo \\Drafts o solo per nome;
+        # None = nessuna. Le bozze salvate con APPEND finiscono in `appended`
+        self.drafts = drafts
+        self.drafts_attr = drafts_attr
+        self.appended: list[tuple[str, str, bytes]] = []   # cartella, flag, messaggio
         self.messages: list[Msg] = []
         self.commands: list[str] = []
         self._next_uid: dict[str, int] = {}
@@ -181,6 +187,16 @@ class FakeImap:
                 cmd, _, args = rest.partition(" ")
                 cmd = cmd.upper()
                 self.commands.append(f"{cmd} {args}".strip() if cmd != "LOGIN" else "LOGIN ***")
+                # literal semplice «{N}» o, con UTF8=ACCEPT, «UTF8 (~{N}» + «)»
+                lit = re.search(r"(?:UTF8 \(~)?\{(\d+)\}$", text)
+                if cmd == "APPEND" and lit:
+                    send("+ pronto")
+                    f.flush()
+                    data = f.read(int(lit.group(1)))
+                    f.readline()                    # CRLF dopo il literal
+                    send(self._append(tag, re.sub(r"\s*(?:UTF8 \(~)?\{\d+\}$", "", args), data))
+                    f.flush()
+                    continue
                 if not self._handle(tag, cmd, args, state, send):
                     f.flush()
                     return
@@ -192,6 +208,23 @@ class FakeImap:
                 conn.close()
             except OSError:
                 pass
+
+    def _append(self, tag, args, data: bytes) -> str:
+        toks = _tokens(args)
+        folder = toks[0] if toks else ""
+        if not self.utf8:   # nome in UTF-7 modificato, come in EXAMINE
+            folder = re.sub(r"&([A-Za-z0-9+,]*)-", lambda m: "&" if not m.group(1) else
+                            base64.b64decode(m.group(1).replace(",", "/") + "=" * (-len(m.group(1)) % 4))
+                            .decode("utf-16-be"), folder)
+        flags = next((t for t in toks if t.startswith("(")), "")
+        if folder not in self.folders and folder != self.drafts:
+            return f"{tag} NO [TRYCREATE] Unknown mailbox"
+        self.appended.append((folder, flags, data))
+        if folder not in self.folders:
+            self.folders.append(folder)
+        m = self.add(data, folder)
+        m.flags.update(f for f in flags.strip("()").split() if f)
+        return f"{tag} OK [APPENDUID 1 {m.uid}] done"
 
     def _caps(self) -> str:
         caps = "IMAP4rev1 UIDPLUS ENABLE" + (" UTF8=ACCEPT" if self.utf8 else "")
@@ -215,7 +248,11 @@ class FakeImap:
         elif cmd == "LIST":
             send('* LIST (\\HasNoChildren) "/" "INBOX"')
             for name in self.folders[1:]:
-                send(f'* LIST (\\HasNoChildren) "/" "{self._name(name, state)}"')
+                if name != self.drafts:
+                    send(f'* LIST (\\HasNoChildren) "/" "{self._name(name, state)}"')
+            if self.drafts:
+                attr = "\\Drafts \\HasNoChildren" if self.drafts_attr else "\\HasNoChildren"
+                send(f'* LIST ({attr}) "/" "{self._name(self.drafts, state)}"')
             if self.gmail:
                 send('* LIST (\\Noselect \\HasChildren) "/" "[Gmail]"')
                 send(f'* LIST (\\All \\HasNoChildren) "/" "{self._name(self.all_name, state)}"')

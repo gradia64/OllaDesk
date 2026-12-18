@@ -1,14 +1,20 @@
-"""Posta in sola lettura via IMAP, per i tool della posta (`mail_tools`).
+"""Posta via IMAP, per i tool della posta (`mail_tools`).
 
 Solo libreria standard. Il modello cerca e legge i messaggi dell'account
-configurato; non può inviare, spostare, cancellare né segnare come letto.
+configurato; non può inviare, spostare né cancellare.
 
 Sola lettura davvero, non per convenzione:
 - i comandi passano da `_Session._cmd`, che accetta solo quelli di lettura
   (`ALLOWED_COMMANDS`): niente STORE, COPY, MOVE, EXPUNGE, APPEND, CREATE…;
 - le cartelle si aprono con EXAMINE (``select(readonly=True)``);
 - i messaggi si scaricano con BODY.PEEK: non diventano «letti»;
-- non c'è codice SMTP.
+- non c'è codice SMTP: nulla parte da qui.
+
+Due sole scritture, fuori da `_cmd` e sempre dopo la conferma
+dell'utente: il flag ``\\Seen`` di un messaggio (`mark_seen`, 0.7) e una
+bozza nella cartella Bozze (`save_draft`, 0.8), con APPEND e il flag
+``\\Draft``. La bozza resta nella casella: la invia l'utente, se vuole, dal
+suo programma di posta.
 
 Gmail (capacità ``X-GM-EXT-1``): la ricerca usa la sua sintassi
 (``X-GM-RAW``), la cartella predefinita è quella con l'attributo ``\\All``
@@ -33,9 +39,11 @@ import re
 import socket
 import ssl
 import threading
+import time
 from dataclasses import dataclass, field
 from email.header import decode_header, make_header
-from email.utils import parsedate_to_datetime
+from email.message import EmailMessage
+from email.utils import formatdate, getaddresses, make_msgid, parsedate_to_datetime
 
 TIMEOUT = 30                  # secondi per ogni operazione di rete
 MAX_RESULTS = 15              # risultati di una ricerca
@@ -53,6 +61,12 @@ ALLOWED_COMMANDS = frozenset({
     "CAPABILITY", "LOGIN", "AUTHENTICATE", "STARTTLS", "ENABLE", "LIST", "EXAMINE",
     "SELECT", "SEARCH", "FETCH", "UID", "NOOP", "LOGOUT",
 })
+
+# cartella Bozze senza l'attributo \\Drafts (RFC 6154): per nome, ultima parte
+DRAFTS_NAMES = ("drafts", "draft", "bozze", "brouillons", "entwürfe", "borradores")
+MAX_RECIPIENTS = 20
+MAX_SUBJECT = 300
+MAX_DRAFT_BODY = 100_000
 
 SECURITY = ("tls", "starttls", "none")   # "none" solo verso questo computer
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
@@ -456,6 +470,39 @@ class _Session:
         if typ != "OK":
             raise MailError("the server refused to mark the message as read")
 
+    def drafts_folder(self) -> str:
+        """La cartella Bozze: quella con l'attributo \\Drafts (Gmail la chiama
+        «[Gmail]/Bozze» o con il nome della sua lingua), altrimenti la prima
+        con un nome noto. Nessuna cartella si crea: senza, un errore."""
+        folders = self.list_folders()
+        for name, attrs in folders:
+            if "\\drafts" in attrs.lower().split():
+                return name
+        for name, attrs in folders:
+            if "\\noselect" in attrs.lower().split():
+                continue
+            last = re.split(r"[/.]", name)[-1].strip().lower()
+            if last in DRAFTS_NAMES:
+                return name
+        raise MailError("no Drafts folder in this mailbox: create one in your mail program")
+
+    def append_draft(self, folder: str, data: bytes) -> str:
+        """La seconda scrittura: APPEND di una bozza nella cartella Bozze,
+        sempre con il flag \\Draft, dopo la conferma dell'utente
+        (mail_tools). Restituisce l'uid della bozza, se il server lo dice
+        (UIDPLUS), altrimenti ""."""
+        name = folder if self.utf8 else utf7_encode(folder)
+        try:
+            typ, data_ = self._raw("append", quote(name), "(\\Draft)",
+                                   imaplib.Time2Internaldate(time.time()), data)
+        except imaplib.IMAP4.error as e:
+            raise MailError(f"the server refused to save the draft: {_text(e)}") from None
+        if typ != "OK":
+            raise MailError("the server refused to save the draft")
+        m = re.search(rb"APPENDUID \d+ (\d+)", b" ".join(
+            x for x in (data_ or []) if isinstance(x, bytes)))
+        return m.group(1).decode() if m else ""
+
     def close(self):
         with self._lock:
             imap, self.imap = self.imap, None
@@ -705,6 +752,18 @@ class Mailbox:
         folder = (folder or "").strip() or self.default_folder
         s.mark_seen(folder, str(uid or "").strip())
 
+    def drafts_folder(self) -> str:
+        self._s.ensure()
+        return self._s.drafts_folder()
+
+    def save_draft(self, msg: EmailMessage) -> dict:
+        """Salva `msg` (da `build_draft`) nella cartella Bozze. Nulla parte."""
+        s = self._s
+        s.ensure()
+        folder = s.drafts_folder()
+        uid = s.append_draft(folder, msg.as_bytes(policy=email.policy.SMTP))
+        return {"folder": folder, "uid": uid, "message_id": msg["Message-ID"]}
+
     def _fetch(self, uids: list[str]) -> dict:
         """uid → (messaggio, metadati). Messaggi enormi: intestazioni e
         l'inizio del corpo, non decine di MB di allegati."""
@@ -752,6 +811,61 @@ class Mailbox:
 
     def abort(self):
         self._s.abort()
+
+
+# --------------------------------------------------------------------- bozze
+
+def _addresses(value, field_name: str) -> list[str]:
+    """Indirizzi di To o Cc (stringa con virgole o elenco) → elenco pulito.
+    Niente a capo né caratteri di controllo: in un'intestazione
+    aggiungerebbero altre intestazioni."""
+    items = value if isinstance(value, (list, tuple)) else [value or ""]
+    raw = [str(x) for x in items if str(x or "").strip()]
+    if any(re.search(r"[\x00-\x1f\x7f]", x) for x in raw):
+        raise MailError(f"{field_name}: line breaks are not allowed")
+    out = []
+    for name, addr in getaddresses(raw):
+        addr = addr.strip()
+        if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+", addr):
+            raise MailError(f"{field_name}: {addr or name or '?'!r} is not an e-mail address")
+        out.append(f"{clean(name)} <{addr}>" if name.strip() else addr)
+    if len(out) > MAX_RECIPIENTS:
+        raise MailError(f"{field_name}: at most {MAX_RECIPIENTS} addresses")
+    return out
+
+
+def build_draft(sender: str, to, subject: str, body: str, cc=(),
+                in_reply_to: str = "", references: str = "") -> EmailMessage:
+    """Il messaggio di una bozza: testo semplice UTF-8, mittente l'indirizzo
+    dell'account, Date e Message-ID nuovi. Niente HTML né allegati."""
+    to_list = _addresses(to, "to")
+    cc_list = _addresses(cc, "cc")
+    if not to_list:
+        raise MailError("to: at least one recipient is needed")
+    subject = str(subject or "")
+    if re.search(r"[\x00-\x1f\x7f]", subject):
+        raise MailError("subject: line breaks are not allowed")
+    subject = subject.strip()[:MAX_SUBJECT]
+    body = str(body or "").replace("\r\n", "\n")
+    if not body.strip():
+        raise MailError("body: the draft has no text")
+    if len(body) > MAX_DRAFT_BODY:
+        raise MailError(f"body: at most {MAX_DRAFT_BODY} characters")
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = ", ".join(to_list)
+    if cc_list:
+        msg["Cc"] = ", ".join(cc_list)
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    domain = sender.rpartition("@")[2] or None
+    msg["Message-ID"] = make_msgid(domain=domain)
+    for name, value in (("In-Reply-To", in_reply_to), ("References", references)):
+        value = " ".join(str(value or "").split())
+        if value:
+            msg[name] = value
+    msg.set_content(body, charset="utf-8", cte="quoted-printable")
+    return msg
 
 
 def _fetched(data):
