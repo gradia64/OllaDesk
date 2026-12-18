@@ -24,6 +24,8 @@ altri server.
 from __future__ import annotations
 
 from .i18n import _
+from email.utils import getaddresses
+
 from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, build_draft,
                    reply_fields)
 from .tools import Tool, ToolError
@@ -142,6 +144,24 @@ def draft_preview(box_name: str, msg, reply: dict | None) -> str:
             subject=reply.get("subject") or "?", sender=reply.get("from") or "?"))
     lines += ["", msg.get_content().rstrip()]
     return "\n".join(lines)
+
+
+def new_recipients(msg, reply: dict | None) -> tuple[str, ...]:
+    """Destinatari della bozza che la mail a cui risponde non contiene (B4).
+
+    Una mail di phishing può chiedere di mandare dati a un indirizzo scritto
+    nel testo: la bozza non parte da sola, ma chi la invia senza guardare li
+    manderebbe. Per una mail nuova non c'è nulla con cui confrontare (i
+    destinatari li ha chiesti l'utente): niente avviso."""
+    if reply is None:
+        return ()
+    known = set(reply.get("addresses") or ())
+    out = []
+    for _name, addr in getaddresses([msg["To"] or "", msg["Cc"] or ""]):
+        a = addr.strip().lower()
+        if a and a not in known and a not in out:
+            out.append(a)
+    return tuple(out)
 
 
 def make_tools(account: Account, read_log: list[str] | None = None,
@@ -292,7 +312,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         except MailError as e:
             raise ToolError(str(e)) from None
         name = box_name or account.address
-        if not confirm(Change("draft", name, Path(), diff=draft_preview(name, msg, reply))):
+        if not confirm(Change("draft", name, Path(), diff=draft_preview(name, msg, reply),
+                              new_recipients=new_recipients(msg, reply))):
             raise ToolError("the user did not allow saving this draft: nothing was saved. "
                             "Do not try again in this answer unless the user asks.")
         try:

@@ -592,29 +592,29 @@ msgstr ""
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr ""
 
-#: olladesk/mail_tools.py:135
+#: olladesk/mail_tools.py:137
 #: olladesk/widgets/chat_area.py:919
 #: olladesk/web/app.js:727
 #, python-brace-format
 msgid "Casella: {name}"
 msgstr ""
 
-#: olladesk/mail_tools.py:136
+#: olladesk/mail_tools.py:138
 #, python-brace-format
 msgid "A: {to}"
 msgstr ""
 
-#: olladesk/mail_tools.py:138
+#: olladesk/mail_tools.py:140
 #, python-brace-format
 msgid "Cc: {cc}"
 msgstr ""
 
-#: olladesk/mail_tools.py:139
+#: olladesk/mail_tools.py:141
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
 
-#: olladesk/mail_tools.py:141
+#: olladesk/mail_tools.py:143
 #, python-brace-format
 msgid "In risposta a: «{subject}» — {sender}"
 msgstr ""
@@ -1873,7 +1873,7 @@ msgid "Porta:"
 msgstr ""
 
 #: olladesk/widgets/companion_dialog.py:116
-#: olladesk/widgets/message.py:152
+#: olladesk/widgets/message.py:158
 msgid "Applica"
 msgstr ""
 
@@ -1910,7 +1910,7 @@ msgid "Chiudi"
 msgstr ""
 
 #: olladesk/widgets/companion_dialog.py:217
-#: olladesk/widgets/message.py:394
+#: olladesk/widgets/message.py:400
 #: olladesk/widgets/settings_dialog.py:647
 msgid "Copiato ✓"
 msgstr ""
@@ -2094,59 +2094,64 @@ msgstr ""
 
 #: olladesk/widgets/message.py:146
 #, python-brace-format
+msgid "⚠ Destinatari che non compaiono nella mail a cui rispondi: {addresses}. Una mail può chiedere di mandare dati a un indirizzo scritto nel testo: controlla che siano quelli che vuoi prima di salvare."
+msgstr ""
+
+#: olladesk/widgets/message.py:152
+#, python-brace-format
 msgid "Contiene {n} caratteri invisibili o di controllo, mostrati come ⟦U+…⟧: possono far sembrare il testo diverso da com'è. Se non sai perché ci sono, rifiuta."
 msgstr ""
 
-#: olladesk/widgets/message.py:154
+#: olladesk/widgets/message.py:160
 msgid "Rifiuta"
 msgstr ""
 
-#: olladesk/widgets/message.py:155
+#: olladesk/widgets/message.py:161
 msgid "Consenti per il resto della risposta"
 msgstr ""
 
-#: olladesk/widgets/message.py:156
+#: olladesk/widgets/message.py:162
 msgid "Applica questa modifica e le prossime di questa risposta senza chiedere di nuovo."
 msgstr ""
 
-#: olladesk/widgets/message.py:164
+#: olladesk/widgets/message.py:170
 msgid "Sposta nel cestino"
 msgstr ""
 
-#: olladesk/widgets/message.py:166
+#: olladesk/widgets/message.py:172
 msgid "Salva la bozza"
 msgstr ""
 
-#: olladesk/widgets/message.py:284
+#: olladesk/widgets/message.py:290
 #: olladesk/web/app.js:276
 msgid "🌐 Ricerca web"
 msgstr ""
 
-#: olladesk/widgets/message.py:350
+#: olladesk/widgets/message.py:356
 msgid "↶ Annulla le modifiche"
 msgstr ""
 
-#: olladesk/widgets/message.py:351
+#: olladesk/widgets/message.py:357
 msgid "Rimette i file com'erano prima di questa risposta"
 msgstr ""
 
-#: olladesk/widgets/message.py:368
+#: olladesk/widgets/message.py:374
 msgid "Copia messaggio"
 msgstr ""
 
-#: olladesk/widgets/message.py:394
+#: olladesk/widgets/message.py:400
 msgid "Copia"
 msgstr ""
 
-#: olladesk/widgets/message.py:394
+#: olladesk/widgets/message.py:400
 msgid "codice"
 msgstr ""
 
-#: olladesk/widgets/message.py:420
+#: olladesk/widgets/message.py:426
 msgid "📋  Copia messaggio"
 msgstr ""
 
-#: olladesk/widgets/message.py:422
+#: olladesk/widgets/message.py:428
 msgid "Seleziona tutto"
 msgstr ""
 
@@ -2160,20 +2165,20 @@ msgstr ""
 msgid "Il modello vuole spostare {path} in {target}"
 msgstr ""
 
-#: olladesk/widgets/message.py:475
-msgid "Pensiero"
-msgstr ""
-
-#: olladesk/widgets/message.py:475
-msgid "sta pensando…"
-msgstr ""
-
 #: olladesk/widgets/message.py:48
 #, python-brace-format
 msgid "Il modello vuole segnare come letta la mail {path}"
 msgstr ""
 
-#: olladesk/widgets/message.py:493
+#: olladesk/widgets/message.py:481
+msgid "Pensiero"
+msgstr ""
+
+#: olladesk/widgets/message.py:481
+msgid "sta pensando…"
+msgstr ""
+
+#: olladesk/widgets/message.py:499
 #, python-brace-format
 msgid "Il modello sta preparando uno strumento… ({secs} s). Se dura troppo, interrompi con ■."
 msgstr ""
@@ -2183,7 +2188,7 @@ msgstr ""
 msgid "Il modello vuole salvare una bozza nella casella {path} (non verrà inviata)"
 msgstr ""
 
-#: olladesk/widgets/message.py:506
+#: olladesk/widgets/message.py:512
 msgid "(nessuna risposta)"
 msgstr ""
 
@@ -2192,36 +2197,36 @@ msgstr ""
 msgid "Il modello vuole spostare nel cestino {path}"
 msgstr ""
 
-#: olladesk/widgets/message.py:532
+#: olladesk/widgets/message.py:538
 #, python-brace-format
 msgid "{name}: attende la tua conferma"
 msgstr ""
 
-#: olladesk/widgets/message.py:534
+#: olladesk/widgets/message.py:540
 #: olladesk/web/app.js:259
 #, python-brace-format
 msgid "{name} in corso…"
 msgstr ""
 
-#: olladesk/widgets/message.py:536
+#: olladesk/widgets/message.py:542
 #: olladesk/web/app.js:260
 #, python-brace-format
 msgid "Strumenti usati ({n})"
 msgstr ""
 
-#: olladesk/widgets/message.py:544
+#: olladesk/widgets/message.py:55
+#, python-brace-format
+msgid "Il modello vuole creare la cartella {path}"
+msgstr ""
+
+#: olladesk/widgets/message.py:550
 #: olladesk/web/app.js:265
 msgid "annullata"
 msgstr ""
 
-#: olladesk/widgets/message.py:544
+#: olladesk/widgets/message.py:550
 #: olladesk/web/app.js:264
 msgid "rifiutata"
-msgstr ""
-
-#: olladesk/widgets/message.py:55
-#, python-brace-format
-msgid "Il modello vuole creare la cartella {path}"
 msgstr ""
 
 #: olladesk/widgets/message.py:57
@@ -2239,16 +2244,16 @@ msgstr ""
 msgid "Il modello vuole modificare {path}"
 msgstr ""
 
-#: olladesk/widgets/message.py:620
+#: olladesk/widgets/message.py:626
 msgid "Si aprono nel browser"
 msgstr ""
 
-#: olladesk/widgets/message.py:626
+#: olladesk/widgets/message.py:632
 #, python-brace-format
 msgid "{arrow} 🌐 Fonti ({n})"
 msgstr ""
 
-#: olladesk/widgets/message.py:726
+#: olladesk/widgets/message.py:732
 msgid "Nascondi questa nota"
 msgstr ""
 

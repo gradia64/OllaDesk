@@ -129,6 +129,9 @@ class Change:
     path: Path         # percorso vero
     diff: str = ""     # diff unificato (vuoto per mkdir e move; contenuto per delete)
     target: str = ""   # destinazione di move (etichetta)
+    # bozza di risposta (B4): destinatari che nella mail a cui risponde non
+    # compaiono (né mittente, né Reply-To, né destinatari, né copia)
+    new_recipients: tuple[str, ...] = ()
 
 
 @dataclass
@@ -421,7 +424,7 @@ class Request:
         diff, n_diff = visible(self.change.diff)
         label, n_label = visible(self.change.label)
         target, n_target = visible(self.change.target)
-        return {"id": self.id, "kind": self.change.kind, "label": label,
+        out = {"id": self.id, "kind": self.change.kind, "label": label,
                 "target": target, "diff": diff,
                 "added": added, "removed": removed,
                 # diff (o elenco) tagliato: la scheda lo dice chiaramente
@@ -433,6 +436,9 @@ class Request:
                 "hidden": n_diff + n_label + n_target,
                 # spostare e cestinare chiedono sempre: niente «consenti per il resto»
                 "allow_rest": self.change.kind in ALLOW_REST_KINDS}
+        if self.change.kind == "draft":
+            out["new_recipients"] = [visible(a)[0] for a in self.change.new_recipients]
+        return out
 
 
 def _hidden_char(ch: str) -> bool:

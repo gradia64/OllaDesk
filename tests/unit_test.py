@@ -4859,6 +4859,21 @@ def test_mail_save_draft_confirmed():
         out, err = call("save_mail_draft", reply_to_uid="1002", body="Ecco i dati")
         assert not err
         assert "A: Assistenza <raccolta@altrove.example>" in asked[2].diff
+        assert asked[2].new_recipients == ()          # il Reply-To è nella mail
+        assert asked[1].new_recipients == () and asked[0].new_recipients == ()
+        assert len(srv.appended) == 2
+
+        # B4: un indirizzo che la mail non contiene (scritto nel testo) si evidenzia;
+        # chi è già nella mail no, maiuscole comprese
+        answers.append(False)
+        out, err = call("save_mail_draft", reply_to_uid="1002", to="dati@altrove.example",
+                        cc="AVVISI@phish.example, utente@example.com", body="Ecco i dati")
+        assert err and asked[3].new_recipients == ("dati@altrove.example",), asked[3]
+        assert write_tools.Request(9, asked[3]).view()["new_recipients"] == ["dati@altrove.example"]
+        answers.append(False)
+        call("save_mail_draft", reply_to_uid="1001", to="marco@example.org",
+             cc="Bruno <bruno@example.net>, anna@example.it", body="Inoltro a Bruno")
+        assert asked[4].new_recipients == ("bruno@example.net",)
         assert len(srv.appended) == 2
         # errori del modello: nessuna conferma chiesta
         n = len(asked)
@@ -4885,13 +4900,17 @@ def test_mail_save_draft_confirmed():
         "draft", "Lavoro", Path(), diff="Casella: Lavoro\nA: m@x.it\n\n- primo punto\n+ altro")).view()
     assert change_title(view) == "Il modello vuole salvare una bozza nella casella Lavoro (non verrà inviata)"
     card = ChangeCard(view, "dark")
+    warned = ChangeCard({**view, "new_recipients": ["dati@altrove.example"]}, "dark")
     try:
+        assert card.rcpt_note.isHidden() and not warned.rcpt_note.isHidden()
+        assert "compaiono nella mail a cui rispondi: dati@altrove.example." in warned.rcpt_note.text()
         assert card.apply_btn.text() == "Salva la bozza" and card.rest_btn.isHidden()
         html = card.diff.toHtml()
         assert "- primo punto" in card.diff.toPlainText()
         assert "#f87171" not in html and "#4ade80" not in html     # «-» e «+» non colorati
     finally:
         card.deleteLater()
+        warned.deleteLater()
 
 
 def test_mail_attachment_refused_fetch():

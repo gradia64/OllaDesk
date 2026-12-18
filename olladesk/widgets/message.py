@@ -142,6 +142,12 @@ class ChangeCard(QFrame):
             "Righe molto lunghe: delle righe cambiate vedi il pezzo attorno alla modifica "
             "(⟪…⟫ segna le parti uguali omesse). Leggi tutto prima di applicare."),
             view.get("long_lines"))
+        new_rcpt = view.get("new_recipients") or []
+        self.rcpt_note = self._note(lay, _(
+            "⚠ Destinatari che non compaiono nella mail a cui rispondi: {addresses}. Una mail "
+            "può chiedere di mandare dati a un indirizzo scritto nel testo: controlla che "
+            "siano quelli che vuoi prima di salvare.").format(addresses=", ".join(new_rcpt)),
+            bool(new_rcpt))
         hidden = int(view.get("hidden") or 0)
         self.hidden_note = self._note(lay, _(
             "Contiene {n} caratteri invisibili o di controllo, mostrati come ⟦U+…⟧: possono "
