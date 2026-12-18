@@ -648,7 +648,7 @@ class Mailbox:
         text, att = body_text(msg)
         d = message_date(msg)
         out = {"uid": uid, "folder": folder, "from": header(msg, "From"), "to": header(msg, "To"),
-               "cc": header(msg, "Cc"), "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
+               "cc": header(msg, "Cc"), "reply_to": header(msg, "Reply-To"), "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
                "subject": header(msg, "Subject") or "(no subject)", "attachments": att,
                "text": text[:BODY_CHARS], "truncated": len(text) > BODY_CHARS,
                "unread": b"\\Seen" not in meta}
@@ -733,9 +733,9 @@ class Mailbox:
         return {"uid": uid, "folder": folder, "name": wanted, "size": len(payload),
                 "text": text, "note": (note or "").replace("allegato" + suffix, wanted)}
 
-    def describe(self, uid, folder: str = "") -> dict:
-        """Mittente, oggetto, data e stato di lettura di un messaggio, per la
-        scheda di conferma: solo le intestazioni, con PEEK."""
+    def _headers(self, uid, folder: str, fields: str):
+        """(intestazioni, metadati, cartella) di un messaggio: solo i campi
+        `fields`, con PEEK (non diventa «letto»)."""
         s = self._s
         s.ensure()
         uid = str(uid or "").strip()
@@ -744,7 +744,7 @@ class Mailbox:
         folder = (folder or "").strip() or self.default_folder
         s.examine(folder)
         typ, data = s._cmd("uid", "FETCH", uid,
-                           "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+                           f"(UID FLAGS BODY.PEEK[HEADER.FIELDS ({fields})])")
         # un solo uid: i flag possono stare prima o dopo il literal
         parts = data or [] if typ == "OK" else []
         meta = b" ".join(p[0] if isinstance(p, tuple) else p for p in parts
@@ -752,12 +752,32 @@ class Mailbox:
         head = next((p[1] for p in parts if isinstance(p, tuple)), b"")
         if not re.search(rb"UID " + uid.encode() + rb"\b", meta):
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
-        msg = email.message_from_bytes(head, policy=email.policy.default)
+        return email.message_from_bytes(head, policy=email.policy.default), meta, folder
+
+    def describe(self, uid, folder: str = "") -> dict:
+        """Mittente, oggetto, data e stato di lettura di un messaggio, per la
+        scheda di conferma: solo le intestazioni, con PEEK."""
+        msg, meta, folder = self._headers(uid, folder, "FROM SUBJECT DATE")
+        uid = str(uid).strip()
         d = message_date(msg)
         return {"uid": uid, "folder": folder, "from": header(msg, "From"),
                 "subject": header(msg, "Subject") or "(no subject)",
                 "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
                 "seen": b"\\Seen" in meta}
+
+    def reply_info(self, uid, folder: str = "") -> dict:
+        """Le intestazioni che servono a una bozza di risposta (B2) e, per la
+        conferma (B4), gli indirizzi già presenti nella mail."""
+        msg, _meta, folder = self._headers(
+            uid, folder, "FROM REPLY-TO TO CC SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO")
+        info = {"uid": str(uid).strip(), "folder": folder,
+                **{k: header(msg, h) for k, h in (
+                    ("from", "From"), ("reply_to", "Reply-To"), ("to", "To"), ("cc", "Cc"),
+                    ("subject", "Subject"), ("message_id", "Message-ID"),
+                    ("references", "References"), ("in_reply_to", "In-Reply-To"))}}
+        info["addresses"] = sorted({a.lower() for _n, a in getaddresses(
+            [info[k] for k in ("from", "reply_to", "to", "cc") if info[k]]) if "@" in a})
+        return info
 
     def mark_seen(self, uid, folder: str = ""):
         s = self._s
@@ -845,6 +865,27 @@ def _addresses(value, field_name: str) -> list[str]:
     if len(out) > MAX_RECIPIENTS:
         raise MailError(f"{field_name}: at most {MAX_RECIPIENTS} addresses")
     return out
+
+
+_MSGID_RE = re.compile(r"<[^<>\s@]+@[^<>\s@]+>")
+_REPLY_PREFIX_RE = re.compile(r"^\s*(re|r|aw|sv|rif|antw|réf)\s*(\[\d+\])?\s*:", re.IGNORECASE)
+MAX_REFERENCES = 20
+
+
+def reply_fields(info: dict) -> tuple[str, str, str]:
+    """(In-Reply-To, References, oggetto con «Re: ») di una risposta al
+    messaggio di `reply_info`, perché il programma di posta la agganci alla
+    conversazione. Gli id non validi si scartano; References tiene gli
+    ultimi MAX_REFERENCES."""
+    msgid = next(iter(_MSGID_RE.findall(info.get("message_id") or "")), "")
+    chain = _MSGID_RE.findall(info.get("references") or "") or \
+        _MSGID_RE.findall(info.get("in_reply_to") or "")[:1]
+    if msgid:
+        chain = [m for m in chain if m != msgid] + [msgid]
+    subject = (info.get("subject") or "").strip()
+    if not _REPLY_PREFIX_RE.match(subject):
+        subject = f"Re: {subject}" if subject else "Re:"
+    return msgid, " ".join(chain[-MAX_REFERENCES:]), subject
 
 
 def build_draft(sender: str, to, subject: str, body: str, cc=(),

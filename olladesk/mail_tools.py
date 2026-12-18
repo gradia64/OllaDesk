@@ -105,6 +105,8 @@ def format_message(m: dict) -> str:
     lines = [f"From: {m['from']}", f"To: {m['to']}"]
     if m.get("cc"):
         lines.append(f"Cc: {m['cc']}")
+    if m.get("reply_to"):
+        lines.append(f"Reply-To: {m['reply_to']}")
     lines += [f"Date: {m['date']}", f"Subject: {m['subject']}",
               f"Folder: {m['folder']} · uid {m['uid']}"]
     if m.get("labels"):
