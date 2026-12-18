@@ -46,6 +46,9 @@ def change_title(view: dict) -> str:
         return _("Il modello vuole spostare {path} in {target}").format(path=label, target=target)
     if kind == "mark_read":
         return _("Il modello vuole segnare come letta la mail {path}").format(path=label)
+    if kind == "draft":
+        return _("Il modello vuole salvare una bozza nella casella {path} (non verrà "
+                 "inviata)").format(path=label)
     if kind == "delete":
         return _("Il modello vuole spostare nel cestino {path}").format(path=label)
     if kind == "mkdir":
@@ -57,13 +60,16 @@ def change_title(view: dict) -> str:
     return _("Il modello vuole modificare {path}").format(path=label)
 
 
-def diff_html(diff: str, dim: str, dark: bool = True) -> str:
-    """Diff unificato in HTML: righe aggiunte verdi, tolte rosse."""
+def diff_html(diff: str, dim: str, dark: bool = True, plain: bool = False) -> str:
+    """Diff unificato in HTML: righe aggiunte verdi, tolte rosse. `plain`:
+    testo senza colori (l'anteprima di una bozza, dove «-» è testo)."""
     add = DIFF_ADD_COLORS[0 if dark else 1]
     rem = DIFF_DEL_COLORS[0 if dark else 1]
     rows = []
     for line in diff.splitlines():
-        if line.startswith(("+++", "---")):
+        if plain:
+            color = ""
+        elif line.startswith(("+++", "---")):
             color = dim
         elif line.startswith("+"):
             color = add
@@ -116,7 +122,8 @@ class ChangeCard(QFrame):
         self.diff.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
         self.diff.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.diff.setHtml(diff_html(view.get("diff", ""), t["dim"],
-                                    theme.palette_for(theme_name) is theme.palette_for("dark")))
+                                    theme.palette_for(theme_name) is theme.palette_for("dark"),
+                                    plain=view.get("kind") == "draft"))
         # alto quanto il diff, fino al tetto (poi si scorre); con l'a capo
         # l'altezza dipende dalla larghezza: si ricalcola quando cambia
         self.diff.document().documentLayout().documentSizeChanged.connect(self._fit_diff)
@@ -155,6 +162,8 @@ class ChangeCard(QFrame):
             row.addWidget(btn)
         if view.get("kind") == "delete":
             self.apply_btn.setText(_("Sposta nel cestino"))
+        elif view.get("kind") == "draft":
+            self.apply_btn.setText(_("Salva la bozza"))
         # spostare e cestinare chiedono sempre, una per una
         self.rest_btn.setVisible(view.get("allow_rest", True) is not False)
         row.addStretch(1)

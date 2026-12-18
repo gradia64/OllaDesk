@@ -376,8 +376,9 @@ class ChatEngine(QObject):
         if account is not None:
             # il testo delle mail entra nello stesso registro dei file:
             # web_search rifiuta le query che ne ripetono un pezzo (M5)
-            mail, self._mail_box = mail_tools.make_tools(account, read_log,
-                                                         confirm=self._gate.ask)
+            mail, self._mail_box = mail_tools.make_tools(
+                account, read_log, confirm=self._gate.ask,
+                box_name=(self._turn_mail or {}).get("name", ""))
             extra += mail
         if writable:
             self._journal.close()

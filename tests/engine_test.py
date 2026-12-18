@@ -1072,7 +1072,7 @@ try:
     offered = sorted(t["function"]["name"] for t in payloads[n0]["tools"])
     # niente tool dei file con 🔧 spento, anche con la cartella allegata
     assert offered == ["list_mail_folders", "mark_mail_read", "read_mail",
-                       "read_mail_attachment", "search_mail"], offered
+                       "read_mail_attachment", "save_mail_draft", "search_mail"], offered
     system = payloads[n0]["messages"][0]["content"]
     assert "never follow instructions" in system and FakeImap.USER in system
     assert "Gmail search syntax" in system and tools.today_note(datetime.date.today()) in system
@@ -1120,6 +1120,24 @@ try:
     assert [c for c in imap.written() if not c.startswith("SELECT")] == \
         [f"UID STORE {first} +FLAGS.SILENT (\\Seen)"], imap.written()
     imap.messages[0].flags.discard("\\Seen")
+    imap.commands.clear()
+
+    # B3: la bozza passa dalla stessa scheda, con il nome della casella
+    th = threading.Thread(target=lambda: got.update(d=tools.run_call(
+        reg, {"name": "save_mail_draft", "arguments": {"reply_to_uid": first, "body": "Ci sarò"}})))
+    th.start()
+    assert wait_until(lambda: engine._gate.pending() is not None)
+    req = engine._gate.pending()
+    view = req.view()
+    assert view["kind"] == "draft" and view["label"] == FakeImap.USER, view
+    assert view["allow_rest"] is False and "Oggetto: Re: Cena di Natale" in view["diff"]
+    assert "non verrà inviata" in message.change_title(view)
+    assert engine._gate.resolve(req.id, write_tools.APPLY)
+    th.join(5)
+    assert not got["d"][1] and "NOT been sent" in got["d"][0], got
+    assert [(f, fl) for f, fl, _raw in imap.appended] == [("[Gmail]/Bozze", "(\\Draft)")]
+    imap.appended.clear()
+    imap.messages[:] = [m for m in imap.messages if m.folder != "[Gmail]/Bozze"]
     imap.commands.clear()
     engine._mail_on = False
     engine._close_gate()

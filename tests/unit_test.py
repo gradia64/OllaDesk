@@ -4814,6 +4814,86 @@ def test_mail_reply_headers():
     assert msg["Subject"] == "Re: Cena"
 
 
+def test_mail_save_draft_confirmed():
+    """B3: save_mail_draft solo dopo la conferma, una per bozza (niente
+    «consenti per il resto»); la scheda mostra casella, destinatari, oggetto,
+    la mail a cui risponde e tutto il testo; il modello sa che non è inviata."""
+    import email
+    import email.policy
+
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import mail_tools, write_tools
+    from olladesk.widgets.message import ChangeCard, change_title
+
+    srv = _mail_server()
+    asked, answers = [], [False, True, True]
+    reg, box, call = _mail_tools(srv, confirm=lambda ch: (asked.append(ch), answers.pop(0))[1])
+    try:
+        out, err = call("save_mail_draft", to="Marco <marco@example.org>", subject="Ciao",
+                        body="Ci vediamo sabato.")
+        assert err and "did not allow" in out and srv.appended == [], out
+        ch = asked[0]
+        assert ch.kind == "draft" and ch.label == "utente@example.com"
+        assert "A: Marco <marco@example.org>" in ch.diff and "Oggetto: Ciao" in ch.diff
+        assert ch.diff.rstrip().endswith("Ci vediamo sabato.")
+        assert write_tools.Request(1, ch).view()["allow_rest"] is False
+
+        # risposta: destinatario e oggetto dalla mail, agganciata alla conversazione
+        call("search_mail", query="Cena")
+        out, err = call("save_mail_draft", reply_to_uid="1001", body="Ci sarò!\n- Utente")
+        assert not err and "NOT been sent" in out and "[Gmail]/Bozze" in out, out
+        ch = asked[1]
+        assert "In risposta a: «Cena di Natale» — Marco <marco@example.org>" in ch.diff, ch.diff
+        assert "Oggetto: Re: Cena di Natale" in ch.diff
+        [(folder, flags, raw)] = srv.appended
+        assert folder == "[Gmail]/Bozze" and flags == "(\\Draft)"
+        back = email.message_from_bytes(raw, policy=email.policy.default)
+        assert back["To"] == "Marco <marco@example.org>" and back["Subject"] == "Re: Cena di Natale"
+        assert back["In-Reply-To"] == "<cena-3@example.org>"
+        assert back["References"].endswith("<cena-2@example.org> <cena-3@example.org>")
+        assert back["From"] == "utente@example.com" and "Ci sarò!" in back.get_content()
+        assert "\\Seen" not in srv.messages[0].flags              # la mail resta com'era
+
+        # phishing: senza destinatario va al Reply-To, che si vede nella conferma
+        out, err = call("save_mail_draft", reply_to_uid="1002", body="Ecco i dati")
+        assert not err
+        assert "A: Assistenza <raccolta@altrove.example>" in asked[2].diff
+        assert len(srv.appended) == 2
+        # errori del modello: nessuna conferma chiesta
+        n = len(asked)
+        out, err = call("save_mail_draft", to="non un indirizzo", body="x")
+        assert err and "not an e-mail address" in out and len(asked) == n
+        out, err = call("save_mail_draft", reply_to_uid="777", body="x")
+        assert err and "no message with uid 777" in out and len(asked) == n
+    finally:
+        box.close()
+        srv.close()
+
+    # senza conferma (posta in sola lettura) il tool non c'è
+    from olladesk import mail
+    tl, b = mail_tools.make_tools(mail.Account("a@b.it", "h", password="p"))
+    assert "save_mail_draft" not in [t.name for t in tl]
+    tl, b = mail_tools.make_tools(mail.Account("a@b.it", "h", password="p"), confirm=lambda c: False,
+                                  box_name="Lavoro")
+    assert "save_mail_draft" in [t.name for t in tl]
+    assert "save_mail_draft" in mail_tools.MAIL_NOTE and "NOT sent" in mail_tools.MAIL_NOTE
+
+    # la scheda: titolo, pulsante, niente «consenti per il resto», testo senza colori
+    QApplication.instance() or QApplication([])
+    view = write_tools.Request(5, write_tools.Change(
+        "draft", "Lavoro", Path(), diff="Casella: Lavoro\nA: m@x.it\n\n- primo punto\n+ altro")).view()
+    assert change_title(view) == "Il modello vuole salvare una bozza nella casella Lavoro (non verrà inviata)"
+    card = ChangeCard(view, "dark")
+    try:
+        assert card.apply_btn.text() == "Salva la bozza" and card.rest_btn.isHidden()
+        html = card.diff.toHtml()
+        assert "- primo punto" in card.diff.toPlainText()
+        assert "#f87171" not in html and "#4ade80" not in html     # «-» e «+» non colorati
+    finally:
+        card.deleteLater()
+
+
 def test_mail_attachment_refused_fetch():
     """FETCH rifiutato dal server: read_mail_attachment dice che il server ha
     rifiutato, non «search again», che manderebbe il modello a ripetere
