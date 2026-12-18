@@ -492,11 +492,24 @@ class _Session:
         (mail_tools). Restituisce l'uid della bozza, se il server lo dice
         (UIDPLUS), altrimenti ""."""
         name = folder if self.utf8 else utf7_encode(folder)
+        if not data.isascii():
+            raise MailError("the draft must be 7-bit text")   # build_draft lo garantisce
+        # literal semplice anche con UTF8=ACCEPT attivo (RFC 6855 lo ammette per
+        # i messaggi a 7 bit): imaplib di Python 3.12 mette «UTF8 (» dentro il
+        # messaggio e la bozza arriverebbe rovinata. Il nome della cartella
+        # resta in UTF-8 (_encoding non cambia).
+        imap = self.imap
+        utf8_was = getattr(imap, "utf8_enabled", False)
+        if imap is not None:
+            imap.utf8_enabled = False
         try:
             typ, data_ = self._raw("append", quote(name), "(\\Draft)",
                                    imaplib.Time2Internaldate(time.time()), data)
         except imaplib.IMAP4.error as e:
             raise MailError(f"the server refused to save the draft: {_text(e)}") from None
+        finally:
+            if imap is not None:
+                imap.utf8_enabled = utf8_was
         if typ != "OK":
             raise MailError("the server refused to save the draft")
         m = re.search(rb"APPENDUID \d+ (\d+)", b" ".join(

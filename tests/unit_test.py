@@ -4717,9 +4717,11 @@ def test_mail_drafts_append():
         assert folder == "[Gmail]/Bozze" and flags == "(\\Draft)"
         back = email.message_from_bytes(raw, policy=email.policy.default)
         assert back["Subject"] == "Re: Cena di Natale" and "ci sarò" in back.get_content()
-        assert b"\r\n" in raw                              # righe CRLF per IMAP
+        assert b"\r\n" in raw and raw.isascii()           # righe CRLF, 7 bit
+        assert raw.startswith(b"From: ")       # niente «UTF8 (» nel messaggio (imaplib 3.12)
         writes = srv.written()
         assert len(writes) == 1 and writes[0].startswith('APPEND "[Gmail]/Bozze" (\\Draft)'), writes
+        assert writes[0].endswith("}") and "UTF8" not in writes[0], writes   # literal semplice
         assert not any(c.split()[0] in ("CREATE", "STORE", "EXPUNGE") for c in srv.commands)
     finally:
         mb.close()
