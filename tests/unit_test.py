@@ -4676,9 +4676,15 @@ def test_mail_drafts_append():
     import email.policy
     import imaplib
 
-    import pytest
-
     from olladesk import mail
+
+    def refused(fn, *a, **kw) -> str:
+        # il runner della CI non ha pytest: niente pytest.raises
+        try:
+            fn(*a, **kw)
+        except mail.MailError as e:
+            return str(e)
+        raise AssertionError("MailError attesa")
 
     def box(srv):
         acc = mail.Account(srv.USER, "mail.example.com", password=srv.PASSWORD)
@@ -4696,8 +4702,7 @@ def test_mail_drafts_append():
                 dict(subject="ciao\r\nBcc: spia@x.it"), dict(body="  "),
                 dict(to=[f"u{i}@x.it" for i in range(mail.MAX_RECIPIENTS + 1)])):
         args = dict(to="m@x.it", subject="s", body="testo") | bad
-        with pytest.raises(mail.MailError):
-            mail.build_draft("utente@example.com", args["to"], args["subject"], args["body"])
+        refused(mail.build_draft, "utente@example.com", args["to"], args["subject"], args["body"])
 
     # Gmail: la cartella con \\Drafts, qualunque sia il nome
     srv = _mail_server()
@@ -4734,8 +4739,7 @@ def test_mail_drafts_append():
     srv = _mail_server(gmail=False, drafts=None)
     mb = box(srv)
     try:
-        with pytest.raises(mail.MailError, match="no Drafts folder"):
-            mb.save_draft(msg)
+        assert "no Drafts folder" in refused(mb.save_draft, msg)
         assert srv.written() == [] and srv.appended == []
     finally:
         mb.close()
