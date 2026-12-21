@@ -33,7 +33,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import (config, context, file_tools, mail_account, mail_tools, secrets_store, tools,
+from . import (command_tools, config, context, file_tools, mail_account, mail_tools, secrets_store, tools,
                web_search, write_tools)
 from .i18n import _
 from .ollama_client import (
@@ -386,6 +386,10 @@ class ChatEngine(QObject):
             self._journal = write_tools.WriteJournal()
             extra += write_tools.make_write_tools(shared, self._gate.ask, self._journal,
                                                   full=level == "full")
+            if level == "full":
+                # comandi della shell (0.8): solo «Accesso completo», sempre con
+                # la conferma; l'output entra nel registro come i file
+                extra += command_tools.make_command_tool(shared, self._gate.ask, read_log)
         if web:
             extra.append(web_search.web_tool(**self._search_settings(), file_texts=read_log))
             # fetch_page apre solo le pagine uscite dalle ricerche di questa

@@ -805,7 +805,7 @@ engine.send(c9h, "modifica, sposta e cancella", "finto", tools="full")
 assert wait_until(lambda: engine.pending_change() is not None)
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "delete_file", "edit_file", "list_files", "make_dir", "move_file", "read_file",
-    "search_text", "write_document", "write_file", "write_spreadsheet"]
+    "run_command", "search_text", "write_document", "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
     "sei un test\n\n" + write_tools.FULL_NOTE + "\n\n"
     + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))
@@ -855,6 +855,32 @@ write_tools.move_to_trash = real_trash
 fake.write_rounds = []
 engine.set_chat_tools(c9h, True)
 print("9h5. annullare le modifiche di una risposta OK")
+
+# 9h5b. run_command (0.8, R1): solo in «Accesso completo», sempre con la
+# conferma (mai «consenti per il resto»); rifiutato non parte
+fake.write_rounds = [
+    [{"name": "run_command", "arguments": {"command": "echo fatto > da_comando.txt"}}],
+    [{"name": "run_command", "arguments": {"command": "echo no > rifiutato.txt"}}]]
+n0 = len(payloads)
+engine.send(c9h, "modifica con un comando", "finto", tools="full")
+assert wait_until(lambda: engine.pending_change() is not None)
+view = engine.pending_change()
+assert (view["kind"], view["label"], view["target"], view["allow_rest"]) == (
+    "command", "echo fatto > da_comando.txt", "condivisa", False), view
+assert engine.resolve_change(view["id"], "apply")
+assert wait_until(lambda: engine.pending_change() is not None)
+assert engine.resolve_change(engine.pending_change()["id"], "reject")
+assert wait_until(lambda: not engine.busy())
+assert (shared_dir / "da_comando.txt").read_text() == "fatto\n"
+assert not (shared_dir / "rifiutato.txt").exists()
+rounds = config.load_chat(c9h)["messages"][-1]["tool_rounds"]
+results = [r["content"] for rnd in rounds for r in rnd.get("results", [])] if rounds and \
+    isinstance(rounds[0], dict) and "results" in rounds[0] else str(rounds)
+assert "Exit code 0" in str(results) and "did not allow" in str(results), results
+(shared_dir / "da_comando.txt").unlink()
+fake.write_rounds = []
+engine.set_chat_tools(c9h, True)
+print("9h5b. run_command con conferma in accesso completo OK")
 
 # 9h6. revisione esterna della 0.5: due risposte sullo stesso file si
 # annullano dalla più recente; una chat senza copie non mostra «Annulla»;

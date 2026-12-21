@@ -2708,6 +2708,103 @@ def main() -> int:
     return 1 if failed else 0
 
 
+def test_run_command_tool():
+    """R1: run_command nelle cartelle condivise, sempre dopo la conferma; codice
+    di uscita e output al modello, niente stdin, cartelle fuori rifiutate."""
+    from olladesk import command_tools, config
+    from olladesk.file_tools import Shared
+    from olladesk.tools import ToolError
+
+    def refused(fn, *a, text=""):
+        try:
+            fn(*a)
+        except ToolError as e:
+            assert text in str(e), e
+            return str(e)
+        raise AssertionError("doveva essere rifiutato")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "progetto"
+        (root / "src").mkdir(parents=True)
+        (root / ".git").mkdir()
+        other = Path(tmp) / "altra"
+        other.mkdir()
+        shared = [Shared("progetto", root, True), Shared("nota.txt", root / "n.txt", False)]
+        asked, answers, log = [], [True], []
+
+        def approve(change):
+            asked.append(change)
+            return answers.pop(0) if answers else True
+
+        [tool] = command_tools.make_command_tool(shared, approve, log)
+        assert tool.name == "run_command" and not tool.read_only and tool.stop is not None
+        assert command_tools.make_command_tool([shared[1]], approve) == []   # solo file: niente
+
+        out = tool.run({"command": "echo ciao; pwd; read x || echo vuoto; exit 3"})
+        assert asked[-1].kind == "command" and asked[-1].label.startswith("echo ciao")
+        assert asked[-1].target == "progetto" and asked[-1].path == root.resolve()
+        assert "Exit code 3" in out and "ciao" in out and str(root.resolve()) in out, out
+        assert "vuoto" in out                        # stdin da /dev/null
+        assert log and "ciao" in log[-1]             # nel registro come i file
+        out = tool.run({"command": "pwd", "folder": "progetto/src"})
+        assert out.endswith(str((root / "src").resolve())), out
+        assert "\x1b" not in tool.run({"command": "printf '\\033[31mrosso\\033[0m'"})
+
+        # rifiuto: il comando non parte
+        answers[:] = [False]
+        refused(tool.run, {"command": f"touch {other}/fatto"}, text="did not allow")
+        assert not (other / "fatto").exists()
+        n = len(asked)
+        for folder, text in (("altra", "not a shared folder"), ("progetto/../altra", "'..'"),
+                             ("progetto/manca", "not a folder"), ("progetto/.git", "hidden")):
+            refused(tool.run, {"command": "pwd", "folder": folder}, text=text)
+        refused(tool.run, {"command": "  "}, text="Missing command")
+        assert len(asked) == n                       # nessuna conferma chiesta
+        (root / "fuori").symlink_to(other)
+        refused(tool.run, {"command": "pwd", "folder": "progetto/fuori"}, text="outside")
+        cfg = config.config_dir()
+        cfg.mkdir(parents=True, exist_ok=True)
+        [ctool] = command_tools.make_command_tool([Shared("cfg", cfg.parent, True)], approve)
+        refused(ctool.run, {"command": "pwd", "folder": "cfg/" + cfg.name}, text="settings")
+
+        # più cartelle: la cartella va indicata
+        [two] = command_tools.make_command_tool(shared + [Shared("altra", other, True)], approve)
+        refused(two.run, {"command": "pwd"}, text="Missing folder")
+
+        # output lungo: inizio e fine, il mezzo scartato
+        runner = command_tools.Runner(limit=1000)
+        r = runner.run("seq 1 5000", root)
+        assert r["code"] == 0 and r["output"].startswith("1\n2\n") and "5000" in r["output"]
+        assert "characters of output omitted" in r["output"] and len(r["output"]) < 1100
+
+        # tetto di tempo: fermati anche i figli
+        import time
+        pidfile = root / "figlio.pid"
+        runner = command_tools.Runner(timeout=1)
+        start = time.monotonic()
+        r = runner.run(f"sleep 30 & echo $! > {pidfile}; wait", root)
+        assert r["timed_out"] and time.monotonic() - start < 10, r
+        child = int(pidfile.read_text())
+        time.sleep(0.2)
+        assert not Path(f"/proc/{child}").exists() or \
+            Path(f"/proc/{child}/stat").read_text().split()[2] == "Z", "figlio ancora vivo"
+        assert "limit" in command_tools.format_result("x", "progetto", r)
+
+        # Stop da un altro thread: comando e figli fermati
+        import threading
+        runner = command_tools.Runner()
+        threading.Timer(0.5, runner.stop).start()
+        start = time.monotonic()
+        r = runner.run(f"sleep 30 & echo $! > {pidfile}; wait", root)
+        assert r["stopped"] and time.monotonic() - start < 10, r
+        child = int(pidfile.read_text())
+        time.sleep(0.2)
+        assert not Path(f"/proc/{child}").exists() or \
+            Path(f"/proc/{child}/stat").read_text().split()[2] == "Z", "figlio ancora vivo"
+        assert "stopped the command" in command_tools.format_result("x", "progetto", r)
+        refused(runner.run, "true", root, text="stopped")   # dopo Stop non parte più nulla
+
+
 def test_github_http_error_rate_limit_and_reset_time():
     import time
     import urllib.error
