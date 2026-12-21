@@ -608,32 +608,37 @@ msgstr "Otro servidor IMAP"
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr "La dirección y el puerto del servidor IMAP están en las instrucciones de tu servicio de correo. OllaDesk solo usa conexiones cifradas."
 
-#: olladesk/mail_tools.py:137
+#: olladesk/mail_tools.py:139
 #: olladesk/widgets/chat_area.py:919
 #: olladesk/web/app.js:727
 #, python-brace-format
 msgid "Casella: {name}"
 msgstr "Buzón: {name}"
 
-#: olladesk/mail_tools.py:138
+#: olladesk/mail_tools.py:140
 #, python-brace-format
 msgid "A: {to}"
 msgstr "Para: {to}"
 
-#: olladesk/mail_tools.py:140
+#: olladesk/mail_tools.py:142
 #, python-brace-format
 msgid "Cc: {cc}"
 msgstr "CC: {cc}"
 
-#: olladesk/mail_tools.py:141
+#: olladesk/mail_tools.py:143
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Asunto: {subject}"
 
-#: olladesk/mail_tools.py:143
+#: olladesk/mail_tools.py:145
 #, python-brace-format
 msgid "In risposta a: «{subject}» — {sender}"
 msgstr "En respuesta a: «{subject}» — {sender}"
+
+#: olladesk/mail_tools.py:325
+#, python-brace-format
+msgid "Il {date}, {sender} ha scritto:"
+msgstr "El {date}, {sender} escribió:"
 
 #: olladesk/main_window.py:1021
 #, python-brace-format

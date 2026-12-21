@@ -888,10 +888,20 @@ def reply_fields(info: dict) -> tuple[str, str, str]:
     return msgid, " ".join(chain[-MAX_REFERENCES:]), subject
 
 
+def quoted(intro: str, text: str) -> str:
+    """La mail a cui si risponde, citata in fondo alla bozza: la riga
+    «Il … ha scritto:» e ogni riga del testo preceduta da «>»."""
+    lines = [f"> {line}" if line.strip() else ">"
+             for line in (text or "").strip().splitlines()]
+    return intro + "\n" + "\n".join(lines) if lines else ""
+
+
 def build_draft(sender: str, to, subject: str, body: str, cc=(),
-                in_reply_to: str = "", references: str = "") -> EmailMessage:
+                in_reply_to: str = "", references: str = "",
+                quote: str = "") -> EmailMessage:
     """Il messaggio di una bozza: testo semplice UTF-8, mittente l'indirizzo
-    dell'account, Date e Message-ID nuovi. Niente HTML né allegati."""
+    dell'account, Date e Message-ID nuovi. Niente HTML né allegati. `quote`
+    (da `quoted`) va in fondo, dopo il testo del modello."""
     to_list = _addresses(to, "to")
     cc_list = _addresses(cc, "cc")
     if not to_list:
@@ -918,6 +928,8 @@ def build_draft(sender: str, to, subject: str, body: str, cc=(),
         value = " ".join(str(value or "").split())
         if value:
             msg[name] = value
+    if quote:
+        body = body.rstrip() + "\n\n" + quote.replace("\r\n", "\n")
     msg.set_content(body, charset="utf-8", cte="quoted-printable")
     return msg
 

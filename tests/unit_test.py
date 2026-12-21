@@ -4809,7 +4809,9 @@ def test_mail_reply_headers():
     # dentro la bozza: le intestazioni finiscono nel messaggio
     irt, refs, subj = f({"message_id": "<a@b>", "subject": "Cena"})
     msg = mail.build_draft("utente@example.com", "m@x.it", subj, "ok", in_reply_to=irt,
-                           references=refs)
+                           references=refs, quote=mail.quoted("X ha scritto:", "riga 1\n\nriga 2"))
+    assert msg.get_content().replace("\r\n", "\n") == "ok\n\nX ha scritto:\n> riga 1\n>\n> riga 2\n"
+    assert mail.quoted("X:", "  ") == ""
     assert msg["In-Reply-To"] == "<a@b>" and msg["References"] == "<a@b>"
     assert msg["Subject"] == "Re: Cena"
 
@@ -4827,7 +4829,7 @@ def test_mail_save_draft_confirmed():
     from olladesk.widgets.message import ChangeCard, change_title
 
     srv = _mail_server()
-    asked, answers = [], [False, True, True]
+    asked, answers = [], [False, True, True, True, True]
     reg, box, call = _mail_tools(srv, confirm=lambda ch: (asked.append(ch), answers.pop(0))[1])
     try:
         out, err = call("save_mail_draft", to="Marco <marco@example.org>", subject="Ciao",
@@ -4853,13 +4855,27 @@ def test_mail_save_draft_confirmed():
         assert back["In-Reply-To"] == "<cena-3@example.org>"
         assert back["References"].endswith("<cena-2@example.org> <cena-3@example.org>")
         assert back["From"] == "utente@example.com" and "Ci sarò!" in back.get_content()
+        # la mail a cui risponde, citata in fondo (la prende OllaDesk, non il modello)
+        body = back.get_content().replace("\r\n", "\n")
+        assert body.index("Ci sarò!") < body.index("> Sabato 19 alle 20:30 a Torino, città bella.")
+        assert "\nIl 2026-12-14 10:00, Marco <marco@example.org> ha scritto:\n> Sabato" in body, body
+        assert "> Sabato 19 alle 20:30" in ch.diff and "ha scritto:" in ch.diff   # anche nella scheda
         assert "\\Seen" not in srv.messages[0].flags              # la mail resta com'era
+
+        # un oggetto che contiene quello della mail non si accumula a «Re: »
+        out, err = call("save_mail_draft", reply_to_uid="1001", subject="Riferimento: Cena di Natale",
+                        body="Ci sarò")
+        assert not err and "Oggetto: Re: Cena di Natale\n" in asked[-1].diff, asked[-1].diff
+        out, err = call("save_mail_draft", reply_to_uid="1001", subject="Dolce per sabato", body="Torta?")
+        assert not err and "Oggetto: Re: Dolce per sabato\n" in asked[-1].diff
+        srv.appended[1:] = []
+        assert "without placeholders" in mail_tools.MAIL_NOTE
 
         # phishing: senza destinatario va al Reply-To, che si vede nella conferma
         out, err = call("save_mail_draft", reply_to_uid="1002", body="Ecco i dati")
         assert not err
-        assert "A: Assistenza <raccolta@altrove.example>" in asked[2].diff
-        assert asked[2].new_recipients == ()          # il Reply-To è nella mail
+        assert "A: Assistenza <raccolta@altrove.example>" in asked[4].diff
+        assert asked[4].new_recipients == ()          # il Reply-To è nella mail
         assert asked[1].new_recipients == () and asked[0].new_recipients == ()
         assert len(srv.appended) == 2
 
@@ -4868,12 +4884,12 @@ def test_mail_save_draft_confirmed():
         answers.append(False)
         out, err = call("save_mail_draft", reply_to_uid="1002", to="dati@altrove.example",
                         cc="AVVISI@phish.example, utente@example.com", body="Ecco i dati")
-        assert err and asked[3].new_recipients == ("dati@altrove.example",), asked[3]
-        assert write_tools.Request(9, asked[3]).view()["new_recipients"] == ["dati@altrove.example"]
+        assert err and asked[5].new_recipients == ("dati@altrove.example",), asked[5]
+        assert write_tools.Request(9, asked[5]).view()["new_recipients"] == ["dati@altrove.example"]
         answers.append(False)
         call("save_mail_draft", reply_to_uid="1001", to="marco@example.org",
              cc="Bruno <bruno@example.net>, anna@example.it", body="Inoltro a Bruno")
-        assert asked[4].new_recipients == ("bruno@example.net",)
+        assert asked[6].new_recipients == ("bruno@example.net",)
         assert len(srv.appended) == 2
         # errori del modello: nessuna conferma chiesta
         n = len(asked)
