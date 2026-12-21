@@ -804,6 +804,10 @@ class MainWindow(QMainWindow):
         QApplication.alert(self)
         if self._viewing(chat_id):
             self.chat_area.show_change(view)
+        elif view.get("kind") == "command":
+            self.chat_area.add_system_note(
+                _("Il modello vuole eseguire un comando in un'altra conversazione e aspetta "
+                  "la tua conferma: aprila per vedere il comando."))
         else:
             self.chat_area.add_system_note(
                 _("Il modello vuole modificare un file in un'altra conversazione e aspetta "
@@ -841,6 +845,11 @@ class MainWindow(QMainWindow):
             text += "\n\n" + _("Questi file sono cambiati dopo la risposta: annullando "
                                 "perdi anche quelle modifiche.") + "\n" + "\n".join(
                 "• " + label for label in status["changed"][:15])
+        if status.get("commands"):
+            # R3: i comandi girano liberi, il registro non li copre
+            text += "\n\n" + _("I comandi eseguiti in questa risposta ({n}) non sono "
+                                "compresi: quello che hanno fatto resta.").format(
+                n=status["commands"])
         box = QMessageBox(QMessageBox.Icon.Question, _("Annulla le modifiche"), text,
                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
         box.button(QMessageBox.StandardButton.Yes).setText(_("Annulla le modifiche"))

@@ -829,7 +829,8 @@ saved = config.load_chat(c9h)["messages"]
 idx = len(saved) - 1
 undo_id = saved[idx]["undo"]
 assert (config.config_dir() / "undo" / c9h / undo_id / "journal.json").is_file()
-assert engine.undo_status(c9h, idx) == {"count": 3, "changed": [], "later": False}, \
+assert engine.undo_status(c9h, idx) == {"count": 3, "changed": [], "later": False,
+                                        "commands": 0}, \
     engine.undo_status(c9h, idx)
 assert engine.undo_status(c9h, 0) is None                      # messaggio dell'utente
 # un file cambiato dopo la risposta viene segnalato
@@ -858,16 +859,28 @@ print("9h5. annullare le modifiche di una risposta OK")
 
 # 9h5b. run_command (0.8, R1): solo in «Accesso completo», sempre con la
 # conferma (mai «consenti per il resto»); rifiutato non parte
+# R3: l'output nel blocco 🔧 mentre il comando gira; «Annulla» dice che i
+# comandi non sono compresi
 fake.write_rounds = [
-    [{"name": "run_command", "arguments": {"command": "echo fatto > da_comando.txt"}}],
+    [{"name": "write_file", "arguments": {"path": "condivisa/w.txt", "content": "w\n"}}],
+    [{"name": "run_command", "arguments": {
+        "command": "echo fatto > da_comando.txt; echo primo; sleep 1.5; echo secondo"}}],
     [{"name": "run_command", "arguments": {"command": "echo no > rifiutato.txt"}}]]
 n0 = len(payloads)
+outputs = []
+engine.tool_activity.connect(lambda cid, ev: outputs.append(ev["state"]))
 engine.send(c9h, "modifica con un comando", "finto", tools="full")
 assert wait_until(lambda: engine.pending_change() is not None)
+assert engine.resolve_change(engine.pending_change()["id"], "apply")       # il file
+assert wait_until(lambda: engine.pending_change() is not None)
 view = engine.pending_change()
-assert (view["kind"], view["label"], view["target"], view["allow_rest"]) == (
-    "command", "echo fatto > da_comando.txt", "condivisa", False), view
+assert (view["kind"], view["target"], view["allow_rest"]) == (
+    "command", "condivisa", False), view
+assert view["label"].startswith("echo fatto > da_comando.txt")
 assert engine.resolve_change(view["id"], "apply")
+assert wait_until(lambda: any(c["name"] == "run_command" and c["state"] == "running"
+                              and "primo" in c["result"] for c in engine.partial_tools()))
+assert "output" in outputs and "secondo" not in engine.partial_tools()[-1]["result"]
 assert wait_until(lambda: engine.pending_change() is not None)
 assert engine.resolve_change(engine.pending_change()["id"], "reject")
 assert wait_until(lambda: not engine.busy())
@@ -877,10 +890,16 @@ rounds = config.load_chat(c9h)["messages"][-1]["tool_rounds"]
 results = [r["content"] for rnd in rounds for r in rnd.get("results", [])] if rounds and \
     isinstance(rounds[0], dict) and "results" in rounds[0] else str(rounds)
 assert "Exit code 0" in str(results) and "did not allow" in str(results), results
-(shared_dir / "da_comando.txt").unlink()
+assert "secondo" in str(results)
+calls_done = tools.calls_view(rounds)
+assert [c.get("outcome") for c in calls_done] == ["applied", None, "rejected"], calls_done
+idx = len(config.load_chat(c9h)["messages"]) - 1
+assert engine.undo_status(c9h, idx)["commands"] == 1
+assert engine.undo_answer(c9h, idx) is not None and not (shared_dir / "w.txt").exists()
+(shared_dir / "da_comando.txt").unlink()        # il comando no: è rimasto
 fake.write_rounds = []
 engine.set_chat_tools(c9h, True)
-print("9h5b. run_command con conferma in accesso completo OK")
+print("9h5b. run_command con conferma, output in arrivo, Annulla OK")
 
 # 9h6. revisione esterna della 0.5: due risposte sullo stesso file si
 # annullano dalla più recente; una chat senza copie non mostra «Annulla»;

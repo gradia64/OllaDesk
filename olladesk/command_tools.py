@@ -39,6 +39,7 @@ TIMEOUT = 120              # secondi, fisso (decisione del 2026-12-16)
 MAX_OUTPUT = 16_000        # caratteri di output passati al modello: inizio e fine
 MAX_COMMAND = 4000         # caratteri di un comando
 KILL_GRACE = 3.0           # secondi tra SIGTERM e SIGKILL
+OUTPUT_EVERY = 0.3         # secondi tra due aggiornamenti dell'output in arrivo
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 # niente pager né richieste di password: senza un terminale resterebbero
@@ -93,9 +94,13 @@ def clean_output(raw: bytes) -> str:
 class Runner:
     """Un comando alla volta, fermabile da un altro thread (`stop`)."""
 
-    def __init__(self, timeout: float = TIMEOUT, limit: int = MAX_OUTPUT):
+    def __init__(self, timeout: float = TIMEOUT, limit: int = MAX_OUTPUT,
+                 on_output: Callable[[str], None] | None = None):
         self.timeout = timeout
         self.limit = limit
+        # output arrivato finora (inizio e fine), al più ogni OUTPUT_EVERY
+        # secondi: il blocco 🔧 lo mostra mentre il comando gira (R3)
+        self.on_output = on_output
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._stopped = False
@@ -129,6 +134,7 @@ class Runner:
             # a blocchi: l'output di un comando può essere lunghissimo e
             # senza a capo; si tengono solo inizio e fine
             pending = b""
+            last = 0.0
             while True:
                 chunk = proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") \
                     else proc.stdout.read(65536)
@@ -143,6 +149,10 @@ class Runner:
                     cut -= 1
                 pending, data = data[cut:], data[:cut]
                 out.add(clean_output(data))
+                now = time.monotonic()
+                if self.on_output is not None and now - last >= OUTPUT_EVERY:
+                    last = now
+                    self.on_output(out.text())
             if pending:
                 out.add(clean_output(pending))
 
@@ -206,7 +216,8 @@ def format_result(command: str, folder: str, r: dict) -> str:
 
 def make_command_tool(shared: list[Shared], approve: Callable[[Change], bool],
                       read_log: list[str] | None = None,
-                      runner: Runner | None = None) -> list[Tool]:
+                      runner: Runner | None = None,
+                      on_output: Callable[[str], None] | None = None) -> list[Tool]:
     """`run_command` sulle cartelle condivise; nessun tool senza cartelle.
 
     `approve` (ApprovalGate.ask) decide ogni comando: non c'è un modo di
@@ -218,7 +229,7 @@ def make_command_tool(shared: list[Shared], approve: Callable[[Change], bool],
     files = _Files(folders)
     by_label = {s.label: s for s in folders}
     log = read_log if read_log is not None else []
-    run = runner or Runner()
+    run = runner or Runner(on_output=on_output)
     names = ", ".join(s.label + "/" for s in folders)
     try:
         cfg = config.config_dir().resolve()

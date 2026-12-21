@@ -2824,6 +2824,33 @@ def test_run_command_tool():
         assert "stopped the command" in command_tools.format_result("x", "progetto", r)
         refused(runner.run, "true", root, text="stopped")   # dopo Stop non parte più nulla
 
+        # R3: l'output arriva mentre il comando gira, non solo alla fine
+        seen_out: list[tuple[float, str]] = []
+        runner = command_tools.Runner(on_output=lambda t: seen_out.append((time.monotonic(), t)))
+        start = time.monotonic()
+        r = runner.run("echo primo; sleep 1; echo secondo", root)
+        assert r["output"] == "primo\nsecondo\n", r
+        early = [t for at, t in seen_out if at - start < 0.9]
+        assert early and early[0] == "primo\n", seen_out
+
+        # blocco 🔧: di un comando in corso le ultime righe; rifiutato = «rifiutata»
+        from olladesk import tools as tools_mod
+        w = message.MessageWidget("assistant", "", theme_name="dark")
+        w._tools_expanded = True
+        long_out = "\n".join(f"riga {i}" for i in range(1, 60))
+        w.set_tool_calls([{"name": "run_command", "arguments": {"command": "seq"},
+                           "result": long_out, "error": False, "state": "running"}])
+        text = w.tools_label.text()
+        assert "riga 59" in text and "riga 1\n" not in text and "    …" in text, text
+        rounds = [{"calls": [{"name": "run_command", "arguments": {"command": "rm x"},
+                              "result": "Error: the user did not allow this command: it did "
+                              "not run.", "error": True},
+                             {"name": "run_command", "arguments": {"command": "ls"},
+                              "result": "Exit code 0", "error": False}]}]
+        view = tools_mod.calls_view(rounds)
+        assert view[0]["outcome"] == "rejected" and "outcome" not in view[1], view
+        w.deleteLater()
+
 
 def test_github_http_error_rate_limit_and_reset_time():
     import time

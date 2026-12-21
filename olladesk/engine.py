@@ -134,6 +134,8 @@ class ChatEngine(QObject):
     change_resolved = Signal(str, dict)
     # dal thread dei tool (coda verso il thread principale)
     _change_asked = Signal(object)
+    # output di run_command mentre gira (gate del turno, testo), dal thread dei tool
+    _command_output = Signal(object, str)
     # --- server Ollama e modelli
     status_changed = Signal(bool, str)        # online, versione
     models_loading = Signal(bool)             # elenco modelli in caricamento
@@ -177,6 +179,7 @@ class ChatEngine(QObject):
         self._tool_index = -1            # chiamata del giro in esecuzione
         self._max_rounds = tools.MAX_ROUNDS
         self._change_asked.connect(self._on_change_asked)
+        self._command_output.connect(self._on_command_output)
         self._turn_tools = self.tools   # registro del turno: fissi + file della chat
         self._turn_mail: dict | None = None   # casella della risposta (A3)
         self._web_tool = False          # 🌐 come tool in questo turno
@@ -389,7 +392,10 @@ class ChatEngine(QObject):
             if level == "full":
                 # comandi della shell (0.8): solo «Accesso completo», sempre con
                 # la conferma; l'output entra nel registro come i file
-                extra += command_tools.make_command_tool(shared, self._gate.ask, read_log)
+                gate = self._gate
+                extra += command_tools.make_command_tool(
+                    shared, gate.ask, read_log,
+                    on_output=lambda text: self._command_output.emit(gate, text))
         if web:
             extra.append(web_search.web_tool(**self._search_settings(), file_texts=read_log))
             # fetch_page apre solo le pagine uscite dalle ricerche di questa
@@ -820,14 +826,19 @@ class ChatEngine(QObject):
         """Si possono annullare le modifiche della risposta `index`? None se
         no; altrimenti {"count": operazioni, "changed": [file cambiati dopo
         la risposta, che annullando tornerebbero indietro], "later": True se
-        prima va annullata una risposta successiva sugli stessi file}."""
+        prima va annullata una risposta successiva sugli stessi file,
+        "commands": comandi eseguiti nella risposta, che non si annullano}."""
         found = self._undo_journal(chat_id, index)
         if found is None:
             return None
-        chat, _msg, journal = found
+        chat, msg, journal = found
+        commands = sum(1 for rnd in msg.get("tool_rounds") or [] if isinstance(rnd, dict)
+                       for c in rnd.get("calls") or [] if isinstance(c, dict)
+                       and c.get("name") == "run_command" and not c.get("error"))
         return {"count": len(journal.ops),
                 "changed": journal.changed_since(self._undo_roots(chat)),
-                "later": self._later_overlap(chat, index, journal)}
+                "later": self._later_overlap(chat, index, journal),
+                "commands": commands}
 
     def undo_answer(self, chat_id: str, index: int) -> dict | None:
         """Annulla le modifiche ai file della risposta `index`. None se non si
@@ -1353,7 +1364,8 @@ class ChatEngine(QObject):
                    for t in self._payload.get("tools") or [] if isinstance(t, dict)}
         if not offered & tools.WRITE_TOOL_NAMES:
             return []
-        if any(c.get("name") in tools.WRITE_TOOL_NAMES and not c.get("error")
+        # un comando eseguito davvero conta come un'azione fatta
+        if any(c.get("name") in tools.WRITE_TOOL_NAMES | {"run_command"} and not c.get("error")
                for rnd in self._rounds for c in rnd["calls"]):
             return []
         return tools.pretend_notices(tools.pretended_actions(self._pending_stream))
@@ -1412,6 +1424,20 @@ class ChatEngine(QObject):
             return
         self._tool_index = index
         self.tool_activity.emit(self._active_id, self._tool_event("started", index))
+
+    def _on_command_output(self, gate, text: str) -> None:
+        """Output di run_command arrivato finora: nel blocco 🔧 mentre gira.
+        Arriva in coda: il comando può essere già finito o di un altro turno."""
+        if self._chat_stopped or gate is not self._gate or self._open_round is None:
+            return
+        calls = self._open_round["calls"]
+        if not 0 <= self._tool_index < len(calls):
+            return
+        call = calls[self._tool_index]
+        if call.get("name") != "run_command" or call.get("done") or call.get("waiting"):
+            return
+        call["result"] = text
+        self.tool_activity.emit(self._active_id, self._tool_event("output", self._tool_index))
 
     def _on_tool_done(self, index: int, result: str, error: bool) -> None:
         if self._chat_stopped or self.sender() is not self._tool_worker:

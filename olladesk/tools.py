@@ -552,6 +552,9 @@ def calls_view(rounds, open_round: dict | None = None) -> list[dict]:
             }
             if c["name"] in WRITE_TOOL_NAMES and state == "done":
                 item["outcome"] = change_outcome(c)
+            elif c["name"] == "run_command" and state == "done" and c.get("error") and \
+                    "did not allow" in item["result"]:
+                item["outcome"] = "rejected"   # come le modifiche rifiutate
             out.append(item)
     return out
 

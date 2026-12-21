@@ -567,7 +567,12 @@ class MessageWidget(QFrame):
                 head += f" — {outcomes[outcome]}"
             lines = [head]
             result = result_preview(c["name"], c.get("result") or "")
-            if result:
+            if result and c.get("state") == "running":
+                # output di un comando che gira: si vedono le ultime righe
+                tail = result[-TOOL_PREVIEW_CHARS:].splitlines()[-TOOL_PREVIEW_LINES:]
+                lines += ["    …"] * (len(tail) < len(result.splitlines())) + \
+                    ["    " + ln for ln in tail]
+            elif result:
                 preview = result[:TOOL_PREVIEW_CHARS].splitlines()[:TOOL_PREVIEW_LINES]
                 more = len(result) > TOOL_PREVIEW_CHARS or \
                     len(result.splitlines()) > TOOL_PREVIEW_LINES
