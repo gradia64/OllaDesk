@@ -46,6 +46,9 @@ def change_title(view: dict) -> str:
         return _("Il modello vuole spostare {path} in {target}").format(path=label, target=target)
     if kind == "mark_read":
         return _("Il modello vuole segnare come letta la mail {path}").format(path=label)
+    if kind == "command":
+        return _("Il modello vuole eseguire un comando nella cartella {path}").format(
+            path=view.get("target", ""))
     if kind == "draft":
         return _("Il modello vuole salvare una bozza nella casella {path} (non verrà "
                  "inviata)").format(path=label)
@@ -123,7 +126,7 @@ class ChangeCard(QFrame):
         self.diff.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.diff.setHtml(diff_html(view.get("diff", ""), t["dim"],
                                     theme.palette_for(theme_name) is theme.palette_for("dark"),
-                                    plain=view.get("kind") == "draft"))
+                                    plain=view.get("kind") in ("draft", "command")))
         # alto quanto il diff, fino al tetto (poi si scorre); con l'a capo
         # l'altezza dipende dalla larghezza: si ricalcola quando cambia
         self.diff.document().documentLayout().documentSizeChanged.connect(self._fit_diff)
@@ -148,6 +151,11 @@ class ChangeCard(QFrame):
             "può chiedere di mandare dati a un indirizzo scritto nel testo: controlla che "
             "siano quelli che vuoi prima di salvare.").format(addresses=", ".join(new_rcpt)),
             bool(new_rcpt))
+        # un comando gira libero (decisione del 2026-12-16): chi conferma deve
+        # sapere che «Annulla le modifiche» non lo copre
+        self.command_note = self._note(lay, _(
+            "Il comando gira con i tuoi permessi. Quello che fa non si annulla con «Annulla "
+            "le modifiche»: si rimedia solo con altri comandi."), view.get("kind") == "command")
         hidden = int(view.get("hidden") or 0)
         self.hidden_note = self._note(lay, _(
             "Contiene {n} caratteri invisibili o di controllo, mostrati come ⟦U+…⟧: possono "
@@ -170,6 +178,8 @@ class ChangeCard(QFrame):
             self.apply_btn.setText(_("Sposta nel cestino"))
         elif view.get("kind") == "draft":
             self.apply_btn.setText(_("Salva la bozza"))
+        elif view.get("kind") == "command":
+            self.apply_btn.setText(_("Esegui"))
         # spostare e cestinare chiedono sempre, una per una
         self.rest_btn.setVisible(view.get("allow_rest", True) is not False)
         row.addStretch(1)

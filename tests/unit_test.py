@@ -2748,6 +2748,26 @@ def test_run_command_tool():
         assert log and "ciao" in log[-1]             # nel registro come i file
         out = tool.run({"command": "pwd", "folder": "progetto/src"})
         assert out.endswith(str((root / "src").resolve())), out
+
+        # R2: la scheda del comando, con l'avviso e «Esegui», mai «consenti per il resto»
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance() or QApplication([])
+        from olladesk import write_tools
+        from olladesk.widgets import message
+        view = write_tools.Request(1, asked[-1]).view()
+        assert (view["kind"], view["target"], view["diff"], view["allow_rest"]) == (
+            "command", "progetto/src", "pwd", False), view
+        card = message.ChangeCard(view, "dark")
+        assert card.title.text() == "Il modello vuole eseguire un comando nella cartella progetto/src"
+        assert card.apply_btn.text() == "Esegui" and card.rest_btn.isHidden()
+        assert not card.command_note.isHidden() and "non si annulla" in card.command_note.text()
+        assert "pwd" in card.diff.toPlainText() and card.diff.isVisibleTo(card)
+        odd = write_tools.Change("command", "echo a\u202eb", root, target="progetto",
+                                 diff="echo a\u202eb")
+        assert write_tools.Request(2, odd).view()["hidden"] == 1    # contato una volta
+        plain = message.ChangeCard({"kind": "edit", "label": "x", "diff": "+a"}, "dark")
+        assert plain.command_note.isHidden() and plain.apply_btn.text() == "Applica"
         assert "\x1b" not in tool.run({"command": "printf '\\033[31mrosso\\033[0m'"})
 
         # rifiuto: il comando non parte

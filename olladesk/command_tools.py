@@ -262,7 +262,8 @@ def make_command_tool(shared: list[Shared], approve: Callable[[Change], bool],
         if "\0" in command or len(command) > MAX_COMMAND:
             raise ToolError(f"Invalid command (at most {MAX_COMMAND} characters, no NUL).")
         label, cwd = resolve(args.get("folder"))
-        if not approve(Change("command", command, cwd, target=label)):
+        # nella scheda il comando intero, testo semplice (diff), e la cartella
+        if not approve(Change("command", command, cwd, target=label, diff=command)):
             raise ToolError("the user did not allow this command: it did not run. Do not "
                             "run it again in this answer unless the user asks.")
         if resolve(args.get("folder"))[1] != cwd:

@@ -209,6 +209,7 @@ TOOL_LABELS = {
     "mark_mail_read": N_("email segnata come letta"),
     "save_mail_draft": N_("bozza email"),
     "list_mail_folders": N_("cartelle della posta"),
+    "run_command": N_("comando"),
 }
 
 

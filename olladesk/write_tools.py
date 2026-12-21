@@ -433,7 +433,8 @@ class Request:
                 # lunghe si vedono intere (vanno a capo), e un paragrafo di un
                 # documento nuovo dava l'avviso per niente (prova del 2026-12-14)
                 "long_lines": EXCERPT_MARK in diff,
-                "hidden": n_diff + n_label + n_target,
+                # un comando è sia l'etichetta sia il testo mostrato: si conta una volta
+                "hidden": n_diff + (0 if self.change.kind == "command" else n_label) + n_target,
                 # spostare e cestinare chiedono sempre: niente «consenti per il resto»
                 "allow_rest": self.change.kind in ALLOW_REST_KINDS}
         if self.change.kind == "draft":
