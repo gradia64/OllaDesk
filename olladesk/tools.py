@@ -480,6 +480,9 @@ class ToolWorker(QThread):
         # Una ripetizione non si riesegue: il modello riceve un rimando
         self._seen = dict(seen or {})
         self._round = round_no
+        # esiti già pronti: allo Stop il motore legge da qui quelli il cui
+        # segnale è ancora in coda (indice → risultato, errore?)
+        self.results: dict[int, tuple[str, bool]] = {}
 
     def stop(self) -> None:
         """Nessuna nuova chiamata; quella in corso si interrompe se il tool
@@ -510,6 +513,7 @@ class ToolWorker(QThread):
                 elif not error and tool is not None:
                     # dopo una modifica le letture di prima non valgono più
                     self._seen.clear()
+            self.results[i] = (text, error)
             if self._stopped:
                 return
             self.call_done.emit(i, text, error)
@@ -553,13 +557,13 @@ def calls_view(rounds, open_round: dict | None = None) -> list[dict]:
                 "error": bool(c.get("error")),
                 "state": state,
             }
-            if c["name"] in WRITE_TOOL_NAMES and state == "done":
+            if c.get("stopped") and state == "done":
+                item["outcome"] = "stopped"    # fermato con Stop mentre agiva
+            elif c["name"] in WRITE_TOOL_NAMES and state == "done":
                 item["outcome"] = change_outcome(c)
             elif c["name"] == "run_command" and state == "done" and c.get("error") and \
                     "did not allow" in item["result"]:
                 item["outcome"] = "rejected"   # come le modifiche rifiutate
-            elif c["name"] == "run_command" and state == "done" and c.get("stopped"):
-                item["outcome"] = "stopped"    # partito e fermato con Stop
             out.append(item)
     return out
 

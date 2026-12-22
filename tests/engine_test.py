@@ -932,6 +932,34 @@ assert wait_until(lambda: engine.pending_change() is not None)
 engine.stop()
 assert not engine.busy() and len(config.load_chat(c9h)["messages"]) == n_msgs + 1
 assert not (shared_dir / "a_meta.txt").exists()
+# confermato ma fermato prima dell'avvio: non risulta partito
+engine.send(c9h, "modifica con un comando lungo", "finto", tools="full")
+assert wait_until(lambda: engine.pending_change() is not None)
+runner, real_run = engine._runner, engine._runner.run
+entered, go_on = threading.Event(), threading.Event()
+runner.run = lambda *a: (entered.set(), go_on.wait(5), real_run(*a))[2]
+n_msgs = len(config.load_chat(c9h)["messages"])
+assert engine.resolve_change(engine.pending_change()["id"], "apply")
+assert wait_until(entered.is_set)
+engine.stop()
+go_on.set()
+assert len(config.load_chat(c9h)["messages"]) == n_msgs      # niente da salvare
+assert runner.launched == 0 and not (shared_dir / "a_meta.txt").exists()
+# due comandi nello stesso giro, Stop mentre il secondo aspetta: il primo è
+# stato eseguito e resta, il secondo no
+fake.write_rounds = [[{"name": "run_command", "arguments": {"command": "echo primo; touch uno.txt"}},
+                      {"name": "run_command", "arguments": {"command": "touch due.txt"}}]]
+engine.send(c9h, "modifica con due comandi", "finto", tools="full")
+assert wait_until(lambda: engine.pending_change() is not None)
+first_id = engine.pending_change()["id"]
+assert engine.resolve_change(first_id, "apply")
+assert wait_until(lambda: (engine.pending_change() or {}).get("id", first_id) != first_id)
+engine.stop()
+two = tools.calls_view(config.load_chat(c9h)["messages"][-1]["tool_rounds"])
+assert [c["error"] for c in two] == [False, True], two
+assert "Exit code 0" in two[0]["result"] and "did not run" in two[1]["result"], two
+assert (shared_dir / "uno.txt").exists() and not (shared_dir / "due.txt").exists()
+(shared_dir / "uno.txt").unlink()
 fake.write_rounds = []
 engine.set_chat_tools(c9h, True)
 print("9h5b2. Stop durante un comando: la risposta resta OK")
@@ -1210,6 +1238,15 @@ try:
     out, err = tools.run_call(reg, {"name": "web_search",
                                     "arguments": {"query": "cena Sabato 19 alle 20:30 a Torino, città bella"}})
     assert err and "repeats text read from the shared files, the mail" in out, out
+    # e così i dati dei turni prima, anche se in questo non si è letto nulla
+    reg = engine._tools_for(saved, web=True)
+    assert "search_mail" in str(saved["messages"][1]["tool_rounds"])
+    engine._sent_messages = engine._build_messages(saved)[0]
+    reg = engine._tools_for(saved, web=True)
+    out, err = tools.run_call(reg, {"name": "web_search", "arguments": {
+        "query": "cena Sabato 19 alle 20:30 a Torino, città bella"}})
+    assert err and "repeats text read" in out, out
+    engine._sent_messages = []
     engine._mail_on = False
     engine._close_mail()
 
@@ -1226,6 +1263,7 @@ try:
     req = engine._gate.pending()
     view = req.view()
     assert view["kind"] == "mark_read" and "Cena di Natale" in view["label"], view
+    assert FakeImap.USER in message.change_title(view)       # quale casella cambia
     assert view["allow_rest"] is False and view["diff"] == ""
     assert "segnare come letta" in message.change_title(view)
     assert engine._gate.resolve(req.id, write_tools.APPLY)
@@ -1297,6 +1335,12 @@ try:
     system = payloads[n0]["messages"][0]["content"]
     assert "(Lavoro, lavoro@esempio.it)" in system, system
     assert "has CHANGED" in system                  # il modello sa del cambio
+    # ogni risultato dice da quale casella viene, e la ricerca nuova di non
+    # unire quelle dell'altra (prova del 2026-12-22: il riassunto le mescolava)
+    old_results = [m["content"] for m in payloads[n0]["messages"] if m["role"] == "tool"]
+    assert old_results and all(r.startswith(f"[Mailbox: {FakeImap.USER}]") for r in old_results)
+    new = config.load_chat(cm)["messages"][-1]["tool_rounds"][0]["calls"][0]["result"]
+    assert "lavoro@esempio.it, the current mailbox" in new and "leave them out" in new, new
     assert config.load_chat(cm)["mail_account"] == "m2"
     snap = companion.chat_snapshot(engine, hub, cm)
     assert companion.render_chat(snap)["mailbox"] == "Lavoro"
@@ -1337,6 +1381,16 @@ try:
     engine.set_chat_mail(cm, False)
     engine.set_chat_mail(cm, True)
     assert config.load_chat(cm)["mail_account"] == "m2"      # ✉ spento e riacceso: resta
+    # casella cambiata durante una risposta: quella in corso usa ancora la
+    # prima, e l'utente (anche dal telefono) lo sa
+    told, k0 = [], len(notices)
+    engine.shared_changed.connect(told.append)
+    engine._active_id, engine._turn_mail = cm, engine.settings["mail_accounts"][1]
+    engine.set_chat_mail_account(cm, "m1")
+    assert "usa ancora la casella «Lavoro»" in notices[-1][1] and told == [cm], notices[k0:]
+    engine._active_id = None
+    engine.set_chat_mail_account(cm, "m2")
+    assert len(notices) == k0 + 1
     # senza password: la predefinita, con un avviso, e la scelta resta
     secrets_store.save_mail_password("lavoro@esempio.it", "")
     engine.set_settings(dict(engine.settings))

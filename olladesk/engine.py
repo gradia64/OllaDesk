@@ -184,6 +184,9 @@ class ChatEngine(QObject):
         self._turn_mail: dict | None = None   # casella della risposta (A3)
         self._web_tool = False          # 🌐 come tool in questo turno
         self._tool_worker: tools.ToolWorker | None = None
+        self._round_worker: tools.ToolWorker | None = None   # del giro aperto, anche dopo Stop
+        self._sent_messages: list[dict] = []     # richiesta in preparazione (_payload_for)
+        self._runner: command_tools.Runner | None = None     # comandi della risposta
         self._payload: dict | None = None
         self._rounds: list[dict] = []
         self._open_round: dict | None = None
@@ -380,13 +383,14 @@ class ChatEngine(QObject):
         if account is not None:
             # il testo delle mail entra nello stesso registro dei file:
             # web_search rifiuta le query che ne ripetono un pezzo (M5)
-            self._mail_moved, other_uids = mail_tools.other_box(
+            self._mail_moved, other_uids, earlier = mail_tools.seen_mail(
                 chat["messages"], account.address,
                 unknown_is_other=len(mail_account.entries(self.settings)) > 1)
             mail, self._mail_box = mail_tools.make_tools(
                 account, read_log, confirm=self._gate.ask,
                 box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids,
-                known=mail_tools.known_addresses(chat["messages"]))
+                known=mail_tools.known_addresses(chat["messages"]), earlier=earlier,
+                moved=self._mail_moved)
             extra += mail
         if writable:
             self._journal.close()
@@ -398,11 +402,17 @@ class ChatEngine(QObject):
                 # comandi della shell (0.8): solo «Accesso completo», sempre con
                 # la conferma; l'output entra nel registro come i file
                 gate = self._gate
-                extra += command_tools.make_command_tool(
-                    shared, gate.ask, read_log,
+                self._runner = command_tools.Runner(
                     on_output=lambda text: self._command_output.emit(gate, text))
+                extra += command_tools.make_command_tool(shared, gate.ask, read_log,
+                                                         runner=self._runner)
         if web:
-            extra.append(web_search.web_tool(**self._search_settings(), file_texts=read_log))
+            # il modello ha davanti anche i dati dei turni prima e gli allegati
+            read_log.extend(_private_texts(chat, self._sent_messages))
+            extra.append(web_search.web_tool(
+                **self._search_settings(), file_texts=read_log,
+                user_texts=[m["display"] for m in chat["messages"] if m.get("role") == "user"
+                            and isinstance(m.get("display"), str)]))
             # fetch_page apre solo le pagine uscite dalle ricerche di questa
             # risposta: l'insieme si riempie a ogni giro (_on_tools_finished)
             self._page_urls = set()
@@ -687,36 +697,64 @@ class ChatEngine(QObject):
     def resolve_change(self, req_id: int, decision: str) -> bool:
         """Scelta dell'utente (write_tools.APPLY, REJECT, ALLOW_REST) sulla
         richiesta `req_id`. False se non è più in attesa."""
+        # il conto si legge prima: appena risolta la richiesta, il comando può
+        # partire nel thread dei tool
+        launched = self._runner.launched if self._runner is not None else 0
         if self._gate is None or not self._gate.resolve(req_id, decision):
             return False
         if decision != write_tools.REJECT and self._open_round is not None:
             calls = self._open_round["calls"]
             if 0 <= self._tool_index < len(calls):
-                calls[self._tool_index]["approved"] = True   # vedi _close_command_round
+                calls[self._tool_index].update(approved=True, launched=launched)
+                # vedi _close_action_round
         self._change_closed(req_id, decision)
         return True
 
-    def _close_command_round(self) -> None:
-        """Stop o chiusura con un comando già confermato in corso: il giro si
-        chiude con l'output arrivato fin lì invece di sparire. Il comando può
-        aver già cambiato qualcosa: l'utente e il modello devono saperlo."""
+    def _close_action_round(self) -> None:
+        """Stop o chiusura durante un giro che ha già agito: il giro si chiude
+        con ciò che è successo invece di sparire. Un'azione conclusa (comando,
+        bozza, file, «letto») resta col suo esito anche se lo Stop è arrivato
+        durante la chiamata dopo; una confermata e in corso può aver già
+        cambiato qualcosa: l'utente e il modello devono saperlo."""
         rnd = self._open_round
-        if rnd is None or not any(c.get("name") == "run_command" and c.get("approved")
-                                  and not c.get("done") for c in rnd["calls"]):
+        if rnd is None:
+            return
+        acting = tools.ACTION_TOOL_NAMES | tools.WRITE_TOOL_NAMES
+        ready = self._round_worker.results if self._round_worker is not None else {}
+        for i, c in enumerate(rnd["calls"]):
+            # finita, ma il segnale era ancora in coda. Un comando interrotto
+            # passa dal ramo sotto, che dice che l'ha fermato l'utente
+            if not c.get("done") and i in ready and c.get("name") != "run_command":
+                c["result"], c["error"] = ready[i]
+                c["done"] = True
+
+        def under_way(c: dict) -> bool:
+            if c.get("done") or not c.get("approved") or c.get("name") not in acting:
+                return False
+            # confermato ma mai partito: lo Stop è arrivato prima dell'avvio
+            return c["name"] != "run_command" or self._runner.launched > c.get("launched", 0)
+
+        if not any(under_way(c) or (c.get("done") and not c.get("error")
+                                    and c.get("name") in acting) for c in rnd["calls"]):
             return
         for c in rnd["calls"]:
-            if not c.pop("done", False):
-                if c.get("name") == "run_command" and c.get("approved"):
-                    output = str(c.get("result") or "").strip("\n")
+            if c.get("done"):
+                pass
+            elif under_way(c):
+                output = str(c.get("result") or "").strip("\n")
+                if c["name"] == "run_command":
                     c["result"] = ("The user stopped this command while it was running: it may "
                                    "already have changed something.\n"
                                    + (f"Output so far:\n{output}" if output else "No output."))
-                    c["error"], c["stopped"] = False, True
                 else:
-                    c["result"] = "Error: the user stopped the answer: this call did not run."
-                    c["error"] = True
-            c.pop("waiting", None)
-            c.pop("approved", None)
+                    c["result"] = ("The user stopped the answer while this was being done: it may "
+                                   "or may not have been completed. Check before doing it again.")
+                c["error"], c["stopped"] = False, True
+            else:
+                c["result"] = "Error: the user stopped the answer: this call did not run."
+                c["error"] = True
+            for key in ("done", "waiting", "approved", "launched"):
+                c.pop(key, None)
         self._rounds.append(rnd)
         self._open_round = None
 
@@ -762,6 +800,11 @@ class ChatEngine(QObject):
         chosen = chat_mail_account(chat)
         default = mail_account.default_entry(self.settings)
         if not chosen:
+            if default is not None and mail_account.account_from_entry(default) is None:
+                # la posta risulta disponibile per un altro account
+                self.notice.emit(chat["id"], "ℹ " + _(
+                    "La casella «{name}» non ha la password nel portachiavi: in questa risposta "
+                    "la posta è spenta.").format(name=default["name"]))
             return default
         e = mail_account.entry(self.settings, chosen)
         if e is not None and mail_account.account_from_entry(e) is not None:
@@ -797,6 +840,13 @@ class ChatEngine(QObject):
             return
         _set_mail_account(chat, account_id)
         self._persist(chat)
+        self.shared_changed.emit(chat_id)      # il telefono mostra la casella
+        used = self._turn_mail if self._active_id == chat_id else None
+        chosen = mail_account.entry(self.settings, account_id)
+        if used is not None and chosen is not None and chosen["id"] != used["id"]:
+            self.notice.emit(chat_id, "ℹ " + _(
+                "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal "
+                "prossimo messaggio.").format(used=used["name"], chosen=chosen["name"]))
 
     def set_chat_mail(self, chat_id: str, on: bool) -> None:
         """✉ di una conversazione esistente, salvato subito (vale anche per i
@@ -806,6 +856,7 @@ class ChatEngine(QObject):
             return
         _set_mail(chat, on)
         self._persist(chat)
+        self.shared_changed.emit(chat_id)
 
     def _close_gate(self) -> None:
         """Chiude la conferma della risposta: una richiesta aperta vale come
@@ -1174,11 +1225,13 @@ class ChatEngine(QObject):
         history = context.history_window(chat["messages"], s["history_limit"])
         last_idx = len(history) - 1
         # i risultati dei tool restano interi solo nell'ultima risposta
+        many_boxes = len(mail_account.entries(s)) > 1
         last_answer = max((i for i, m in enumerate(history) if m["role"] == "assistant"),
                           default=-1)
         for i, m in enumerate(history):
             if m["role"] == "assistant":
-                messages.extend(_assistant_messages(m, full_results=i == last_answer))
+                messages.extend(_assistant_messages(m, full_results=i == last_answer,
+                                                    name_box=many_boxes))
                 continue
             # il contenuto completo di allegati/ricerca web viaggia solo con
             # l'ultimo turno utente: i precedenti lasciano un segnaposto
@@ -1258,7 +1311,9 @@ class ChatEngine(QObject):
         if not think:
             payload["think"] = False
         self._think_off_sent = not think
+        self._sent_messages = messages
         self._turn_tools = self._tools_for(chat, web=self._web_tool)
+        self._sent_messages = []
         self._max_rounds = tools.MAX_ROUNDS
         if self._use_tools and len(self._turn_tools) and self.tools_supported(model):
             payload["tools"] = self._turn_tools.schemas()
@@ -1463,7 +1518,7 @@ class ChatEngine(QObject):
         w.all_done.connect(self._on_tools_finished)
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_tool_worker", w))
-        self._tool_worker = w
+        self._tool_worker = self._round_worker = w
         self._workers.track(w)
         w.start()
 
@@ -1509,6 +1564,7 @@ class ChatEngine(QObject):
             c.pop("done", None)   # serve solo alla vista del giro in corso
             c.pop("waiting", None)
             c.pop("approved", None)
+            c.pop("launched", None)
         self._rounds.append(done_round)
         entries = []
         for c in done_round["calls"]:
@@ -1666,7 +1722,7 @@ class ChatEngine(QObject):
             changed = bool(self._journal)
             if not changed:
                 self._journal.closed = True
-        self._close_command_round()
+        self._close_action_round()
         if self._pending_stream or changed or self.keeps_answer():
             # conserva il testo già prodotto, le modifiche già fatte ai file
             # (la risposta porta il pulsante per annullarle) e i comandi
@@ -1714,7 +1770,7 @@ class ChatEngine(QObject):
     def save_on_exit(self) -> None:
         """Dopo aver fermato i worker: una risposta che ha già cambiato dei
         file o eseguito un comando si salva, come dopo uno Stop."""
-        self._close_command_round()
+        self._close_action_round()
         if self._active_id is not None and (self._journal or self.keeps_answer()):
             self._save_assistant(None)
         else:
@@ -1733,14 +1789,37 @@ def _undo_dir(chat_id: str, undo_id: str) -> Path:
     return config.config_dir() / "undo" / chat_id / undo_id
 
 
-def _assistant_messages(m: dict, full_results: bool) -> list[dict]:
+def _private_texts(chat: dict, sent: list[dict]) -> list[str]:
+    """I dati dell'utente già nella richiesta `sent`: risultati dei tool delle
+    risposte precedenti, risposte che ne parlano, file e cartelle allegati."""
+    out = [m["content"] for m in sent if m.get("role") == "tool"
+           and m.get("tool_name") not in WEB_TOOLS and isinstance(m.get("content"), str)]
+    for m in chat["messages"]:
+        rounds = m.get("tool_rounds") if m.get("role") == "assistant" else None
+        if isinstance(rounds, list) and isinstance(m.get("content"), str) and any(
+                isinstance(c, dict) and c.get("name") not in WEB_TOOLS
+                for r in rounds if isinstance(r, dict)
+                for c in (r.get("calls") if isinstance(r.get("calls"), list) else [])):
+            out.append(m["content"])
+    last = chat["messages"][-1] if chat["messages"] else {}
+    if last.get("attachments_meta"):
+        # l'ultimo messaggio porta il testo degli allegati
+        user = next((m for m in reversed(sent) if m.get("role") == "user"), {})
+        if isinstance(user.get("content"), str):
+            out.append(user["content"])
+    return out
+
+
+def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> list[dict]:
     """Una risposta salvata, come messaggi per Ollama.
 
     Senza tool è un solo messaggio. Con i tool ogni giro diventa la risposta
     con le chiamate più un messaggio `tool` per risultato, poi il testo
     finale. `content` è il testo di tutti i giri di seguito (come lo vede
     l'utente): il finale è quello che resta dopo i testi dei giri. Con
-    `full_results=False` i risultati si accorciano. I file delle chat si
+    `full_results=False` i risultati si accorciano. Con `name_box` quelli della
+    posta dicono da quale casella vengono: dopo un cambio il modello univa le
+    mail delle due (prova del 2026-12-22). I file delle chat si
     possono modificare a mano: un giro malformato si salta.
     """
     content = m.get("content", "")
@@ -1766,7 +1845,13 @@ def _assistant_messages(m: dict, full_results: bool) -> list[dict]:
             entry = {"function": {"name": c["name"], "arguments": args}}
             result = c.get("result") if isinstance(c.get("result"), str) else ""
             if not full_results:
+                framed = result.startswith(mail_tools.MAIL_DATA_OPEN)
                 result = tools.shorten(result, tools.OLD_RESULT_CHARS)
+                if framed and mail_tools.MAIL_DATA_CLOSE not in result:
+                    result += "\n" + mail_tools.MAIL_DATA_CLOSE
+            box = m.get("mail_box")
+            if name_box and c["name"] in mail_tools.MAIL_TOOL_NAMES and isinstance(box, str) and box:
+                result = mail_tools.box_line(box) + "\n" + result
             if c.get("undone"):
                 # il modello deve sapere che il file non è più così
                 result += "\n[The user later undid this change: it is no longer applied.]"

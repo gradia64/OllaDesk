@@ -412,7 +412,7 @@ class SettingsDialog(QDialog):
         default = mail_account.default_entry(s)
         self._mail_default = default["id"] if default else ""
         self._mail_orig = {e["id"]: e["address"] for e in self._mail_accounts}
-        self._mail_typed: dict[str, str] = {}      # id → password scritta
+        self._mail_typed: dict[str, tuple[str, str]] = {}   # id → (indirizzo, password scritta)
 
         self.mail_list = QListWidget(w)
         self.mail_list.setMinimumHeight(110)
@@ -492,11 +492,19 @@ class SettingsDialog(QDialog):
         aid = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         return next((e for e in self._mail_accounts if e["id"] == aid), None)
 
+    def _typed_password(self, e: dict) -> str:
+        """La password scritta in questa finestra per l'account. Se intanto
+        l'indirizzo è tornato quello salvato, vale di nuovo la sua: quella
+        scritta era per un altro indirizzo."""
+        address, password = self._mail_typed.get(e["id"], ("", ""))
+        back = self._mail_orig.get(e["id"], "").lower() == e["address"].lower()
+        return "" if back and address.lower() != e["address"].lower() else password
+
     def _mail_password_for(self, e: dict) -> str:
         """La password di un account: quella scritta in questa finestra o
         quella nel portachiavi (per l'indirizzo, o per quello di prima se è
         cambiato e non è ancora salvato)."""
-        typed = self._mail_typed.get(e["id"])
+        typed = self._typed_password(e)
         if typed:
             return typed
         if not self._mail_keyring_ok:
@@ -513,7 +521,7 @@ class SettingsDialog(QDialog):
     def _apply_mail_dialog(self, dlg: MailAccountDialog) -> None:
         e = dlg.entry()
         if dlg.password():
-            self._mail_typed[e["id"]] = dlg.password()
+            self._mail_typed[e["id"]] = (e["address"], dlg.password())
         out = {"mail_accounts": self._mail_accounts, "mail_default": self._mail_default}
         mail_account.put_entry(out, e)
         self._mail_accounts, self._mail_default = out["mail_accounts"], out["mail_default"]
@@ -568,19 +576,30 @@ class SettingsDialog(QDialog):
             return True
         ok = True
         now = {e["address"].lower() for e in self._mail_accounts}
+        # tutte lette prima di scrivere: con due indirizzi scambiati tra due
+        # account la prima scrittura coprirebbe la password dell'altro
+        saved = {old.lower(): secrets_store.load_mail_password(old)
+                 for e in self._mail_accounts
+                 if (old := self._mail_orig.get(e["id"], ""))
+                 and old.lower() != e["address"].lower()}
         for e in self._mail_accounts:
-            typed = self._mail_typed.get(e["id"])
+            typed = self._typed_password(e)
             old = self._mail_orig.get(e["id"], "")
             if typed:
                 ok = secrets_store.save_mail_password(e["address"], typed) and ok
             elif old and old.lower() != e["address"].lower():
-                pw = secrets_store.load_mail_password(old)
+                pw = saved.get(old.lower(), "")
                 if pw:
                     ok = secrets_store.save_mail_password(e["address"], pw) and ok
         if ok:
-            for old in self._mail_orig.values():
-                if old.lower() not in now:
-                    secrets_store.save_mail_password(old, "")
+            left = [old for old in self._mail_orig.values() if old.lower() not in now
+                    and not secrets_store.save_mail_password(old, "")]
+            if left:
+                QMessageBox.warning(
+                    self, _("Portachiavi"),
+                    _("La password di questi account è rimasta nel portachiavi: {addresses}. "
+                      "Puoi toglierla dal programma del portachiavi.").format(
+                          addresses=", ".join(left)))
         return ok
 
     def _build_info_page(self) -> QWidget:

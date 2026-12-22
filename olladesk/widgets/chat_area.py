@@ -919,8 +919,9 @@ class ChatArea(QWidget):
             tip += _("Casella: {name}").format(name=box["name"]) + "\n"
         self.mail_btn.setToolTip(
             tip
-            + _("Con la posta accesa il modello può cercare e leggere le tue mail, in sola "
-                "lettura: non può inviare, spostare o cancellare.") + "\n"
+            + _("Con la posta accesa il modello può cercare e leggere le tue mail. Con la tua "
+                "conferma può segnarne una come letta o salvare una bozza: non può inviare, "
+                "spostare o cancellare.") + "\n"
             + _("Vale per questa conversazione."))
 
     def _mail_box_entry(self) -> dict | None:
@@ -1043,7 +1044,8 @@ class ChatArea(QWidget):
                "testo nelle cartelle e nei file allegati. Ogni modifica va confermata.")),
             ("full", _("Accesso completo"),
              _("Come «Scrivere file», e in più il modello può spostare, rinominare e "
-               "cancellare file (nel cestino). Ogni modifica va confermata.")),
+               "cancellare file (nel cestino) ed eseguire comandi della shell con i tuoi "
+               "permessi. Ogni modifica e ogni comando vanno confermati.")),
         ]
 
     def _on_tools_level(self, level: str) -> None:

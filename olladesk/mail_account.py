@@ -77,7 +77,7 @@ def _clean(e: object) -> dict | None:
         return None
     try:
         port = int(e.get("port") or 993)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         port = 993
     if not 0 < port < 65536:
         port = 993
@@ -174,8 +174,11 @@ def account_from_settings(s: dict, password: str | None = None,
 
 
 def configured(s: dict) -> bool:
-    """C'è un account predefinito con la password nel portachiavi."""
-    return account_from_settings(s) is not None
+    """C'è almeno un account con la password nel portachiavi: una chat può
+    usarne uno diverso dal predefinito, che si prova per primo."""
+    first = default_entry(s)
+    rest = [e for e in entries(s) if first is None or e["id"] != first["id"]]
+    return any(account_from_entry(e) is not None for e in [first, *rest] if e)
 
 
 def explain(err: str, account: Account | None = None) -> str:

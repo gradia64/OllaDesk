@@ -125,7 +125,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   annullata. La chiave inglese è grigia,
   blu o ambra secondo il livello. Sempre e solo ciò che è stato allegato, con
   le stesse esclusioni della cartella come contesto anche per scrivere
-  (nascosti, dipendenze, `.gitignore`, credenziali, collegamenti che escono, la cartella di OllaDesk anche dentro una cartella condivisa); niente comandi né git. Ciò che alleghi resta condiviso per tutta la conversazione: la riga «Condivisi in questa chat» sopra la casella lo elenca, con ✕ per smettere di condividere una voce (allegarla di nuovo la condivide di nuovo), e a ogni messaggio il modello sa cosa è condiviso e che deve cercarci prima di rispondere a memoria o cercare sul web. Con i 🔧 spenti la riga è attenuata; sul telefono è in sola lettura.
+  (nascosti, dipendenze, `.gitignore`, credenziali, collegamenti che escono, la cartella di OllaDesk anche dentro una cartella condivisa); niente git, e comandi della shell solo con «Accesso completo». Ciò che alleghi resta condiviso per tutta la conversazione: la riga «Condivisi in questa chat» sopra la casella lo elenca, con ✕ per smettere di condividere una voce (allegarla di nuovo la condivide di nuovo), e a ogni messaggio il modello sa cosa è condiviso e che deve cercarci prima di rispondere a memoria o cercare sul web. Con i 🔧 spenti la riga è attenuata; sul telefono è in sola lettura.
   Con la ricerca web (🌐) accesa il modello cerca
   anche sul web quando gli serve, con il provider delle impostazioni e una
   query scritta da lui, invece della ricerca automatica prima della risposta,
@@ -667,8 +667,9 @@ olladesk/
   tools.py                  strumenti per il modello: registro, chiamate, esecuzione
   file_tools.py             tool di lettura sulle cartelle e i file allegati alla chat
   write_tools.py            tool di scrittura con conferma (diff) e copie per l'annullamento
-  mail.py                   posta IMAP in sola lettura (EXAMINE, BODY.PEEK), Gmail
-  mail_tools.py             tool search_mail, read_mail, read_mail_attachment, list_mail_folders e mark_mail_read
+  command_tools.py          run_command: comandi della shell con conferma, Stop e tetto di tempo
+  mail.py                   posta IMAP: lettura (EXAMINE, BODY.PEEK) e bozze (APPEND), Gmail
+  mail_tools.py             tool search_mail, read_mail, read_mail_attachment, list_mail_folders, mark_mail_read e save_mail_draft
   mail_account.py           account dalle impostazioni, modelli pronti, errori spiegati
   document.py               documenti (.pdf, .docx, .odt) dal Markdown per write_document
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard

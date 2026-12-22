@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -400,6 +401,9 @@ def _restore_from_trash(path: Path, where: Path | None) -> None:
 # scelte dell'utente su una modifica proposta
 APPLY, REJECT, ALLOW_REST = "apply", "reject", "allow_rest"
 DECISIONS = (APPLY, REJECT, ALLOW_REST)
+# id mai riusati, nemmeno tra una risposta e l'altra: un clic su una scheda
+# vecchia non deve decidere una richiesta nuova
+_REQUEST_IDS = itertools.count(1)
 
 
 @dataclass
@@ -427,8 +431,9 @@ class Request:
                 added += 1
             elif line.startswith("-"):
                 removed += 1
-        diff, n_diff = visible(self.change.diff)
-        label, n_label = visible(self.change.label)
+        strict = self.change.kind == "command"
+        diff, n_diff = visible(self.change.diff, strict)
+        label, n_label = visible(self.change.label, strict)
         target, n_target = visible(self.change.target)
         out = {"id": self.id, "kind": self.change.kind, "label": label,
                 "target": target, "diff": diff,
@@ -453,14 +458,28 @@ def _hidden_char(ch: str) -> bool:
     return ch not in "\n\t" and unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp")
 
 
-def visible(text: str) -> tuple[str, int]:
+# senza segno sullo schermo pur non essendo caratteri di controllo: riempitivi
+# coreani e Braille, giuntura dei combinanti
+_BLANK_CHARS = "\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0"
+
+
+def _lookalike(ch: str) -> bool:
+    """Spazi che non sono lo spazio, selettori di variante e riempitivi: in un
+    testo sono normali (francese, emoji), in un comando bash li legge come
+    parte di una parola."""
+    return (ch != " " and unicodedata.category(ch) == "Zs") or ch in _BLANK_CHARS \
+        or "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+
+
+def visible(text: str, strict: bool = False) -> tuple[str, int]:
     """`text` con i caratteri invisibili o di controllo scritti come
-    ⟦U+XXXX⟧ (un a capo CRLF resta a capo) e quanti sono."""
+    ⟦U+XXXX⟧ (un a capo CRLF resta a capo) e quanti sono. `strict`, per i
+    comandi: anche il CR di un CRLF e gli spazi particolari."""
     out, n = [], 0
     for i, ch in enumerate(text):
-        if ch == "\r" and text[i + 1:i + 2] == "\n":
+        if not strict and ch == "\r" and text[i + 1:i + 2] == "\n":
             continue
-        if _hidden_char(ch):
+        if _hidden_char(ch) or (strict and _lookalike(ch)):
             out.append(f"⟦U+{ord(ch):04X}⟧")
             n += 1
         else:
@@ -493,7 +512,6 @@ class ApprovalGate:
         self._allow_rest = False
         self._rejected: set[str] = set()
         self._rejects: dict[str, int] = {}      # rifiuti per percorso
-        self._next = 0
 
     @staticmethod
     def _key(change: Change) -> str:
@@ -514,8 +532,7 @@ class ApprovalGate:
                                 "proposed. Stop and ask the user what they want.")
             if self._allow_rest and change.kind in ALLOW_REST_KINDS:
                 return True
-            self._next += 1
-            req = self._pending = Request(self._next, change)
+            req = self._pending = Request(next(_REQUEST_IDS), change)
         if self._notify is not None:
             self._notify(req)
         req.event.wait()
@@ -544,6 +561,8 @@ class ApprovalGate:
             req = self._pending
             if req is None or req.id != req_id or req.event.is_set():
                 return False
+            if decision == ALLOW_REST and req.change.kind not in ALLOW_REST_KINDS:
+                return False      # comandi, bozze, cestino: sempre uno per uno
             req.decision = decision
             req.event.set()
             return True

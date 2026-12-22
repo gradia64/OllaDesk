@@ -28,9 +28,9 @@ import re
 from .i18n import _
 from email.utils import getaddresses
 
-from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, build_draft,
-                   quoted, reply_fields)
-from .tools import Tool, ToolError
+from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, address_list,
+                   build_draft, quoted, reply_fields)
+from .tools import MAX_RESULT_CHARS, Tool, ToolError, shorten
 
 MAX_CALLS = 12
 
@@ -79,12 +79,20 @@ MOVED_NOTE = (
     "The messages and uids found in those answers are not in the current mailbox ({address}): "
     "to read or answer one, search for it again with search_mail. If it is not there, tell the "
     "user that it is in the other mailbox and that they can switch back to it with the arrow "
-    "next to the mail button; do not write a new mail in place of the reply."
+    "next to the mail button; do not write a new mail in place of the reply. Each earlier mail "
+    "result starts with the mailbox it comes from. When you list, count or summarise mail, use "
+    "ONLY the messages found now in {address}: never add messages of the other mailbox, not even "
+    "as a separate list, unless the user asks for both; then keep them apart by mailbox."
 )
 
 MAIL_TOOL_NAMES = frozenset({"search_mail", "read_mail", "read_mail_attachment",
                              "list_mail_folders", "mark_mail_read", "save_mail_draft"})
 _UID = re.compile(r"^    uid (\d+)", re.MULTILINE)   # righe di format_results
+
+
+def box_line(address: str) -> str:
+    """Riga sopra un risultato della posta: da quale casella viene."""
+    return f"[Mailbox: {address}]"
 
 
 def used_mail(rounds: object) -> bool:
@@ -101,16 +109,41 @@ def _calls(rounds: object) -> list[dict]:
     return out
 
 
-def other_box(messages: list[dict], address: str, unknown_is_other: bool) -> tuple[bool, set[str]]:
-    """Cosa, nelle risposte precedenti, viene da un'altra casella: se ce n'è
-    e gli uid trovati lì (e non ritrovati dopo in quella attuale).
+_FOLDER_LINE = re.compile(r"^Folder: (.*)\. \d+ messages?, newest first\.")
+_MESSAGE_LINE = re.compile(r"^Folder: (.*) · uid (\d+)$")
+
+
+def _seen_uids(call: dict) -> list[tuple[str, str]]:
+    """(uid, cartella) delle mail mostrate da una chiamata riuscita. Di
+    read_mail solo dalle intestazioni: il testo lo scrive il mittente."""
+    result = call.get("result")
+    if call.get("error") or not isinstance(result, str):
+        return []
+    if call["name"] == "search_mail":
+        folder = next((m.group(1) for m in map(_FOLDER_LINE.match, result.splitlines()[:3])
+                       if m), "")
+        return [(u, folder) for u in _UID.findall(result)]
+    if call["name"] == "read_mail":
+        for line in result.splitlines():
+            if not line:
+                break
+            if m := _MESSAGE_LINE.match(line):
+                return [(m.group(2), m.group(1))]
+    return []
+
+
+def seen_mail(messages: list[dict], address: str, unknown_is_other: bool
+              ) -> tuple[bool, set[str], dict[str, list[str]]]:
+    """Le mail mostrate nelle risposte precedenti: se una veniva da un'altra
+    casella, gli uid trovati lì (e non ritrovati dopo in quella attuale) e,
+    per quelli della casella attuale, le cartelle.
 
     Un uid vale solo nella sua casella: lo stesso numero in un'altra è
     un'altra mail, e una bozza di risposta si aggancerebbe a quella (prova
     del 2026-12-22: chat iniziata su Gmail e passata a Disroot). La casella è
     in "mail_box" della risposta; dove manca (chat salvate prima della 0.8)
     decide `unknown_is_other`."""
-    moved, uids = False, set()
+    moved, uids, here = False, set(), {}
     for m in messages:
         calls = _calls(m.get("tool_rounds")) if m.get("role") == "assistant" else []
         calls = [c for c in calls if c.get("name") in MAIL_TOOL_NAMES]
@@ -119,14 +152,23 @@ def other_box(messages: list[dict], address: str, unknown_is_other: bool) -> tup
         box = m.get("mail_box")
         other = box.lower() != address.lower() if isinstance(box, str) and box \
             else unknown_is_other
-        seen = {u for c in calls if c["name"] == "search_mail" and not c.get("error")
-                and isinstance(c.get("result"), str) for u in _UID.findall(c["result"])}
+        seen = [x for c in calls for x in _seen_uids(c)]
         if other:
             moved = True
-            uids |= seen
+            uids |= {u for u, _f in seen}
+            for u, _f in seen:
+                here.pop(u, None)
         else:
-            uids -= seen
-    return moved, uids
+            uids -= {u for u, _f in seen}
+            for u, folder in seen:
+                if folder and folder not in here.setdefault(u, []):
+                    here[u].append(folder)
+    return moved, uids, here
+
+
+def other_box(messages: list[dict], address: str, unknown_is_other: bool) -> tuple[bool, set[str]]:
+    """Solo la parte di `seen_mail` che riguarda un'altra casella."""
+    return seen_mail(messages, address, unknown_is_other)[:2]
 
 
 def is_gmail(account: Account) -> bool:
@@ -144,7 +186,11 @@ def mail_note(account: Account, name: str = "") -> str:
 
 
 def untrusted(text: str) -> str:
-    return f"{MAIL_DATA_OPEN}\n{text.strip()}\n{MAIL_DATA_CLOSE}"
+    """Il riquadro dei dati non fidati. I segni «<<<» nel testo si spezzano: una
+    mail che contiene la riga di chiusura non deve uscire dal riquadro. Il
+    testo si accorcia qui, prima che il tetto dei tool tagli la chiusura."""
+    text = shorten(text.strip().replace("<<<", "< < <"), MAX_RESULT_CHARS - 800)
+    return f"{MAIL_DATA_OPEN}\n{text}\n{MAIL_DATA_CLOSE}"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -162,7 +208,10 @@ def format_results(folder: str, results: list[dict]) -> str:
         flags = ["unread"] if r.get("unread") else []
         if r.get("attachments"):
             flags.append(_count(r["attachments"], "attachment", "attachments"))
-        lines.append(f"[{i}] {r['date']} · {r['from']} · {r['subject']}")
+        # « · » separa i campi: in un nome farebbe sembrare mittente un altro
+        # indirizzo (known_addresses rilegge questa riga)
+        sender = r["from"].replace("·", "-")
+        lines.append(f"[{i}] {r['date']} · {sender} · {r['subject']}")
         lines.append(f"    uid {r['uid']}" + (f" · {', '.join(flags)}" if flags else ""))
         if r.get("labels"):
             lines.append("    labels: " + ", ".join(r["labels"]))
@@ -190,10 +239,11 @@ def format_message(m: dict) -> str:
     return untrusted("\n".join(lines))
 
 
-def draft_preview(box_name: str, msg, reply: dict | None) -> str:
+def draft_preview(box_name: str, msg, reply: dict | None, folder: str = "") -> str:
     """Testo della scheda di conferma di una bozza: casella, destinatari,
     oggetto, la mail a cui risponde e tutto il testo (B3)."""
     lines = [_("Casella: {name}").format(name=box_name),
+             *([_("Cartella: {folder}").format(folder=folder)] if folder else []),
              _("A: {to}").format(to=msg["To"])]
     if msg["Cc"]:
         lines.append(_("Cc: {cc}").format(cc=msg["Cc"]))
@@ -256,7 +306,7 @@ def new_recipients(msg, reply: dict | None, known: set[str] = frozenset()) -> tu
     if reply is not None:
         known = set(reply.get("addresses") or ())
     out = []
-    for _name, addr in getaddresses([msg["To"] or "", msg["Cc"] or ""]):
+    for _name, addr in address_list(msg, "To") + address_list(msg, "Cc"):
         a = addr.strip().lower()
         if a and a not in known and a not in out:
             out.append(a)
@@ -266,7 +316,9 @@ def new_recipients(msg, reply: dict | None, known: set[str] = frozenset()) -> tu
 def make_tools(account: Account, read_log: list[str] | None = None,
                connect=None, confirm=None, box_name: str = "",
                other_uids: set[str] = frozenset(),
-               known: set[str] = frozenset()) -> tuple[list[Tool], Mailbox]:
+               known: set[str] = frozenset(),
+               earlier: dict[str, list[str]] | None = None,
+               moved: bool = False) -> tuple[list[Tool], Mailbox]:
     """I tool della posta e la casella da chiudere a fine risposta.
 
     `confirm` (write_tools.ApprovalGate.ask) aggiunge le due scritture, sempre
@@ -276,7 +328,10 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     il nome della casella mostrato nella conferma della bozza. `other_uids`
     sono gli uid che la conversazione ha trovato in un'altra casella
     (`other_box`): si rifiutano finché una ricerca non li ritrova in questa.
-    `known` sono gli indirizzi già noti alla conversazione (`known_addresses`).
+    `known` sono gli indirizzi già noti alla conversazione (`known_addresses`),
+    `earlier` le cartelle degli uid mostrati nelle risposte precedenti
+    (`seen_mail`). `moved`: la conversazione ha usato prima un'altra casella, e
+    ogni ricerca ricorda di non unirne le mail.
 
     La connessione si apre alla prima chiamata (nel thread dei tool) e resta
     aperta per tutta la risposta. `connect` sostituisce la connessione nei test.
@@ -312,27 +367,42 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                 limit=limit)
         except MailError as e:
             raise ToolError(str(e)) from None
-        log.extend(r.get("snippet", "") for r in results)
+        for r in results:
+            log.extend((r.get("from", ""), r.get("subject", ""), r.get("snippet", "")))
         for r in results:
             known.update(_addresses(r.get("from", "")))
             seen = found.setdefault(str(r["uid"]), [])
             if folder in seen:
                 seen.remove(folder)
             seen.append(folder)
-        return format_results(folder, results)
+        out = format_results(folder, results)
+        if moved:
+            out += (f"\nThese are the messages in {account.address}, the current mailbox. The "
+                    "messages in earlier answers are in the OTHER mailbox: leave them out.")
+        return out
 
     def folder_of(args: dict) -> tuple[str, str]:
         uid = str(args.get("uid") or "").strip()
         asked = str(args.get("folder") or "")
         where = found.get(uid, [])
+        before = (earlier or {}).get(uid, [])
         if uid in other_uids and not where:
             raise ToolError(f"uid {uid} was found in ANOTHER mailbox, before this conversation "
                             f"switched to {box_name or account.address}: here it is not the "
                             "same message. Search for the message again with search_mail; if it "
                             "is not here, tell the user it is in the other mailbox.")
-        # la cartella indicata se l'uid è stato trovato lì (o mai trovato),
-        # altrimenti quella dell'ultima ricerca che l'ha mostrato
-        return uid, asked if (asked in where or not where) else where[-1]
+        # la cartella indicata se l'uid è stato trovato lì (anche in una
+        # risposta precedente) o mai trovato; altrimenti quella che l'ha
+        # mostrato. Se sono più d'una lo stesso numero indica mail diverse, e
+        # tirare a indovinare darebbe quella sbagliata
+        if asked and asked in where + before:
+            return uid, asked
+        where = where or before
+        if len(where) > 1:
+            raise ToolError(f"uid {uid} was found in more than one folder, and it is a "
+                            "different message in each: pass folder too, as shown by "
+                            "search_mail.")
+        return uid, where[0] if where else asked
 
     def read(args: dict) -> str:
         guard()
@@ -341,7 +411,11 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             m = box.read(uid, folder)
         except MailError as e:
             raise ToolError(str(e)) from None
-        log.append(m["text"])
+        log.extend((m["text"], m["subject"], m["from"], m["to"], m["cc"], m["reply_to"],
+                    ", ".join(m["attachments"])))
+        seen = found.setdefault(str(m["uid"]), [])
+        if m["folder"] not in seen:
+            seen.append(m["folder"])
         known.update(_addresses(m["from"], m["to"], m["cc"], m["reply_to"]))
         out = format_message(m)
         if confirm is not None and m.get("unread"):
@@ -390,14 +464,15 @@ def make_tools(account: Account, read_log: list[str] | None = None,
 
         from .write_tools import Change
         label = f"«{info['subject']}» — {info['from']}, {info['date']}"
-        if not confirm(Change("mark_read", label, Path())):
+        # la casella nella scheda: con più account si deve sapere quale cambia
+        if not confirm(Change("mark_read", label, Path(), target=box_name or account.address)):
             raise ToolError("the user did not allow marking this message as read: it stays "
                             "unread. Do not try again in this answer.")
         try:
             box.mark_seen(uid, info["folder"])
         except MailError as e:
             raise ToolError(str(e)) from None
-        return f"Message uid {uid} ({info['subject']}) is now marked as read."
+        return f"Message uid {uid} is now marked as read."
 
     def draft(args: dict) -> str:
         guard()
@@ -438,16 +513,18 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             msg = build_draft(account.address, to, subject, str(args.get("body") or ""),
                               cc=args.get("cc") or (), in_reply_to=irt, references=refs,
                               quote=quote)
+            # la cartella si sceglie prima e si mostra: la bozza va proprio lì
+            where = box.drafts_folder()
         except MailError as e:
             raise ToolError(str(e)) from None
         name = box_name or account.address
-        if not confirm(Change("draft", name, Path(), diff=draft_preview(name, msg, reply),
+        if not confirm(Change("draft", name, Path(), diff=draft_preview(name, msg, reply, where),
                               new_recipients=new_recipients(msg, reply, known),
                               new_mail=reply is None)):
             raise ToolError("the user did not allow saving this draft: nothing was saved. "
                             "Do not try again in this answer unless the user asks.")
         try:
-            saved = box.save_draft(msg)
+            saved = box.save_draft(msg, where)
         except MailError as e:
             raise ToolError(str(e)) from None
         return (f"Draft saved in the folder {saved['folder']} of the user's mailbox "
@@ -461,6 +538,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             names = box.folders()
         except MailError as e:
             raise ToolError(str(e)) from None
+        log.extend(names)
         return untrusted("Folders: " + ", ".join(names))
 
     tools = [

@@ -558,28 +558,60 @@ def _norm(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def repeats_file_text(query: str, texts: list[str], size: int = FILE_ECHO_CHARS) -> bool:
-    """True se la query contiene `size` caratteri di fila letti dai file.
+_NUMBER_RE = re.compile(r"\d(?:[ .\-/]?\d){5,}")
+_DATE_RE = re.compile(r"(?:19|20)\d{6}|\d{4}(?:19|20)\d\d|(?:(?:19|20)\d\d){2,}")
+_LINE_NO_RE = re.compile(r"(?m)^ {0,4}\d+  ")
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _numbers(text: str) -> set[str]:
+    """Numeri di almeno 6 cifre (conti, telefoni, codici), senza separatori;
+    le date e gli anni no."""
+    found = {re.sub(r"\D", "", m) for m in _NUMBER_RE.findall(text)}
+    return {n for n in found if not _DATE_RE.fullmatch(n)}
+
+
+def repeats_file_text(query: str, texts: list[str], size: int = FILE_ECHO_CHARS,
+                      allowed: list[str] | tuple = ()) -> bool:
+    """True se la query contiene `size` caratteri di fila letti dai file, o un
+    indirizzo e-mail o un numero lungo che compare lì: sono corti, ma bastano
+    a far uscire un dato. Ciò che l'utente ha scritto nella chat (`allowed`)
+    si può cercare.
 
     Una pagina con istruzioni nascoste può chiedere al modello di cercare il
     contenuto di un file allegato: la query parte verso un servizio esterno.
-    Il controllo non è a prova di modello che riscrive o codifica il testo, ma
-    ferma la copia diretta.
+    Il controllo non è a prova di modello che riscrive o codifica il testo, né
+    vede un pezzo corto di parole comuni, ma ferma la copia diretta.
     """
     q = _norm(query)
-    if len(q) < size or not texts:
+    if not texts:
         return False
-    hay = [_norm(t) for t in texts if t]
+    # anche senza i numeri di riga di read_file, o due righe corte unite non
+    # si riconoscerebbero
+    plain = [_LINE_NO_RE.sub("", t) for t in texts if t]
+    hay = [_norm(t) for t in [*(t for t in texts if t), *plain]]
+    ok = [_norm(t) for t in allowed if t]
+    short = _numbers(q)
+    if short:
+        known, typed = [_numbers(h) for h in hay], [_numbers(h) for h in ok]
+        for n in short:
+            if any(n in k for ks in known for k in ks) and \
+                    not any(n in k for ks in typed for k in ks):
+                return True
+    for addr in _EMAIL_RE.findall(q):
+        if any(addr in h for h in hay) and not any(addr in h for h in ok):
+            return True
     for i in range(len(q) - size + 1):
         piece = q[i:i + size]
-        if piece.strip() and any(piece in h for h in hay):
+        if piece.strip() and any(piece in h for h in hay) and not any(piece in h for h in ok):
             return True
     return False
 
 
 def web_tool(n_results: int = 5, provider: str = "duckduckgo", api_key: str = "",
              searxng_url: str = "", fallback: str = "",
-             file_texts: list[str] | None = None) -> Tool:
+             file_texts: list[str] | None = None,
+             user_texts: list[str] | None = None) -> Tool:
     """Il tool `web_search` per il ciclo dei tool, con i provider delle impostazioni.
 
     La query la scrive il modello: si tiene solo la prima riga, al massimo
@@ -596,7 +628,7 @@ def web_tool(n_results: int = 5, provider: str = "duckduckgo", api_key: str = ""
         query = make_query(str(args.get("query") or ""))
         if not query:
             raise ToolError("Missing query.")
-        if file_texts and repeats_file_text(query, file_texts):
+        if file_texts and repeats_file_text(query, file_texts, allowed=user_texts or ()):
             raise ToolError(
                 "this query repeats text read from the shared files, the mail or a command. Queries are "
                 "sent to an external search service, so that content must never be part of "

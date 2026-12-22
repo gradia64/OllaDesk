@@ -71,10 +71,8 @@ def save_mail_password(address: str, password: str) -> bool:
         if password:
             kr.set_password(_SERVICE, _mail_key(address), password)
         else:
-            try:
+            if kr.get_password(_SERVICE, _mail_key(address)) is not None:
                 kr.delete_password(_SERVICE, _mail_key(address))
-            except Exception:
-                pass
         return True
     except Exception:
         return False

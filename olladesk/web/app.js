@@ -726,7 +726,7 @@ function renderShared(chat) {
     const box = chat.mailbox || "";
     const chip = el("span", "chip mail", "✉ " + (box ? box : tr("Posta")));
     chip.title = (box ? trf("Casella: {name}", { name: box }) + "\n" : "")
-      + tr("Il modello può cercare e leggere le tue mail, in sola lettura. Si cambia dal PC.");
+      + tr("Il modello può cercare e leggere le tue mail; bozze e «letto» si confermano sul PC. Si cambia dal PC.");
     chips.push(chip);
   }
   box.replaceChildren(head, ...chips);

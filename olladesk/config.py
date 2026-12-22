@@ -205,7 +205,7 @@ def _legacy_mail_account(data: dict) -> dict | None:
     address = address.strip()
     try:
         port = int(data.get("mail_port") or 993)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         port = 993
     security = data.get("mail_security")
     preset = data.get("mail_preset")
@@ -267,6 +267,7 @@ def legacy_share_port() -> int | None:
 
 
 _settings_frozen = False
+MAIL_ACCOUNT_KEYS = ("id", "name", "preset", "address", "username", "host", "port", "security")
 
 
 def freeze_settings() -> None:
@@ -285,6 +286,11 @@ def save_settings(settings: dict) -> bool:
     if _settings_frozen:
         return False
     merged = {**DEFAULT_SETTINGS, **settings}
+    accounts = merged.get("mail_accounts")
+    if isinstance(accounts, list):
+        # solo i campi noti: una "password" aggiunta a mano non resta nel file
+        merged["mail_accounts"] = [{k: v for k, v in e.items() if k in MAIL_ACCOUNT_KEYS}
+                                   for e in accounts if isinstance(e, dict)]
     return _write_json(config_dir() / "settings.json", merged)
 
 

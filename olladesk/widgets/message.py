@@ -45,7 +45,9 @@ def change_title(view: dict) -> str:
                 path=label, name=target.rpartition("/")[2])
         return _("Il modello vuole spostare {path} in {target}").format(path=label, target=target)
     if kind == "mark_read":
-        return _("Il modello vuole segnare come letta la mail {path}").format(path=label)
+        title = _("Il modello vuole segnare come letta la mail {path}").format(path=label)
+        box = view.get("target")
+        return f"{title}\n" + _("Casella: {name}").format(name=box) if box else title
     if kind == "command":
         return _("Il modello vuole eseguire un comando nella cartella {path}").format(
             path=view.get("target", ""))
@@ -101,6 +103,7 @@ class ChangeCard(QFrame):
     def __init__(self, view: dict, theme_name: str, parent=None):
         super().__init__(parent)
         self.view = dict(view)
+        self.scroll_note: QLabel | None = None
         t = theme.palette_for(theme_name)
         self.setObjectName("changeCard")
         self.setStyleSheet(
@@ -134,6 +137,10 @@ class ChangeCard(QFrame):
         self._fit_diff()
         self.diff.setVisible(bool(view.get("diff")))
         lay.addWidget(self.diff)
+        # un comando o una bozza più lunghi del riquadro: la fine non si vede
+        self.scroll_note = self._note(lay, _(
+            "Il testo continua: scorri fino in fondo prima di confermare."), False)
+        self._fit_diff()
         # una modifica lunga si vede solo in parte: chi approva deve saperlo
         if view.get("kind") == "delete":
             cut = _("Elenco incompleto: finisce nel cestino anche ciò che qui non vedi.")
@@ -192,6 +199,9 @@ class ChangeCard(QFrame):
     def _fit_diff(self, *_args) -> None:
         doc_h = int(self.diff.document().size().height())
         self.diff.setFixedHeight(min(DIFF_MAX_HEIGHT, doc_h + 2 * self.diff.frameWidth() + 2))
+        if self.scroll_note is not None:
+            self.scroll_note.setVisible(self.view.get("kind") in ("command", "draft")
+                                        and doc_h > DIFF_MAX_HEIGHT)
 
     def _note(self, lay, text: str, show) -> QLabel:
         """Avviso in ambra sotto il diff: chi approva deve saperlo."""

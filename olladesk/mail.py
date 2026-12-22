@@ -42,10 +42,16 @@ import threading
 import time
 from dataclasses import dataclass, field
 from email.header import decode_header, make_header
+from email.headerregistry import Address
+from email.errors import HeaderParseError
 from email.message import EmailMessage
 from email.utils import formatdate, getaddresses, make_msgid, parsedate_to_datetime
 
-TIMEOUT = 30                  # secondi per ogni operazione di rete
+TIMEOUT = 30                  # secondi di silenzio del server, poi si rinuncia
+MAX_COMMAND_SECONDS = 120     # e in tutto per un comando: un server che manda un
+                              # byte ogni tanto non farebbe mai scattare TIMEOUT
+MAX_LITERAL = 30_000_000      # byte di un blocco del server, qualunque dimensione dichiari
+MAX_HTML = 1_000_000          # caratteri di HTML convertiti in testo
 MAX_RESULTS = 15              # risultati di una ricerca
 SNIPPET_CHARS = 160           # anteprima del testo in una ricerca
 BODY_CHARS = 6000             # testo di un messaggio passato al modello
@@ -126,6 +132,41 @@ def header(msg, name: str) -> str:
     return " ".join(clean(text).split())
 
 
+_NEEDS_QUOTES = re.compile(r'[,;:<>@()\[\]"\\]')
+
+
+def address_list(msg, name: str) -> list[tuple[str, str]]:
+    """(nome, indirizzo) di un'intestazione, dalla sua struttura MIME.
+
+    Mai dal testo già decodificato: un nome come «Rossi, Mario» o «a@b.it, X»
+    codificato in un'encoded-word, una volta decodificato, sembrerebbe un
+    elenco di più indirizzi."""
+    raw = msg.get(name)
+    if raw is None:
+        return []
+    try:
+        return [(" ".join(clean(a.display_name).split()), clean(a.addr_spec))
+                for a in raw.addresses if a.domain]
+    except Exception:  # noqa: BLE001 — intestazioni rotte o senza struttura
+        return []
+
+
+def show_address(name: str, addr: str) -> str:
+    """«Nome <indirizzo>», col nome tra virgolette se contiene caratteri che
+    lo farebbero leggere come un altro indirizzo."""
+    if not name:
+        return addr
+    if _NEEDS_QUOTES.search(name):
+        name = '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return f"{name} <{addr}>"
+
+
+def address_header(msg, name: str) -> str:
+    """Come `header`, per From, To, Cc e Reply-To."""
+    found = address_list(msg, name)
+    return ", ".join(show_address(n, a) for n, a in found) if found else header(msg, name)
+
+
 def message_date(msg) -> dt.datetime | None:
     try:
         d = parsedate_to_datetime(msg.get("Date", ""))
@@ -136,10 +177,28 @@ def message_date(msg) -> dt.datetime | None:
     return d
 
 
+def _drop_blocks(s: str) -> str:
+    """Toglie script, style e head col contenuto. Un solo passaggio: una mail
+    con migliaia di «<script» mai chiusi non deve bloccare la lettura."""
+    out, pos, unclosed = [], 0, set()
+    for m in re.finditer(r"(?i)<(script|style|head)\b", s):
+        tag = m.group(1).lower()
+        if m.start() < pos or tag in unclosed:
+            continue
+        end = re.compile(rf"(?i)</{tag}\s{{0,20}}>").search(s, m.end())
+        if end is None:
+            unclosed.add(tag)
+            continue
+        out += [s[pos:m.start()], " "]
+        pos = end.end()
+    return "".join(out) + s[pos:]
+
+
 def html_to_text(s: str) -> str:
-    s = re.sub(r"(?is)<(script|style|head)\b.*?</\1\s*>", " ", s)
+    s = _drop_blocks(s[:MAX_HTML])
     s = re.sub(r"(?i)<br\s*/?>|</p\s*>|</div\s*>|</tr\s*>|</li\s*>|</h\d\s*>", "\n", s)
-    s = re.sub(r"<[^>]*>", " ", s)
+    # «[^<>]»: con tanti «<» mai chiusi la ricerca resta lineare
+    s = re.sub(r"<[^<>]*>", " ", s)
     s = html.unescape(s)
     s = re.sub(r"[ \t\r\f\v]+", " ", s)
     s = re.sub(r" *\n *", "\n", s)
@@ -308,6 +367,14 @@ def imap_date(day: dt.date) -> str:
 
 # ------------------------------------------------------------------ sessione
 
+def _bounded(read, size: int) -> bytes:
+    """Un blocco letto dal server, se non è troppo grande: la dimensione
+    dichiarata prima (RFC822.SIZE) può essere falsa."""
+    if size > MAX_LITERAL:
+        raise imaplib.IMAP4.abort("the server sent too much data")
+    return read(size)
+
+
 class _Session:
     """La connessione IMAP di una risposta, usata da un thread alla volta.
 
@@ -345,12 +412,40 @@ class _Session:
                 if session._aborted:
                     raise OSError("stopped")
 
+            def read(self, size):
+                return _bounded(super().read, size)
+
         class _Tls(imaplib.IMAP4_SSL):
             def open(self, *args, **kw):
                 super().open(*args, **kw)
                 session._sock = self.sock
                 if session._aborted:
                     raise OSError("stopped")
+
+            def read(self, size):
+                return _bounded(super().read, size)
+
+        class _Handshake:
+            """Contesto TLS che registra il socket prima dell'handshake: con
+            quello di serie Stop non avrebbe nulla da chiudere, e un server
+            muto terrebbe il thread fino a TIMEOUT."""
+
+            def __init__(self, context):
+                self.context = context
+
+            def wrap_socket(self, sock, server_hostname=None, **_kw):
+                tls = self.context.wrap_socket(sock, server_hostname=server_hostname,
+                                               do_handshake_on_connect=False)
+                session._sock = tls
+                if session._aborted:
+                    tls.close()
+                    raise OSError("stopped")
+                try:
+                    tls.do_handshake()      # verifica anche certificato e nome
+                except BaseException:
+                    tls.close()
+                    raise
+                return tls
 
         ctx = ssl.create_default_context()
         if a.host in LOOPBACK:
@@ -359,10 +454,10 @@ class _Session:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
         if a.security == "tls":
-            return _Tls(a.host, a.port, ssl_context=ctx, timeout=TIMEOUT)
+            return _Tls(a.host, a.port, ssl_context=_Handshake(ctx), timeout=TIMEOUT)
         conn = _Plain(a.host, a.port, timeout=TIMEOUT)
         if a.security == "starttls":
-            conn.starttls(ssl_context=ctx)
+            conn.starttls(ssl_context=_Handshake(ctx))
         return conn
 
     def ensure(self):
@@ -380,9 +475,17 @@ class _Session:
             self.imap = imap
         try:
             self._cmd("login", self.account.login, self.account.password)
-        except imaplib.IMAP4.error as e:
+        except (imaplib.IMAP4.error, MailError) as e:
             self.close()
-            raise MailError(f"login refused by the mail server: {_text(e)}") from None
+            if self._aborted:
+                raise MailError("stopped") from None
+            if isinstance(e, MailError):
+                raise
+            # mai il testo del server: può ripetere il comando, password
+            # compresa, e questo errore arriva alla chat, al modello e al telefono
+            app = "password" in str(e).lower() and "app" in str(e).lower()
+            raise MailError("login refused by the mail server: wrong user name or password"
+                            + (" (it may need an app password)" if app else "")) from None
         caps = set(getattr(imap, "capabilities", ()) or ())
         self.gmail = "X-GM-EXT-1" in caps
         if "UTF8=ACCEPT" in caps:
@@ -403,13 +506,27 @@ class _Session:
             cmd = str(args[0]).upper()
         if cmd not in ALLOWED_COMMANDS or (name == "select" and not kw.get("readonly")):
             raise MailError(f"command {cmd} is not allowed: the mailbox is read-only")
-        if name == "uid" and cmd == "FETCH" and re.search(r"BODY\[|RFC822(?![.]SIZE)", str(args[2])):
+        if cmd == "FETCH" and re.search(r"(?i)BODY\[|RFC822(?![.]SIZE)",
+                                        " ".join(str(a) for a in args)):
             raise MailError("FETCH without PEEK would mark messages as read")
         return self._raw(name, *args, **kw)
 
     def _raw(self, name: str, *args, **kw):
         if self._aborted:
             raise MailError("stopped")
+        late = threading.Event()
+        sock = getattr(self.imap, "sock", None) or self._sock
+
+        def expire():
+            late.set()
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except (OSError, AttributeError):
+                pass
+
+        timer = threading.Timer(MAX_COMMAND_SECONDS, expire)
+        timer.daemon = True
+        timer.start()
         try:
             return getattr(self.imap, name)(*args, **kw)
         except (OSError, ssl.SSLError) as e:
@@ -417,11 +534,21 @@ class _Session:
             self._folder = None
             if self._aborted:
                 raise MailError("stopped") from None
+            if late.is_set():
+                raise MailError("the mail server took too long to answer") from None
             raise MailError(f"connection to the mail server lost: {e}") from None
         except imaplib.IMAP4.abort as e:
             self.imap = None
             self._folder = None
-            raise MailError(f"the mail server closed the connection: {_text(e)}") from None
+            if self._aborted:
+                raise MailError("stopped") from None
+            if late.is_set():
+                raise MailError("the mail server took too long to answer") from None
+            # durante il LOGIN il testo del server può ripetere la password
+            why = "" if name == "login" else f": {_text(e)}"
+            raise MailError(f"the mail server closed the connection{why}") from None
+        finally:
+            timer.cancel()
 
     def list_folders(self) -> list[tuple[str, str]]:
         if self._folders is None:
@@ -474,16 +601,23 @@ class _Session:
         """La cartella Bozze: quella con l'attributo \\Drafts (Gmail la chiama
         «[Gmail]/Bozze» o con il nome della sua lingua), altrimenti la prima
         con un nome noto. Nessuna cartella si crea: senza, un errore."""
-        folders = self.list_folders()
-        for name, attrs in folders:
-            if "\\drafts" in attrs.lower().split():
-                return name
-        for name, attrs in folders:
-            if "\\noselect" in attrs.lower().split():
-                continue
-            last = re.split(r"[/.]", name)[-1].strip().lower()
-            if last in DRAFTS_NAMES:
-                return name
+        folders = [(name, attrs.lower().split()) for name, attrs in self.list_folders()
+                   if name.upper() != "INBOX" and "\\noselect" not in attrs.lower().split()]
+
+        def own(name: str) -> bool:
+            """Al primo livello, sotto INBOX o [Gmail]: una «Condivise/Drafts»
+            è di qualcun altro e si usa solo se non c'è di meglio."""
+            top = re.split(r"[/.]", name)
+            return len(top) == 1 or (len(top) == 2 and top[0].lower() in
+                                     ("inbox", "[gmail]", "[google mail]"))
+
+        flagged = [n for n, attrs in folders if "\\drafts" in attrs]
+        named = [n for n, _attrs in folders
+                 if re.split(r"[/.]", n)[-1].strip().lower() in DRAFTS_NAMES]
+        for group in ([n for n in flagged if own(n)], [n for n in named if own(n)],
+                      flagged, named):
+            if group:
+                return group[0]
         raise MailError("no Drafts folder in this mailbox: create one in your mail program")
 
     def append_draft(self, folder: str, data: bytes) -> str:
@@ -618,7 +752,7 @@ class Mailbox:
             text, att = body_text(msg)
             d = message_date(msg)
             item = {"uid": uid, "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
-                    "from": header(msg, "From"), "subject": header(msg, "Subject") or "(no subject)",
+                    "from": address_header(msg, "From"), "subject": header(msg, "Subject") or "(no subject)",
                     "snippet": " ".join(text.split())[:SNIPPET_CHARS],
                     "unread": b"\\Seen" not in meta}
             if att:
@@ -647,8 +781,9 @@ class Mailbox:
         msg, meta = got[uid]
         text, att = body_text(msg)
         d = message_date(msg)
-        out = {"uid": uid, "folder": folder, "from": header(msg, "From"), "to": header(msg, "To"),
-               "cc": header(msg, "Cc"), "reply_to": header(msg, "Reply-To"), "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
+        out = {"uid": uid, "folder": folder, "from": address_header(msg, "From"), "to": address_header(msg, "To"),
+               "cc": address_header(msg, "Cc"), "reply_to": address_header(msg, "Reply-To"),
+               "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
                "subject": header(msg, "Subject") or "(no subject)", "attachments": att,
                "text": text[:BODY_CHARS], "truncated": len(text) > BODY_CHARS,
                "unread": b"\\Seen" not in meta}
@@ -760,7 +895,7 @@ class Mailbox:
         msg, meta, folder = self._headers(uid, folder, "FROM SUBJECT DATE")
         uid = str(uid).strip()
         d = message_date(msg)
-        return {"uid": uid, "folder": folder, "from": header(msg, "From"),
+        return {"uid": uid, "folder": folder, "from": address_header(msg, "From"),
                 "subject": header(msg, "Subject") or "(no subject)",
                 "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
                 "seen": b"\\Seen" in meta}
@@ -771,12 +906,13 @@ class Mailbox:
         msg, _meta, folder = self._headers(
             uid, folder, "FROM REPLY-TO TO CC SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO")
         info = {"uid": str(uid).strip(), "folder": folder,
+                **{k: address_header(msg, h) for k, h in (
+                    ("from", "From"), ("reply_to", "Reply-To"), ("to", "To"), ("cc", "Cc"))},
                 **{k: header(msg, h) for k, h in (
-                    ("from", "From"), ("reply_to", "Reply-To"), ("to", "To"), ("cc", "Cc"),
                     ("subject", "Subject"), ("message_id", "Message-ID"),
                     ("references", "References"), ("in_reply_to", "In-Reply-To"))}}
-        info["addresses"] = sorted({a.lower() for _n, a in getaddresses(
-            [info[k] for k in ("from", "reply_to", "to", "cc") if info[k]]) if "@" in a})
+        info["addresses"] = sorted({a.lower() for h in ("From", "Reply-To", "To", "Cc")
+                                    for _n, a in address_list(msg, h)})
         return info
 
     def mark_seen(self, uid, folder: str = ""):
@@ -789,11 +925,12 @@ class Mailbox:
         self._s.ensure()
         return self._s.drafts_folder()
 
-    def save_draft(self, msg: EmailMessage) -> dict:
-        """Salva `msg` (da `build_draft`) nella cartella Bozze. Nulla parte."""
+    def save_draft(self, msg: EmailMessage, folder: str = "") -> dict:
+        """Salva `msg` (da `build_draft`) in `folder`, quella mostrata nella
+        conferma, o nella cartella Bozze. Nulla parte."""
         s = self._s
         s.ensure()
-        folder = s.drafts_folder()
+        folder = folder or s.drafts_folder()
         uid = s.append_draft(folder, msg.as_bytes(policy=email.policy.SMTP))
         return {"folder": folder, "uid": uid, "message_id": msg["Message-ID"]}
 
@@ -848,8 +985,9 @@ class Mailbox:
 
 # --------------------------------------------------------------------- bozze
 
-def _addresses(value, field_name: str) -> list[str]:
+def _addresses(value, field_name: str) -> list[Address]:
     """Indirizzi di To o Cc (stringa con virgole o elenco) → elenco pulito.
+    Un nome con virgole o chioccioline resta un nome: lo virgoletta `Address`.
     Niente a capo né caratteri di controllo: in un'intestazione
     aggiungerebbero altre intestazioni."""
     items = value if isinstance(value, (list, tuple)) else [value or ""]
@@ -861,7 +999,10 @@ def _addresses(value, field_name: str) -> list[str]:
         addr = addr.strip()
         if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+", addr):
             raise MailError(f"{field_name}: {addr or name or '?'!r} is not an e-mail address")
-        out.append(f"{clean(name)} <{addr}>" if name.strip() else addr)
+        try:
+            out.append(Address(" ".join(clean(name).split()), addr_spec=addr))
+        except (ValueError, HeaderParseError):
+            raise MailError(f"{field_name}: {addr!r} is not an e-mail address") from None
     if len(out) > MAX_RECIPIENTS:
         raise MailError(f"{field_name}: at most {MAX_RECIPIENTS} addresses")
     return out
@@ -917,9 +1058,9 @@ def build_draft(sender: str, to, subject: str, body: str, cc=(),
         raise MailError(f"body: at most {MAX_DRAFT_BODY} characters")
     msg = EmailMessage()
     msg["From"] = sender
-    msg["To"] = ", ".join(to_list)
+    msg["To"] = to_list
     if cc_list:
-        msg["Cc"] = ", ".join(cc_list)
+        msg["Cc"] = cc_list
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
     domain = sender.rpartition("@")[2] or None
@@ -931,15 +1072,25 @@ def build_draft(sender: str, to, subject: str, body: str, cc=(),
     if quote:
         body = body.rstrip() + "\n\n" + quote.replace("\r\n", "\n")
     msg.set_content(body, charset="utf-8", cte="quoted-printable")
+    # i destinatari riletti dai byte che si salvano: devono essere proprio
+    # quelli, o la conferma mostrerebbe altro
+    back = email.message_from_bytes(msg.as_bytes(policy=email.policy.SMTP),
+                                    policy=email.policy.default)
+    for name, want in (("To", to_list), ("Cc", cc_list)):
+        if [a for _n, a in address_list(back, name)] != [a.addr_spec for a in want]:
+            raise MailError(f"{name.lower()}: these recipients cannot be written safely")
     return msg
 
 
 def _fetched(data):
     """(uid, byte del messaggio) dalla risposta di UID FETCH ... BODY.PEEK[]."""
-    for part in data or []:
+    parts = list(data or [])
+    for i, part in enumerate(parts):
         if not isinstance(part, tuple):
             continue
         meta, body = part
-        m = re.search(rb"UID (\d+)", meta)
+        # l'uid può stare anche dopo il messaggio, nel pezzo che lo chiude
+        tail = parts[i + 1] if i + 1 < len(parts) and isinstance(parts[i + 1], bytes) else b""
+        m = re.search(rb"UID (\d+)", meta) or re.search(rb"UID (\d+)", tail)
         if m and isinstance(body, bytes):
             yield m.group(1).decode(), body
