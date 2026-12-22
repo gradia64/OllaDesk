@@ -5611,7 +5611,7 @@ def test_chat_area_mail_button():
         assert ca._mail_menu.actions()[1].isChecked()
         assert "Casella: Lavoro" in ca.mail_btn.toolTip()
         ca._mail_menu.actions()[0].trigger()
-        assert chosen == ["b", ""] and ca.mail_account_id() == ""   # predefinita = ""
+        assert chosen == ["b", "a"] and ca.mail_account_id() == "a"   # anche la predefinita
         # chat aperta con una casella che non c'è più: il menu mostra la predefinita
         ca.set_mail(True, "sparita")
         assert ca.mail_account_id() == "sparita" and ca._mail_menu.actions()[0].isChecked()

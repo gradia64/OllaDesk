@@ -23,6 +23,8 @@ altri server.
 """
 from __future__ import annotations
 
+import re
+
 from .i18n import _
 from email.utils import getaddresses
 
@@ -70,6 +72,61 @@ GMAIL_NOTE = (
     "query uses Gmail search syntax: combine words in ONE search, for example "
     "'invoice OR payment OR bill', 'from:amazon', 'has:attachment filename:pdf'."
 )
+
+
+MOVED_NOTE = (
+    "The mailbox of this conversation has CHANGED: some earlier answers used another mailbox. "
+    "The messages and uids found in those answers are not in the current mailbox ({address}): "
+    "to read or answer one, search for it again with search_mail. If it is not there, tell the "
+    "user that it is in the other mailbox and that they can switch back to it with the arrow "
+    "next to the mail button; do not write a new mail in place of the reply."
+)
+
+MAIL_TOOL_NAMES = frozenset({"search_mail", "read_mail", "read_mail_attachment",
+                             "list_mail_folders", "mark_mail_read", "save_mail_draft"})
+_UID = re.compile(r"^    uid (\d+)", re.MULTILINE)   # righe di format_results
+
+
+def used_mail(rounds: object) -> bool:
+    """I giri di una risposta contengono chiamate alla posta."""
+    return any(c.get("name") in MAIL_TOOL_NAMES for c in _calls(rounds))
+
+
+def _calls(rounds: object) -> list[dict]:
+    """Le chiamate dei giri salvati; le voci malformate si saltano."""
+    out = []
+    for r in rounds if isinstance(rounds, list) else []:
+        calls = r.get("calls") if isinstance(r, dict) else None
+        out += [c for c in calls if isinstance(c, dict)] if isinstance(calls, list) else []
+    return out
+
+
+def other_box(messages: list[dict], address: str, unknown_is_other: bool) -> tuple[bool, set[str]]:
+    """Cosa, nelle risposte precedenti, viene da un'altra casella: se ce n'è
+    e gli uid trovati lì (e non ritrovati dopo in quella attuale).
+
+    Un uid vale solo nella sua casella: lo stesso numero in un'altra è
+    un'altra mail, e una bozza di risposta si aggancerebbe a quella (prova
+    del 2026-12-22: chat iniziata su Gmail e passata a Disroot). La casella è
+    in "mail_box" della risposta; dove manca (chat salvate prima della 0.8)
+    decide `unknown_is_other`."""
+    moved, uids = False, set()
+    for m in messages:
+        calls = _calls(m.get("tool_rounds")) if m.get("role") == "assistant" else []
+        calls = [c for c in calls if c.get("name") in MAIL_TOOL_NAMES]
+        if not calls:
+            continue
+        box = m.get("mail_box")
+        other = box.lower() != address.lower() if isinstance(box, str) and box \
+            else unknown_is_other
+        seen = {u for c in calls if c["name"] == "search_mail" and not c.get("error")
+                and isinstance(c.get("result"), str) for u in _UID.findall(c["result"])}
+        if other:
+            moved = True
+            uids |= seen
+        else:
+            uids -= seen
+    return moved, uids
 
 
 def is_gmail(account: Account) -> bool:
@@ -167,14 +224,17 @@ def new_recipients(msg, reply: dict | None) -> tuple[str, ...]:
 
 
 def make_tools(account: Account, read_log: list[str] | None = None,
-               connect=None, confirm=None, box_name: str = "") -> tuple[list[Tool], Mailbox]:
+               connect=None, confirm=None, box_name: str = "",
+               other_uids: set[str] = frozenset()) -> tuple[list[Tool], Mailbox]:
     """I tool della posta e la casella da chiudere a fine risposta.
 
     `confirm` (write_tools.ApprovalGate.ask) aggiunge le due scritture, sempre
     dopo la conferma dell'utente: mark_mail_read (il flag «letto» di un
     messaggio) e save_mail_draft (una bozza nella cartella Bozze, mai
     inviata). Senza `confirm` la posta resta in sola lettura. `box_name` è
-    il nome della casella mostrato nella conferma della bozza.
+    il nome della casella mostrato nella conferma della bozza. `other_uids`
+    sono gli uid che la conversazione ha trovato in un'altra casella
+    (`other_box`): si rifiutano finché una ricerca non li ritrova in questa.
 
     La connessione si apre alla prima chiamata (nel thread dei tool) e resta
     aperta per tutta la risposta. `connect` sostituisce la connessione nei test.
@@ -221,6 +281,11 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         uid = str(args.get("uid") or "").strip()
         asked = str(args.get("folder") or "")
         where = found.get(uid, [])
+        if uid in other_uids and not where:
+            raise ToolError(f"uid {uid} was found in ANOTHER mailbox, before this conversation "
+                            f"switched to {box_name or account.address}: here it is not the "
+                            "same message. Search for the message again with search_mail; if it "
+                            "is not here, tell the user it is in the other mailbox.")
         # la cartella indicata se l'uid è stato trovato lì (o mai trovato),
         # altrimenti quella dell'ultima ricerca che l'ha mostrato
         return uid, asked if (asked in where or not where) else where[-1]

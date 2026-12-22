@@ -1273,15 +1273,67 @@ try:
     from olladesk import companion  # noqa: E402
     hub = companion.EventHub(engine)
     snap = companion.chat_snapshot(engine, hub, cm)
-    assert snap["mailbox"] == FakeImap.USER         # nessuna scelta: la predefinita
+    assert snap["mailbox"] == FakeImap.USER         # quella del primo uso
+
+    # la chat resta sulla casella del primo uso anche se cambia il predefinito
+    assert config.load_chat(cm)["mail_account"] == "m1"
+    assert config.load_chat(cm)["messages"][1]["mail_box"] == FakeImap.USER
+    engine.set_settings({**engine.settings, "mail_default": "m2"})
+    n0 = len(payloads)
+    engine.send(cm, "guarda la casella", "finto", mail=True, mailbox="")   # finestra non aggiornata
+    assert wait_until(lambda: not engine.busy())
+    system = payloads[n0]["messages"][0]["content"]
+    assert f"({FakeImap.USER})" in system and "has CHANGED" not in system, system
+    assert config.load_chat(cm)["mail_account"] == "m1"
+    # una chat nuova prende invece il nuovo predefinito
+    cn = engine.send(None, "guarda la casella", "finto", mail=True)
+    assert wait_until(lambda: not engine.busy())
+    assert config.load_chat(cn)["mail_account"] == "m2"
+    engine.delete_chat(cn)
+    engine.set_settings({**engine.settings, "mail_default": "m1"})
     n0 = len(payloads)
     engine.send(cm, "guarda la casella", "finto", mail=True, mailbox="m2")
     assert wait_until(lambda: not engine.busy())
     system = payloads[n0]["messages"][0]["content"]
     assert "(Lavoro, lavoro@esempio.it)" in system, system
+    assert "has CHANGED" in system                  # il modello sa del cambio
     assert config.load_chat(cm)["mail_account"] == "m2"
     snap = companion.chat_snapshot(engine, hub, cm)
     assert companion.render_chat(snap)["mailbox"] == "Lavoro"
+    # un uid trovato nell'altra casella si rifiuta: qui i due account hanno lo
+    # stesso server finto, quindi lo stesso numero esiste in entrambi
+    moved = config.load_chat(cm)
+    moved["messages"] = moved["messages"][:2]        # solo la ricerca in m1
+    engine._mail_on = True
+    reg = engine._tools_for(moved, web=False)
+    uid = str(imap.messages[0].all_uid)
+    assert f"uid {uid}" in moved["messages"][1]["tool_rounds"][0]["calls"][0]["result"]
+    imap.commands.clear()
+    for name, args in (("read_mail", {"uid": uid}), ("mark_mail_read", {"uid": uid}),
+                       ("read_mail_attachment", {"uid": uid, "name": "x.pdf"}),
+                       ("save_mail_draft", {"reply_to_uid": int(uid), "body": "Ci sarò"})):
+        out, err = tools.run_call(reg, {"name": name, "arguments": args})
+        assert err and "ANOTHER mailbox" in out, (name, out)
+    assert engine._gate.pending() is None and imap.commands == []   # niente scheda né server
+    out, err = tools.run_call(reg, {"name": "search_mail", "arguments": {"query": "cena"}})
+    assert not err and f"uid {uid}" in out, out
+    out, err = tools.run_call(reg, {"name": "read_mail", "arguments": {"uid": uid}})
+    assert not err and "Cena di Natale" in out, out            # ritrovato qui: vale
+    # tornando a m1 gli uid di prima valgono ancora
+    moved["mail_account"] = "m1"
+    reg = engine._tools_for(moved, web=False)
+    assert engine._mail_moved is False
+    out, err = tools.run_call(reg, {"name": "read_mail", "arguments": {"uid": uid}})
+    assert not err, out
+    # chat salvata prima della 0.8, senza "mail_box": dubbia solo con più account
+    old = [{k: v for k, v in m.items() if k != "mail_box"} for m in moved["messages"]]
+    assert mail_tools.other_box(old, FakeImap.USER, True)[0]
+    assert mail_tools.other_box(old, FakeImap.USER, False) == (False, set())
+    assert mail_tools.other_box([{"role": "assistant", "tool_rounds": [None, {"calls": "x"}]}],
+                                "x", True) == (False, set())
+    engine._mail_on = False
+    engine._close_gate()
+    engine._close_mail()
     engine.set_chat_mail(cm, False)
     engine.set_chat_mail(cm, True)
     assert config.load_chat(cm)["mail_account"] == "m2"      # ✉ spento e riacceso: resta
@@ -1301,7 +1353,7 @@ try:
     assert wait_until(lambda: not engine.busy())
     assert f"({FakeImap.USER})" in payloads[n0]["messages"][0]["content"]
     assert any(t.startswith("ℹ ") and "non c'è più" in t for _c, t in notices[k0:]), notices
-    assert "mail_account" not in config.load_chat(cm)
+    assert config.load_chat(cm)["mail_account"] == "m1"
     k0 = len(notices)
     engine.send(cm, "guarda la casella", "finto")
     assert wait_until(lambda: not engine.busy())

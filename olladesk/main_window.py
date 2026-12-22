@@ -788,6 +788,10 @@ class MainWindow(QMainWindow):
 
     def _on_generation_started(self, chat_id: str) -> None:
         if self._viewing(chat_id):
+            chat = self.engine.chat(chat_id)
+            if chat is not None:
+                # la prima risposta con la posta fissa la casella della chat
+                self.chat_area.set_mail(chat.get("mail") is True, chat_mail_account(chat))
             self.chat_area.begin_stream(config.now())
 
     def _on_text_chunk(self, chat_id: str, chunk: str) -> None:

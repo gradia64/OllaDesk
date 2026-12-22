@@ -320,7 +320,7 @@ class ChatArea(QWidget):
         # 0.8 (A3): con più account la freccia accanto a ✉ sceglie la casella
         self._mail_accounts: list[dict] = []
         self._mail_default = ""
-        self._mail_account = ""          # "" = la predefinita
+        self._mail_account = ""          # "" = non scelta: la predefinita
         self.mail_menu_btn = QToolButton(self.input_frame)
         self.mail_menu_btn.setIconSize(QSize(12, 12))
         self.mail_menu_btn.setFixedWidth(16)
@@ -955,8 +955,9 @@ class ChatArea(QWidget):
 
     def _on_mail_account(self, account_id: str) -> None:
         # scegliere la casella accende anche la posta della conversazione;
-        # la predefinita si salva come "" (segue un cambio del predefinito)
-        self._mail_account = "" if account_id == self._mail_default else account_id
+        # vale anche per la predefinita: una scelta fatta qui non segue un
+        # cambio del predefinito nelle Impostazioni
+        self._mail_account = account_id
         self._rebuild_mail_menu()
         self.mailAccountChosen.emit(self._mail_account)
         if not self.mail_btn.isChecked():
@@ -971,7 +972,7 @@ class ChatArea(QWidget):
         self._rebuild_mail_menu()
 
     def mail_account_id(self) -> str:
-        """Casella della conversazione ("" = la predefinita)."""
+        """Casella della conversazione ("" = non scelta: la predefinita)."""
         return self._mail_account
 
     def set_mail_available(self, on: bool) -> None:

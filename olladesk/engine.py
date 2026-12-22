@@ -370,6 +370,7 @@ class ChatEngine(QObject):
         self._close_mail()
         account = None
         self._turn_mail = None
+        self._mail_moved = False
         if self._mail_on:
             self._turn_mail = self._mail_entry(chat)
             account = mail_account.account_from_entry(self._turn_mail)
@@ -379,9 +380,12 @@ class ChatEngine(QObject):
         if account is not None:
             # il testo delle mail entra nello stesso registro dei file:
             # web_search rifiuta le query che ne ripetono un pezzo (M5)
+            self._mail_moved, other_uids = mail_tools.other_box(
+                chat["messages"], account.address,
+                unknown_is_other=len(mail_account.entries(self.settings)) > 1)
             mail, self._mail_box = mail_tools.make_tools(
                 account, read_log, confirm=self._gate.ask,
-                box_name=(self._turn_mail or {}).get("name", ""))
+                box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids)
             extra += mail
         if writable:
             self._journal.close()
@@ -942,7 +946,8 @@ class ChatEngine(QObject):
         `mail` è ✉ della conversazione (None: quello salvato): i tool della
         posta, indipendenti dal livello dei file, solo con un account
         configurato (`mail_available`). `mailbox` è l'id della casella scelta
-        per la chat ("" = la predefinita, None: quella salvata).
+        per la chat ("" o None: quella salvata; se non c'è, la predefinita,
+        che dalla prima risposta con la posta resta quella della chat).
         """
         if self.busy() or self._closed or self.send_refusal(model):
             return None
@@ -1121,7 +1126,7 @@ class ChatEngine(QObject):
             _set_tools_level(chat, p["tools"])
         if p.get("mail") is not None:
             _set_mail(chat, p["mail"])
-        if p.get("mail_account") is not None:
+        if p.get("mail_account"):
             _set_mail_account(chat, p["mail_account"])
         self._tools_level = chat_tools_level(chat)
         self._mail_on = bool(chat.get("mail")) and self.mail_available()
@@ -1271,6 +1276,15 @@ class ChatEngine(QObject):
                 if account is not None:
                     _add_system_note(messages, mail_tools.mail_note(
                         account, self._turn_mail.get("name", "")))
+                    if self._mail_moved:
+                        _add_system_note(messages, mail_tools.MOVED_NOTE.format(
+                            address=account.address))
+                if not chat_mail_account(chat):
+                    # dal primo uso la chat resta sulla sua casella: seguendo
+                    # il predefinito, cambiarlo nelle Impostazioni spostava le
+                    # chat già iniziate senza dirlo (prova del 2026-12-22)
+                    _set_mail_account(chat, self._turn_mail["id"])
+                    self._persist(chat)
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
                                              payload.get("tools"))
@@ -1568,6 +1582,9 @@ class ChatEngine(QObject):
                 msg["stats"] = stats
             if rounds:
                 msg["tool_rounds"] = rounds
+                if self._turn_mail and mail_tools.used_mail(rounds):
+                    # gli uid di questa risposta valgono solo in questa casella
+                    msg["mail_box"] = self._turn_mail["address"]
             if journal:
                 undo_id = uuid.uuid4().hex
                 try:
@@ -1786,7 +1803,8 @@ def chat_tools_level(chat: dict) -> str:
 
 
 def chat_mail_account(chat: dict) -> str:
-    """Id della casella scelta per la conversazione ("" = la predefinita).
+    """Id della casella della conversazione: quella scelta o la predefinita
+    del primo uso ("" = posta mai usata, vale la predefinita).
     Campo a parte da "mail": spegnere e riaccendere ✉ non la dimentica."""
     v = chat.get("mail_account")
     return v if isinstance(v, str) else ""
