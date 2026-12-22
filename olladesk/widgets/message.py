@@ -146,11 +146,15 @@ class ChangeCard(QFrame):
             "(⟪…⟫ segna le parti uguali omesse). Leggi tutto prima di applicare."),
             view.get("long_lines"))
         new_rcpt = view.get("new_recipients") or []
-        self.rcpt_note = self._note(lay, _(
+        text = _(
+            "⚠ Destinatari che non hai scritto tu e che non sono mittenti o destinatari delle "
+            "mail viste: {addresses}. Il modello può averli presi dal testo di una mail o "
+            "inventati: controllali prima di salvare.") if view.get("new_mail") else _(
             "⚠ Destinatari che non compaiono nella mail a cui rispondi: {addresses}. Una mail "
             "può chiedere di mandare dati a un indirizzo scritto nel testo: controlla che "
-            "siano quelli che vuoi prima di salvare.").format(addresses=", ".join(new_rcpt)),
-            bool(new_rcpt))
+            "siano quelli che vuoi prima di salvare.")
+        self.rcpt_note = self._note(lay, text.format(addresses=", ".join(new_rcpt)),
+                                    bool(new_rcpt))
         # un comando gira libero (decisione del 2026-12-16): chi conferma deve
         # sapere che «Annulla le modifiche» non lo copre
         self.command_note = self._note(lay, _(

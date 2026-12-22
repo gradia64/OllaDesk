@@ -205,16 +205,56 @@ def draft_preview(box_name: str, msg, reply: dict | None) -> str:
     return "\n".join(lines)
 
 
-def new_recipients(msg, reply: dict | None) -> tuple[str, ...]:
+_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_HEADERS = ("From: ", "To: ", "Cc: ", "Reply-To: ")
+
+
+def _addresses(*headers: str) -> set[str]:
+    """Gli indirizzi delle intestazioni, minuscoli (non quelli scritti nel
+    nome visualizzato)."""
+    return {a.strip().lower() for _n, a in getaddresses([h for h in headers if h]) if "@" in a}
+
+
+def known_addresses(messages: list[dict]) -> set[str]:
+    """Gli indirizzi che la conversazione conosce già: quelli scritti
+    dall'utente e quelli nelle intestazioni delle mail viste nelle risposte
+    precedenti. Mai quelli nel testo di una mail, che sceglie chi la scrive."""
+    out: set[str] = set()
+    for m in messages:
+        if m.get("role") == "user":
+            text = m.get("display")
+            out |= {a.lower() for a in _ADDRESS.findall(text if isinstance(text, str) else "")}
+            continue
+        for c in _calls(m.get("tool_rounds")):
+            result = c.get("result")
+            if c.get("error") or not isinstance(result, str):
+                continue
+            lines = result.splitlines()
+            if c.get("name") == "search_mail":
+                for prev, line in zip(lines, lines[1:]):
+                    # «[n] data · mittente · oggetto», seguita dalla riga dell'uid
+                    if _UID.match(line) and prev.startswith("["):
+                        out |= _addresses(*prev.split(" · ")[1:2])
+            elif c.get("name") == "read_mail":
+                for line in lines[1:]:       # la prima è MAIL_DATA_OPEN
+                    head = next((h for h in _HEADERS if line.startswith(h)), "")
+                    if not head:
+                        break                # da «Date:» in poi decide il mittente
+                    out |= _addresses(line[len(head):])
+    return out
+
+
+def new_recipients(msg, reply: dict | None, known: set[str] = frozenset()) -> tuple[str, ...]:
     """Destinatari della bozza che la mail a cui risponde non contiene (B4).
 
     Una mail di phishing può chiedere di mandare dati a un indirizzo scritto
     nel testo: la bozza non parte da sola, ma chi la invia senza guardare li
-    manderebbe. Per una mail nuova non c'è nulla con cui confrontare (i
-    destinatari li ha chiesti l'utente): niente avviso."""
-    if reply is None:
-        return ()
-    known = set(reply.get("addresses") or ())
+    manderebbe. Per una mail nuova il confronto è con `known`: gli indirizzi
+    scritti dall'utente o nelle intestazioni delle mail viste. Nella prova del
+    2026-12-22 il modello ha preso il destinatario dal testo di un inoltro:
+    giusto, ma la scheda non lo diceva."""
+    if reply is not None:
+        known = set(reply.get("addresses") or ())
     out = []
     for _name, addr in getaddresses([msg["To"] or "", msg["Cc"] or ""]):
         a = addr.strip().lower()
@@ -225,7 +265,8 @@ def new_recipients(msg, reply: dict | None) -> tuple[str, ...]:
 
 def make_tools(account: Account, read_log: list[str] | None = None,
                connect=None, confirm=None, box_name: str = "",
-               other_uids: set[str] = frozenset()) -> tuple[list[Tool], Mailbox]:
+               other_uids: set[str] = frozenset(),
+               known: set[str] = frozenset()) -> tuple[list[Tool], Mailbox]:
     """I tool della posta e la casella da chiudere a fine risposta.
 
     `confirm` (write_tools.ApprovalGate.ask) aggiunge le due scritture, sempre
@@ -235,6 +276,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     il nome della casella mostrato nella conferma della bozza. `other_uids`
     sono gli uid che la conversazione ha trovato in un'altra casella
     (`other_box`): si rifiutano finché una ricerca non li ritrova in questa.
+    `known` sono gli indirizzi già noti alla conversazione (`known_addresses`).
 
     La connessione si apre alla prima chiamata (nel thread dei tool) e resta
     aperta per tutta la risposta. `connect` sostituisce la connessione nei test.
@@ -242,6 +284,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     box = Mailbox(account, connect)
     log = read_log if read_log is not None else []
     used = [0]
+    known = set(known) | {account.address.lower()}   # cresce con le mail viste
     # uid → cartella in cui la ricerca l'ha trovato. Gli uid valgono solo
     # dentro una cartella (in Gmail «Tutti i messaggi» e INBOX numerano a
     # modo loro): un modello che legge con la cartella sbagliata leggerebbe
@@ -271,6 +314,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             raise ToolError(str(e)) from None
         log.extend(r.get("snippet", "") for r in results)
         for r in results:
+            known.update(_addresses(r.get("from", "")))
             seen = found.setdefault(str(r["uid"]), [])
             if folder in seen:
                 seen.remove(folder)
@@ -298,6 +342,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         except MailError as e:
             raise ToolError(str(e)) from None
         log.append(m["text"])
+        known.update(_addresses(m["from"], m["to"], m["cc"], m["reply_to"]))
         out = format_message(m)
         if confirm is not None and m.get("unread"):
             # Inkling 2 Mini, alla richiesta «leggimi la mail…», non lo faceva
@@ -397,7 +442,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             raise ToolError(str(e)) from None
         name = box_name or account.address
         if not confirm(Change("draft", name, Path(), diff=draft_preview(name, msg, reply),
-                              new_recipients=new_recipients(msg, reply))):
+                              new_recipients=new_recipients(msg, reply, known),
+                              new_mail=reply is None)):
             raise ToolError("the user did not allow saving this draft: nothing was saved. "
                             "Do not try again in this answer unless the user asks.")
         try:

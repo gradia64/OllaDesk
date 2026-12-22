@@ -385,7 +385,8 @@ class ChatEngine(QObject):
                 unknown_is_other=len(mail_account.entries(self.settings)) > 1)
             mail, self._mail_box = mail_tools.make_tools(
                 account, read_log, confirm=self._gate.ask,
-                box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids)
+                box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids,
+                known=mail_tools.known_addresses(chat["messages"]))
             extra += mail
         if writable:
             self._journal.close()

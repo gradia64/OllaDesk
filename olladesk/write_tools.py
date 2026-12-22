@@ -135,6 +135,9 @@ class Change:
     # bozza di risposta (B4): destinatari che nella mail a cui risponde non
     # compaiono (né mittente, né Reply-To, né destinatari, né copia)
     new_recipients: tuple[str, ...] = ()
+    # mail nuova: gli stessi, ma confrontati con le mail viste e con quello
+    # che ha scritto l'utente (la scheda lo spiega con un altro testo)
+    new_mail: bool = False
 
 
 @dataclass
@@ -442,6 +445,7 @@ class Request:
                 "allow_rest": self.change.kind in ALLOW_REST_KINDS}
         if self.change.kind == "draft":
             out["new_recipients"] = [visible(a)[0] for a in self.change.new_recipients]
+            out["new_mail"] = self.change.new_mail
         return out
 
 
