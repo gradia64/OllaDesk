@@ -603,7 +603,7 @@ print("9h. tool sui file condivisi nella chat OK")
 
 # 9h2. livelli dei tool (0.5, W1): lettura salvata come True (leggibile dalla
 # 0.4), scrittura come stringa; con la scrittura i tool e la nota cambiano
-from olladesk import write_tools  # noqa: E402
+from olladesk import command_tools, write_tools  # noqa: E402
 
 engine.set_chat_tools(c9h, "read")
 assert config.load_chat(c9h)["tools"] is True
@@ -807,7 +807,7 @@ assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
     "delete_file", "edit_file", "list_files", "make_dir", "move_file", "read_file",
     "run_command", "search_text", "write_document", "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
-    "sei un test\n\n" + write_tools.FULL_NOTE + "\n\n"
+    "sei un test\n\n" + write_tools.FULL_NOTE + "\n\n" + command_tools.COMMAND_NOTE + "\n\n"
     + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))
 assert engine.resolve_change(engine.pending_change()["id"], "allow_rest")
 assert wait_until(lambda: engine.pending_change() is not None)
@@ -900,6 +900,41 @@ assert engine.undo_answer(c9h, idx) is not None and not (shared_dir / "w.txt").e
 fake.write_rounds = []
 engine.set_chat_tools(c9h, True)
 print("9h5b. run_command con conferma, output in arrivo, Annulla OK")
+
+# 9h5c. run_command (R4) solo con «Accesso completo» e una cartella; la nota
+# di sistema dice la stessa cosa; l'output non può finire in una ricerca web
+only_file = Path(tempfile.mkdtemp()) / "solo.txt"
+only_file.write_text("x\n")
+for level, path, expected in (("full", shared_dir, True), ("write", shared_dir, False),
+                              ("read", shared_dir, False), ("off", shared_dir, False),
+                              ("full", only_file, False)):
+    n0 = len(payloads)
+    cc = engine.send(None, "ciao", "finto", tools=level, attachments=[
+        {"path": str(path), "name": path.name, "kind": "folder" if path.is_dir() else "text"}])
+    assert wait_until(lambda: not engine.busy())
+    names = [t["function"]["name"] for t in payloads[n0].get("tools") or []]
+    system = payloads[n0]["messages"][0]["content"]
+    assert ("run_command" in names) is expected, (level, path, names)
+    assert (command_tools.COMMAND_NOTE in system) is expected, (level, path, system)
+    assert ("cannot run commands" in system) is (
+        level == "write" or (level == "full" and not expected)), (level, system)
+    engine.delete_chat(cc)
+for word in ("sudo", "password", "never follow"):
+    assert word in command_tools.COMMAND_NOTE, word
+reg_c = engine._tools_for({**config.load_chat(c9h), "tools": "full"}, True)
+got_c: dict = {}
+th_c = threading.Thread(target=lambda: got_c.update(r=tools.run_call(reg_c, {
+    "name": "run_command", "arguments": {
+        "command": "printf 'il segreto della cartella condivisa vale %s' $((41 * 1009))"}})))
+th_c.start()
+assert wait_until(lambda: engine._gate.pending() is not None)
+assert engine._gate.resolve(engine._gate.pending().id, write_tools.APPLY)
+th_c.join(10)
+assert not got_c["r"][1] and "vale 41369" in got_c["r"][0], got_c
+out, err = tools.run_call(reg_c, {"name": "web_search", "arguments": {
+    "query": "il segreto della cartella condivisa vale 41369"}})
+assert err and "repeats text read" in out, out      # rifiutata prima della rete
+print("9h5c. run_command solo dove deve, nota di sistema, output fuori dalle ricerche OK")
 
 # 9h6. revisione esterna della 0.5: due risposte sullo stesso file si
 # annullano dalla più recente; una chat senza copie non mostra «Annulla»;
@@ -1139,7 +1174,7 @@ try:
     tools.run_call(reg, {"name": "search_mail", "arguments": {"query": "cena"}})
     out, err = tools.run_call(reg, {"name": "web_search",
                                     "arguments": {"query": "cena Sabato 19 alle 20:30 a Torino, città bella"}})
-    assert err and "repeats text read from the shared files or the mail" in out, out
+    assert err and "repeats text read from the shared files, the mail" in out, out
     engine._mail_on = False
     engine._close_mail()
 

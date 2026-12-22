@@ -1121,6 +1121,10 @@ class ChatEngine(QObject):
             note = (file_tools.READ_ONLY_NOTE if not writable
                     else write_tools.FULL_NOTE if self._tools_level == "full"
                     else write_tools.WRITE_NOTE)
+            if writable and self._tools_level == "full":
+                # stessa condizione di make_command_tool: serve una cartella
+                note += "\n\n" + (command_tools.COMMAND_NOTE if any(sh.is_dir for sh in shared)
+                                  else write_tools.NO_COMMANDS_NOTE)
             system = (system + "\n\n" if system else "") + note
             # con i tool, a ogni turno: cosa è condiviso e di cercarci
             if tools_on:

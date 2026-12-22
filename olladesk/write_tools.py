@@ -66,7 +66,10 @@ WRITE_NOTE = (
     "archives, presentations). Never claim a change that a tool did not confirm."
 )
 
-# con il livello «full»: anche spostare e cestinare
+# con il livello «full»: anche spostare e cestinare. Sui comandi la nota la
+# completa il motore: COMMAND_NOTE (command_tools) se c'è una cartella
+# condivisa, altrimenti NO_COMMANDS_NOTE
+NO_COMMANDS_NOTE = "You cannot run commands."
 FULL_NOTE = (
     "You can create and change text files in the folders and files shared in this "
     "conversation with write_file, edit_file and make_dir, move or rename files and "
@@ -74,9 +77,9 @@ FULL_NOTE = (
     "read_file before changing it. For a small change use edit_file with an exact piece "
     "of the current text; use write_file only for new files or to rewrite a whole short "
     "file. The user sees and approves every change: if a change is rejected, do not try "
-    "the same change again. Move or delete only what the user asked for. You cannot run "
-    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet; for a .pdf, .docx "
-    "or .odt document use write_document. You cannot create other binary files (images, "
+    "the same change again. Move or delete only what the user asked for. For a "
+    "spreadsheet (.xlsx or .ods) use write_spreadsheet; for a .pdf, .docx or .odt "
+    "document use write_document. These tools cannot create other binary files (images, "
     "archives, presentations). Never claim a change that a tool did not confirm."
 )
 
