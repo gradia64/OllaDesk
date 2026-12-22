@@ -606,6 +606,8 @@ class EventHub(QObject):
         self._push(chat_id, "done", {
             "outcome": outcome, "stats": stats, "error": err, "ts": config.now(),
             "sources": sources, "tools": phone_tools(calls),
+            # fermata senza testo ma con un'azione fatta: la bolla resta
+            "kept": self._engine.keeps_answer(),
         })
 
     def _on_busy(self, busy: bool) -> None:

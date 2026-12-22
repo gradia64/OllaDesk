@@ -260,9 +260,10 @@ function setTools(target, calls) {
       : "🔧 " + trf("Strumenti usati ({n})", { n: calls.length });
   const rows = calls.map((c) => {
     const row = el("div", "call" + (c.error ? " error" : ""));
-    const mark = c.running ? "…" : (c.outcome === "undone" ? "↶" : (c.error ? "✗" : "✓"));
+    const mark = c.running ? "…" : (c.outcome === "undone" ? "↶" : (c.error || c.outcome === "stopped" ? "✗" : "✓"));
     const outcome = c.outcome === "rejected" ? " — " + tr("rifiutata")
-      : (c.outcome === "undone" ? " — " + tr("annullata") : "");
+      : (c.outcome === "undone" ? " — " + tr("annullata")
+        : (c.outcome === "stopped" ? " — " + tr("fermato") : ""));
     row.append(el("div", "head", mark + " " + c.name + "(" + (c.args || "") + ")" + outcome));
     if (c.result) row.append(el("pre", "result", c.result));
     return row;
@@ -403,7 +404,7 @@ function finishPending(d) {
   const p = pending;
   pending = null;
   if (!p) return;
-  if (!p.hasText && d.outcome !== "done") {
+  if (!p.hasText && d.outcome !== "done" && !d.kept) {
     p.box.remove();     // interrotta o fallita prima di ogni testo
   } else {
     setTools(p, d.tools || []);

@@ -557,11 +557,13 @@ class MessageWidget(QFrame):
 
     def _tools_text(self) -> str:
         blocks = []
-        outcomes = {"rejected": _("rifiutata"), "undone": _("annullata")}
+        outcomes = {"rejected": _("rifiutata"), "undone": _("annullata"),
+                    "stopped": _("fermato")}
         for c in self._tool_calls:
             outcome = c.get("outcome")
             mark = "…" if c.get("state") in ("running", "waiting") else \
-                "↶" if outcome == "undone" else ("✗" if c.get("error") else "✓")
+                "↶" if outcome == "undone" else \
+                ("✗" if c.get("error") or outcome == "stopped" else "✓")
             head = f"{mark} {c['name']}({arguments_summary(c.get('arguments') or {})})"
             if outcome in outcomes:
                 head += f" — {outcomes[outcome]}"

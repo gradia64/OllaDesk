@@ -47,6 +47,9 @@ LARGE_ARGS_TOOLS = frozenset({"write_file", "edit_file", "write_spreadsheet",
 # tool che cambiano i file (0.5): la vista ne mostra l'esito
 WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file", "make_dir", "move_file",
                               "delete_file", "write_spreadsheet", "write_document"})
+# tool che hanno fatto qualcosa fuori dalla risposta (i file li copre il
+# registro di «Annulla»): riusciti, la risposta si salva anche senza testo
+ACTION_TOOL_NAMES = frozenset({"run_command", "save_mail_draft", "mark_mail_read"})
 # tetto del risultato di una chiamata, nel turno corrente e nel file della chat
 MAX_RESULT_CHARS = 16_000
 # nei messaggi vecchi (prima dell'ultima risposta) i risultati si accorciano:
@@ -555,6 +558,8 @@ def calls_view(rounds, open_round: dict | None = None) -> list[dict]:
             elif c["name"] == "run_command" and state == "done" and c.get("error") and \
                     "did not allow" in item["result"]:
                 item["outcome"] = "rejected"   # come le modifiche rifiutate
+            elif c["name"] == "run_command" and state == "done" and c.get("stopped"):
+                item["outcome"] = "stopped"    # partito e fermato con Stop
             out.append(item)
     return out
 

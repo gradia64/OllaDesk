@@ -2738,6 +2738,8 @@ def test_run_command_tool():
 
         [tool] = command_tools.make_command_tool(shared, approve, log)
         assert tool.name == "run_command" and not tool.read_only and tool.stop is not None
+        # prova del 2026-12-22: il modello cercava progetto/dati.csv da dentro progetto/
+        assert "without the folder name" in tool.description
         assert command_tools.make_command_tool([shared[1]], approve) == []   # solo file: niente
 
         out = tool.run({"command": "echo ciao; pwd; read x || echo vuoto; exit 3"})

@@ -918,8 +918,9 @@ class MainWindow(QMainWindow):
         if outcome == "done":
             self.chat_area.end_stream(stats or None, sources=sources)
             return
-        # interrotta o fallita: la bolla resta solo se ha ricevuto testo
-        self.chat_area.end_stream(discard_empty=True, sources=sources)
+        # interrotta o fallita: la bolla resta solo se ha ricevuto testo o se
+        # ha già agito (un comando partito, una bozza salvata)
+        self.chat_area.end_stream(discard_empty=not self.engine.keeps_answer(), sources=sources)
         if outcome != "failed":
             return
         extra = ""

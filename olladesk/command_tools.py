@@ -301,6 +301,9 @@ def make_command_tool(shared: list[Shared], approve: Callable[[Change], bool],
         name="run_command",
         description=(
             "Run a shell command (bash) in a shared folder, with the user's permissions. The "
+            "command already starts inside that folder: do not cd into it, and write paths "
+            "without the folder name (notes.txt, not folder/notes.txt as in the other "
+            "tools). The "
             "user sees the exact command and confirms each one. No input can be given to the "
             f"command (stdin is empty) and it is stopped after {TIMEOUT} s. Returns the exit "
             "code and the output (start and end of a long output). What a command changes "

@@ -684,8 +684,42 @@ class ChatEngine(QObject):
         richiesta `req_id`. False se non è più in attesa."""
         if self._gate is None or not self._gate.resolve(req_id, decision):
             return False
+        if decision != write_tools.REJECT and self._open_round is not None:
+            calls = self._open_round["calls"]
+            if 0 <= self._tool_index < len(calls):
+                calls[self._tool_index]["approved"] = True   # vedi _close_command_round
         self._change_closed(req_id, decision)
         return True
+
+    def _close_command_round(self) -> None:
+        """Stop o chiusura con un comando già confermato in corso: il giro si
+        chiude con l'output arrivato fin lì invece di sparire. Il comando può
+        aver già cambiato qualcosa: l'utente e il modello devono saperlo."""
+        rnd = self._open_round
+        if rnd is None or not any(c.get("name") == "run_command" and c.get("approved")
+                                  and not c.get("done") for c in rnd["calls"]):
+            return
+        for c in rnd["calls"]:
+            if not c.pop("done", False):
+                if c.get("name") == "run_command" and c.get("approved"):
+                    output = str(c.get("result") or "").strip("\n")
+                    c["result"] = ("The user stopped this command while it was running: it may "
+                                   "already have changed something.\n"
+                                   + (f"Output so far:\n{output}" if output else "No output."))
+                    c["error"], c["stopped"] = False, True
+                else:
+                    c["result"] = "Error: the user stopped the answer: this call did not run."
+                    c["error"] = True
+            c.pop("waiting", None)
+            c.pop("approved", None)
+        self._rounds.append(rnd)
+        self._open_round = None
+
+    def keeps_answer(self) -> bool:
+        """La risposta in corso ha già agito (comando partito, bozza salvata,
+        mail segnata come letta): si salva anche se fermata senza testo."""
+        return any(c.get("name") in tools.ACTION_TOOL_NAMES and not c.get("error")
+                   for rnd in self._rounds for c in rnd["calls"])
 
     def _on_change_asked(self, req) -> None:
         # arriva in coda dal thread dei tool: la richiesta può essere già
@@ -1459,6 +1493,7 @@ class ChatEngine(QObject):
         for c in done_round["calls"]:
             c.pop("done", None)   # serve solo alla vista del giro in corso
             c.pop("waiting", None)
+            c.pop("approved", None)
         self._rounds.append(done_round)
         entries = []
         for c in done_round["calls"]:
@@ -1511,7 +1546,7 @@ class ChatEngine(QObject):
         Ollama riceverebbe chiamate senza risposta.
         """
         text, thinking = self._pending_stream, self._pending_think
-        rounds = self._rounds
+        rounds, acted = self._rounds, self.keeps_answer()
         self._pending_stream = ""
         self._pending_think = ""
         self._rounds = []
@@ -1525,7 +1560,7 @@ class ChatEngine(QObject):
         # dopo, il thread dei tool non scrive più: una scrittura approvata
         # un attimo prima di Stop o della chiusura finisce nel registro
         journal.close()
-        if (text or (rounds and stats is not None) or journal) and chat is not None:
+        if (text or (rounds and stats is not None) or journal or acted) and chat is not None:
             msg = {"role": "assistant", "content": text, "ts": config.now()}
             if thinking:
                 msg["thinking"] = thinking
@@ -1613,9 +1648,10 @@ class ChatEngine(QObject):
             changed = bool(self._journal)
             if not changed:
                 self._journal.closed = True
-        if self._pending_stream or changed:
-            # conserva il testo già prodotto e le modifiche già fatte ai file
-            # (la risposta porta il pulsante per annullarle)
+        self._close_command_round()
+        if self._pending_stream or changed or self.keeps_answer():
+            # conserva il testo già prodotto, le modifiche già fatte ai file
+            # (la risposta porta il pulsante per annullarle) e i comandi
             self._finalize("stopped", None)
         else:
             # scelta coerente con «niente contenuto, niente messaggio»: una
@@ -1659,8 +1695,9 @@ class ChatEngine(QObject):
 
     def save_on_exit(self) -> None:
         """Dopo aver fermato i worker: una risposta che ha già cambiato dei
-        file si salva, con il suo «Annulla», come dopo uno Stop."""
-        if self._active_id is not None and self._journal:
+        file o eseguito un comando si salva, come dopo uno Stop."""
+        self._close_command_round()
+        if self._active_id is not None and (self._journal or self.keeps_answer()):
             self._save_assistant(None)
         else:
             self._journal.close()

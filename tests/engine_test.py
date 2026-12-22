@@ -901,6 +901,41 @@ fake.write_rounds = []
 engine.set_chat_tools(c9h, True)
 print("9h5b. run_command con conferma, output in arrivo, Annulla OK")
 
+# 9h5b2. Stop con un comando in corso e nessun testo: la risposta si salva lo
+# stesso, il comando può aver già cambiato qualcosa (prova dell'utente del
+# 2026-12-22: spariva, e il modello diceva di non averlo mai eseguito)
+fake.write_rounds = [[{"name": "run_command", "arguments": {
+    "command": "echo parziale; touch a_meta.txt; sleep 20; touch finito.txt"}}]]
+engine.send(c9h, "modifica con un comando lungo", "finto", tools="full")
+assert wait_until(lambda: engine.pending_change() is not None)
+assert engine.resolve_change(engine.pending_change()["id"], "apply")
+assert wait_until(lambda: any("parziale" in c["result"] for c in engine.partial_tools()))
+engine.stop()
+assert not engine.busy() and finished()[-1][1:3] == (c9h, "stopped")
+last = config.load_chat(c9h)["messages"][-1]
+assert last["role"] == "assistant" and last["content"] == "", last
+[stopped_call] = tools.calls_view(last["tool_rounds"])
+assert stopped_call["outcome"] == "stopped" and not stopped_call["error"], stopped_call
+assert "may already have changed" in stopped_call["result"]
+assert "parziale" in stopped_call["result"]
+assert not {"done", "waiting", "approved"} & set(last["tool_rounds"][0]["calls"][0])
+assert (shared_dir / "a_meta.txt").exists() and not (shared_dir / "finito.txt").exists()
+(shared_dir / "a_meta.txt").unlink()
+n0 = len(payloads)
+engine.send(c9h, "ciao", "finto")                    # il modello lo sa dal turno dopo
+assert wait_until(lambda: not engine.busy())
+assert "The user stopped this command" in str(payloads[n0]["messages"])
+# Stop mentre la scheda aspetta: il comando non è partito, niente da salvare
+n_msgs = len(config.load_chat(c9h)["messages"])
+engine.send(c9h, "modifica con un comando lungo", "finto", tools="full")
+assert wait_until(lambda: engine.pending_change() is not None)
+engine.stop()
+assert not engine.busy() and len(config.load_chat(c9h)["messages"]) == n_msgs + 1
+assert not (shared_dir / "a_meta.txt").exists()
+fake.write_rounds = []
+engine.set_chat_tools(c9h, True)
+print("9h5b2. Stop durante un comando: la risposta resta OK")
+
 # 9h5c. run_command (R4) solo con «Accesso completo» e una cartella; la nota
 # di sistema dice la stessa cosa; l'output non può finire in una ricerca web
 only_file = Path(tempfile.mkdtemp()) / "solo.txt"
