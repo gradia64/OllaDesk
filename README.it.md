@@ -26,7 +26,12 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/tools-menu.png" alt="Menu degli strumenti: livelli di accesso" width="45%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/mail.png" alt="Posta: il modello cerca e legge le mail, in sola lettura" width="60%" />
+  <img src="docs/screenshots/mail.png" alt="Posta: il modello cerca e legge le mail" width="45%" />
+  <img src="docs/screenshots/mail-draft.png" alt="Posta: conferma di una bozza di risposta" width="45%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mail-settings.png" alt="Posta: più account, uno predefinito" width="44%" />
+  <img src="docs/screenshots/command.png" alt="Strumenti: conferma di un comando" width="45%" />
 </p>
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="Companion web sul telefono" width="30%" />

@@ -24,7 +24,12 @@ Lizenz: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/tools-menu.png" alt="Werkzeugmenü: Zugriffsstufen" width="45%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/mail.png" alt="E-Mail: Das Modell sucht und liest E-Mails, nur lesend" width="60%" />
+  <img src="docs/screenshots/mail.png" alt="E-Mail: Das Modell sucht und liest E-Mails" width="45%" />
+  <img src="docs/screenshots/mail-draft.png" alt="E-Mail: Bestätigung eines Antwortentwurfs" width="45%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mail-settings.png" alt="E-Mail: mehrere Konten, eines als Standard" width="44%" />
+  <img src="docs/screenshots/command.png" alt="Werkzeuge: Bestätigung eines Befehls" width="45%" />
 </p>
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="Web-Companion auf dem Telefon" width="30%" />

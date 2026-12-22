@@ -403,7 +403,7 @@ class SettingsDialog(QDialog):
         page, lay = self._page(_("Posta"), _(
             "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. "
             "OllaDesk non invia, non sposta e non cancella le mail; segna come letta "
-            "una mail solo dopo la tua conferma."))
+            "una mail o salva una bozza solo dopo la tua conferma."))
         w = lay.parentWidget()
         self._mail_keyring_ok = secrets_store.available()
         # 0.8 (A2): elenco degli account; le modifiche restano qui finché non
@@ -466,6 +466,9 @@ class SettingsDialog(QDialog):
                 text += "  · " + _("senza password")
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, e["id"])
+            # altezza esplicita come nel menu a sinistra: quella calcolata
+            # ignora il padding e la voce scelta copriva quella sotto
+            item.setSizeHint(QSize(0, max(self.mail_list.fontMetrics().height(), 16) + 2 * 8 + 6))
             self.mail_list.addItem(item)
             if e["id"] == select:
                 self.mail_list.setCurrentItem(item)

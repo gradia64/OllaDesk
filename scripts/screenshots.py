@@ -43,7 +43,29 @@ from PySide6.QtCore import QEventLoop, QPoint, QTimer  # noqa: E402
 from PySide6.QtGui import QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton  # noqa: E402
 
-from olladesk import config, mail_tools, web_search  # noqa: E402
+from olladesk import (  # noqa: E402
+    config, mail, mail_account, mail_tools, secrets_store, web_search,
+)
+
+
+class _Keyring:
+    """Portachiavi finto: gli screenshot non leggono né toccano quello vero."""
+
+    def __init__(self):
+        self.store = {}
+
+    def get_password(self, service, name):
+        return self.store.get((service, name))
+
+    def set_password(self, service, name, value):
+        self.store[(service, name)] = value
+
+    def delete_password(self, service, name):
+        self.store.pop((service, name), None)
+
+
+KEYRING = _Keyring()
+secrets_store._keyring = lambda: KEYRING
 
 GB = 1024 ** 3
 MODELS = [
@@ -282,6 +304,27 @@ third-quarter figures.
 ⚠ The "URGENT: verify your account" mail from *Bank Customer Service* is \
 phishing: it asks for your credentials from a fake domain. Don't open the link.""",
 )
+TEXTS["it"].update(
+    draft_q="Rispondi allo Studio Bianchi che possono pagare loro l'F24",
+    draft_date="mar 15 dic 2026, 09:12",
+    draft_orig="Buongiorno,\nl'F24 scade domani, 16 dicembre: 1.284,00 €.\nSe ci risponde "
+               "entro oggi possiamo pagarlo noi con delega.\n\nStudio Bianchi",
+    draft_body="Buongiorno,\n\nprocedete pure voi con il pagamento dell'F24 tramite delega.\n\n"
+               "Grazie e buon lavoro",
+    mail_accounts=["anna.verdi@gmail.example", "anna@studioverdi.example"],
+    command="python -m pytest -q",
+    command_q="Esegui i test e dimmi se passano",
+)
+TEXTS["en"].update(
+    draft_q="Reply to Bianchi Accountants that they can pay the tax for me",
+    draft_date="Tue 15 Dec 2026, 09:12",
+    draft_orig="Hello,\nthe tax payment is due tomorrow, 16 December: €1,284.00.\nIf you reply "
+               "by today we can pay it for you.\n\nBianchi Accountants",
+    draft_body="Hello,\n\nplease go ahead and pay it on my behalf.\n\nThank you",
+    mail_accounts=["anna.green@gmail.example", "anna@greenstudio.example"],
+    command="python -m pytest -q",
+    command_q="Run the tests and tell me if they pass",
+)
 TX = TEXTS[LANG]
 
 WEB_RESULTS = [
@@ -399,6 +442,30 @@ def pending_change_view() -> dict:
     old = TX["tools_readme_old"]
     diff = write_tools._diff(label, old, old + TX["tools_readme_add"])
     return write_tools.Request(1, write_tools.Change("edit", label, None, diff)).view()
+
+
+def draft_view() -> dict:
+    """La bozza di risposta che aspetta la conferma, come la prepara il tool."""
+    from pathlib import Path
+
+    from olladesk import write_tools
+    from olladesk.i18n import _
+    name, addr, subject = TX["mail_rows"][0]
+    reply = {"from": f"{name} <{addr}>", "subject": subject, "addresses": [addr]}
+    msg = mail.build_draft(
+        TX["mail_accounts"][0], reply["from"], f"Re: {subject}", TX["draft_body"],
+        quote=mail.quoted(_("Il {date}, {sender} ha scritto:").format(
+            date=TX["draft_date"], sender=reply["from"]), TX["draft_orig"]))
+    box = TX["mail_accounts"][0]
+    return write_tools.Request(1, write_tools.Change(
+        "draft", box, Path(), diff=mail_tools.draft_preview(box, msg, reply))).view()
+
+
+def command_view() -> dict:
+    """Un comando che aspetta la conferma."""
+    from olladesk import write_tools
+    return write_tools.Request(1, write_tools.Change(
+        "command", TX["command"], None, target=TX["tools_folder"], diff=TX["command"])).view()
 
 
 # -------------------------------------------------------- Firefox headless
@@ -609,8 +676,52 @@ def main() -> int:
         area.verticalScrollBar().setValue(0)
     wait(200)
     save(win, "mail.png")
+
+    def confirm_shot(chat_id, question, call, view, name):
+        """La conversazione con una nuova domanda e la scheda di conferma."""
+        win._open_chat(chat_id)
+        wait(300)
+        if question:
+            win.chat_area.add_message("user", question)
+        win.chat_area.begin_stream()
+        win.chat_area.stream_tool_calls(tools_mod.calls_view([], {"calls": [call]}))
+        win.chat_area.show_change(view)
+        wait(500)
+        for area in win.chat_area.findChildren(QScrollArea):
+            bar = area.verticalScrollBar()
+            bar.setValue(bar.maximum())
+        wait(200)
+        save(win, name)
+        win.chat_area.end_stream(discard_empty=True)
+
+    # bozza di risposta da confermare, con la mail originale citata; con due
+    # account accanto a ✉ c'è la freccia della casella
+    before = dict(win.engine.settings)
+    accounts = [{"id": "m1", "preset": "gmail", "address": TX["mail_accounts"][0],
+                 "host": "imap.gmail.com", "port": 993},
+                {"id": "m2", "preset": "custom", "address": TX["mail_accounts"][1],
+                 "host": "imap.example.org", "port": 993}]
+    for a in accounts:
+        secrets_store.save_mail_password(a["address"], "finta")
+    win.engine.set_settings({**before, "mail_accounts": accounts, "mail_default": "m1"})
+    win._show_model_caps()
+    win.chat_area.set_mail_accounts(mail_account.entries(win.engine.settings), "m1")
+    confirm_shot(mail_id, TX["draft_q"],
+                 {"name": "save_mail_draft", "arguments": {"reply_to_uid": "1001"},
+                  "waiting": True}, draft_view(), "mail-draft.png")
+    win.engine.set_settings(before)
+    win.chat_area.set_mail_accounts([], "")
+    KEYRING.store.clear()
     win.engine._mail_ready = None   # gli altri screenshot senza ✉
     win._show_model_caps()
+
+    # comando da confermare, in «Accesso completo»
+    pending_q = win.engine.chat(tools_id)["messages"][-1]
+    pending_q["display"] = TX["command_q"]   # al posto della seconda domanda
+    confirm_shot(tools_id, "",
+                 {"name": "run_command", "arguments": {"command": TX["command"]},
+                  "waiting": True}, command_view(), "command.png")
+    pending_q["display"] = TX["tools_q2"]
 
     win.settings["theme"] = "light"
     win._apply_theme_now()
@@ -644,6 +755,19 @@ def main() -> int:
     sdlg.show()
     wait(500)
     save(sdlg, "settings.png")
+    sdlg.done(0)
+
+    # pagina «Posta» con due account (portachiavi finto, nessuna connessione)
+    for a in accounts:
+        secrets_store.save_mail_password(a["address"], "finta")
+    sdlg = SettingsDialog({**win.settings, "host": "http://localhost:11434",
+                           "mail_accounts": accounts, "mail_default": "m1"},
+                          win.model_names, "dark", "0.40.2", win)
+    sdlg.show_page(sdlg.mail_list)
+    sdlg.resize(820, 520)
+    sdlg.show()
+    wait(500)
+    save(sdlg, "mail-settings.png")
     sdlg.done(0)
 
     # companion: solo 127.0.0.1, porta libera (mai la 8765 dell'app installata)

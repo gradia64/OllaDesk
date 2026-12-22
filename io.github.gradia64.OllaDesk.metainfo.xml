@@ -165,11 +165,11 @@
       <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/tools-menu.png</image>
     </screenshot>
     <screenshot>
-      <caption>Mail: the model searches and reads your mail, read-only</caption>
-      <caption xml:lang="it">Posta: il modello cerca e legge le tue mail, in sola lettura</caption>
-      <caption xml:lang="fr">Messagerie : le modèle cherche et lit vos e-mails, en lecture seule</caption>
-      <caption xml:lang="de">E-Mail: Das Modell sucht und liest Ihre E-Mails, nur lesend</caption>
-      <caption xml:lang="es">Correo: el modelo busca y lee tu correo, solo lectura</caption>
+      <caption>Mail: the model searches and reads your mail</caption>
+      <caption xml:lang="it">Posta: il modello cerca e legge le tue mail</caption>
+      <caption xml:lang="fr">Messagerie : le modèle cherche et lit vos e-mails</caption>
+      <caption xml:lang="de">E-Mail: Das Modell sucht und liest Ihre E-Mails</caption>
+      <caption xml:lang="es">Correo: el modelo busca y lee tu correo</caption>
       <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/mail.png</image>
     </screenshot>
     <screenshot>

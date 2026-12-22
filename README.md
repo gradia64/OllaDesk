@@ -26,7 +26,12 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/tools-menu.png" alt="Tools menu: access levels" width="45%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/mail.png" alt="Mail: the model searches and reads the mail, read-only" width="60%" />
+  <img src="docs/screenshots/mail.png" alt="Mail: the model searches and reads the mail" width="45%" />
+  <img src="docs/screenshots/mail-draft.png" alt="Mail: confirming a reply draft" width="45%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mail-settings.png" alt="Mail: several accounts, one default" width="44%" />
+  <img src="docs/screenshots/command.png" alt="Tools: confirming a command" width="45%" />
 </p>
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="Web companion on phone" width="30%" />

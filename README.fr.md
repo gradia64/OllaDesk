@@ -24,7 +24,12 @@ Licence : **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/tools-menu.png" alt="Menu des outils : niveaux d'accès" width="45%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/mail.png" alt="Messagerie : le modèle cherche et lit les e-mails, en lecture seule" width="60%" />
+  <img src="docs/screenshots/mail.png" alt="Messagerie : le modèle cherche et lit les e-mails" width="45%" />
+  <img src="docs/screenshots/mail-draft.png" alt="Messagerie : confirmation d'un brouillon de réponse" width="45%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mail-settings.png" alt="Messagerie : plusieurs comptes, un par défaut" width="44%" />
+  <img src="docs/screenshots/command.png" alt="Outils : confirmation d'une commande" width="45%" />
 </p>
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="Companion web sur téléphone" width="30%" />
