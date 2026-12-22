@@ -1,3 +1,3 @@
 """OllaDesk — interfaccia desktop leggera in stile ChatGPT per Ollama."""
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"

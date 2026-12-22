@@ -458,7 +458,8 @@ def draft_view() -> dict:
             date=TX["draft_date"], sender=reply["from"]), TX["draft_orig"]))
     box = TX["mail_accounts"][0]
     return write_tools.Request(1, write_tools.Change(
-        "draft", box, Path(), diff=mail_tools.draft_preview(box, msg, reply))).view()
+        "draft", box, Path(), diff=mail_tools.draft_preview(
+            box, msg, reply, "[Gmail]/Drafts" if LANG == "en" else "[Gmail]/Bozze"))).view()
 
 
 def command_view() -> dict:
