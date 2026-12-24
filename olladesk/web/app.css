@@ -356,7 +356,14 @@ body.composing.web-on main { padding-bottom: 224px; }
   border-radius: 8px;
 }
 
+.composer select.level {
+  flex: 0 1 auto;
+  max-width: 34%;
+  text-overflow: ellipsis;
+}
+
 .toggle {
+  flex: none;
   width: 40px;
   height: 34px;
   border: 1px solid var(--border);

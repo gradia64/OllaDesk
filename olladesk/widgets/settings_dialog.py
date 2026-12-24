@@ -861,6 +861,9 @@ class SettingsDialog(QDialog):
     def collect_settings(self) -> dict:
         return {
             **self._base_settings,
+            # scelti fuori da qui, anche dal telefono mentre la finestra è
+            # aperta: valgono quelli salvati, non la copia presa all'apertura
+            "think_levels": config.load_settings()["think_levels"],
             "app_update_check": self.app_update_chk.isChecked(),
             "ollama_update_check": self.ollama_update_chk.isChecked(),
             "host": self._normalized_host(),

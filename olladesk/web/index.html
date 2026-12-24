@@ -88,9 +88,11 @@
     <select id="model" aria-label="Modello" data-i18n-attr="aria-label"></select>
     <button id="think" class="toggle" type="button" aria-pressed="true"
             title="Ragionamento (thinking)" data-i18n-attr="title">🧠</button>
+    <select id="level" class="level" aria-label="Livello di ragionamento" data-i18n-attr="aria-label" hidden></select>
     <button id="web" class="toggle web" type="button" aria-pressed="false"
             aria-label="Ricerca web" title="Ricerca web spenta" data-i18n-attr="aria-label title">🌐</button>
   </div>
+  <p id="think-note" class="muted small" hidden data-i18n>🧠 Ragionamento al minimo: questo modello non può smettere di ragionare.</p>
   <p id="web-note" class="web-note small" hidden data-i18n>🌐 Ricerca web attiva</p>
   <div id="shared" class="chips shared small" hidden></div>
   <div id="atts" class="chips atts" hidden></div>

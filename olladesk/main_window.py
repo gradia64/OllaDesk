@@ -304,6 +304,7 @@ class MainWindow(QMainWindow):
         e.models_changed.connect(self._set_models)
         e.caps_changed.connect(self._show_model_caps)
         e.caps_changed.connect(self._refresh_shared)
+        e.think_level_changed.connect(self._show_think_level)   # anche dal telefono
 
     def _shortcuts(self) -> None:
         for seq, fn in (

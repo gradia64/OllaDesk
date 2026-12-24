@@ -375,6 +375,13 @@ def _task_info(t: dict | None) -> dict | None:
     return {k: t.get(k) for k in ("op", "name", "state", "pct", "status", "error", "ended")}
 
 
+def _thinking_info(engine, name: str) -> dict | None:
+    """Livelli di ragionamento del modello e quello in uso, None se il
+    modello non li dichiara (o non sono ancora noti)."""
+    info = engine.thinking_info(name)
+    return None if info is None else {**info, "level": engine.think_level(name)}
+
+
 def models_info(engine) -> dict:
     """Thread principale: modelli installati e stato del server."""
     chat = set(engine.chat_model_names())
@@ -385,7 +392,8 @@ def models_info(engine) -> dict:
              "details": {k: m.get("details", {}).get(k, "")
                          for k in ("parameter_size", "quantization_level")},
              # il selettore della chat li salta, il gestore dei modelli no
-             "chat": m["name"] in chat}
+             "chat": m["name"] in chat,
+             "thinking": _thinking_info(engine, m["name"])}
             for m in engine.models()
         ],
         "task": _task_info(engine.model_task()),
@@ -439,6 +447,16 @@ def web_model_op(engine, op: str, name: str = "") -> tuple[int, str | None]:
     if err is None:
         return 200, None
     return (404 if err == _("modello non installato") else 409), err
+
+
+def web_think_level(engine, model: str, level: str) -> tuple[int, str | None]:
+    """Thread principale: livello di ragionamento scelto dal telefono. È la
+    stessa scelta del PC, salvata per modello ("" = il predefinito)."""
+    if model not in engine.chat_model_names():
+        return 400, _('modello non disponibile: {model}').format(model=model)
+    if not engine.set_think_level(model, level):
+        return 409, _("questo modello non ha il livello di ragionamento scelto")
+    return 200, None
 
 
 def web_rename(engine, chat_id: str, title: str) -> bool:
@@ -588,6 +606,9 @@ class EventHub(QObject):
         e.generation_finished.connect(self._on_finished)
         e.notice.connect(lambda cid, text: self._push(cid, "notice", {"text": text}))
         e.chats_changed.connect(lambda: self._push("", "chats", {}))
+        # livelli arrivati da Ollama o scelti dal PC (o da un altro telefono)
+        e.caps_changed.connect(lambda: self._push("", "levels", {}))
+        e.think_level_changed.connect(lambda: self._push("", "levels", {}))
         # modifiche ai file annullate dal PC: il telefono ricarica la chat
         e.answer_undone.connect(lambda cid, _i: self._push(cid, "undone", {}))
         # riga dei condivisi: tolta una voce dal PC o allegata in un messaggio
@@ -968,6 +989,22 @@ class _Handler(BaseHTTPRequestHandler):
                 self._error(status, value)
                 return
             self._json(200, {"chat_id": value, "after": seq})
+            return
+        if path == "/api/think-level":
+            if not self._authed():
+                return
+            model, level = data.get("model"), data.get("level")
+            if not (isinstance(model, str) and model and isinstance(level, str)):
+                self._error(400, _("livello di ragionamento non valido"))
+                return
+            ok, res = self._main(web_think_level, self.ctx.engine, model, level)
+            if not ok:
+                return
+            status, err = res
+            if err:
+                self._error(status, err)
+            else:
+                self._json(200, {"ok": True})
             return
         if path == "/api/stop":
             if not self._authed():

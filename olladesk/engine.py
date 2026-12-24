@@ -141,6 +141,7 @@ class ChatEngine(QObject):
     models_loading = Signal(bool)             # elenco modelli in caricamento
     models_changed = Signal(list)             # modelli da chat da mostrare ([] = nessuno)
     caps_changed = Signal()                   # arrivate le capacità di qualche modello
+    think_level_changed = Signal()            # scelto un livello di ragionamento (PC o telefono)
     model_task_changed = Signal()             # scarica/elimina avviato, avanzato o concluso
 
     def __init__(self, settings: dict, parent=None):
@@ -362,6 +363,7 @@ class ChatEngine(QObject):
             levels[name] = level
         self.settings["think_levels"] = levels
         config.save_settings(self.settings)
+        self.think_level_changed.emit()
         return True
 
     def context_window(self, model: str, options: dict | None = None) -> int | None:

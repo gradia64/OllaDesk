@@ -127,6 +127,45 @@ assert info["models"][0]["details"] == {"parameter_size": "1B", "quantization_le
 assert request("GET", "/api/models")[0] == 401
 print("1. modelli e stato del server OK")
 
+# livello di ragionamento: la stessa scelta del PC, solo fra quelli dichiarati
+assert all(m["thinking"] is None for m in info["models"])
+fake.model_thinking["finto"] = {"values": ["low", "high"], "default": "high"}
+engine._caps.clear()
+engine.refresh_models()
+assert wait_until(lambda: engine.thinking_info("finto") is not None)
+
+
+def phone_thinking():
+    _st, data = cc.get_json("/api/models", TOKEN)
+    return {m["name"]: m["thinking"] for m in data["models"]}["finto"]
+
+
+assert phone_thinking() == {"levels": ["low", "high"], "default": "high",
+                            "can_stop": False, "level": ""}
+assert request("POST", "/api/think-level", {"model": "finto", "level": "low"})[0] == 401
+for body, status in (
+    ({"model": "finto"}, 400), ({"model": "finto", "level": 3}, 400),
+    ({"model": "", "level": "low"}, 400), ({"model": "inesistente", "level": "low"}, 400),
+    ({"model": "finto", "level": "max"}, 409), ({"model": "finto-due", "level": "low"}, 409),
+):
+    got, data = jpost("/api/think-level", body, TOKEN)
+    assert got == status, (body, got, data)
+assert engine.settings["think_levels"] == {}
+lev = SSE("/api/events", TOKEN)
+assert wait_until(lambda: lev.status == 200)
+assert jpost("/api/think-level", {"model": "finto", "level": "low"}, TOKEN)[0] == 200
+assert wait_until(lambda: "levels" in lev.kinds())        # gli altri telefoni lo sanno
+lev.close()
+assert phone_thinking()["level"] == "low"
+assert config.load_settings()["think_levels"] == {"finto": "low"}
+st, res = jpost("/api/send", {"text": "col livello", "model": "finto"}, TOKEN)
+assert st == 200 and wait_until(lambda: not engine.busy())
+assert fake.payloads[-1]["think"] == "low"
+engine.delete_chat(res["chat_id"])
+assert jpost("/api/think-level", {"model": "finto", "level": ""}, TOKEN)[0] == 200
+assert engine.settings["think_levels"] == {}
+print("1b. livello di ragionamento dal telefono OK")
+
 # ---------------------------------------------------------- 2. validazione
 
 for body, status in (
@@ -459,6 +498,17 @@ assert wait_until(lambda: not win.engine.busy() and win.chat_area.msgs.count() =
 assert win.current_chat["messages"][-2]["display"] == "dal telefono"
 assert win.chat_area.input.toPlainText() == "bozza sul PC", "la bozza del PC è stata cancellata"
 assert win.chat_area.send_btn.property("mode") == "send"
+# livello scelto dal telefono: compare sul PC, e la finestra delle
+# impostazioni già aperta non lo cancella al salvataggio
+from olladesk.widgets.settings_dialog import SettingsDialog  # noqa: E402
+
+assert wait_until(lambda: win.engine.thinking_info("finto") is not None)
+win.model_combo.setCurrentIndex(win.model_combo.findData("finto"))
+dlg = SettingsDialog(win.settings, lambda: [], "dark", "?")
+assert jpost("/api/think-level", {"model": "finto", "level": "low"}, TOKEN)[0] == 200
+assert wait_until(lambda: "Livello: Basso" in win.chat_area.think_btn.toolTip())
+assert dlg.collect_settings()["think_levels"] == {"finto": "low"}
+dlg.deleteLater()
 win._really_quit = True
 win.close()
 wait_until(lambda: False, 200)

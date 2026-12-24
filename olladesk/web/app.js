@@ -42,6 +42,8 @@ let activeHere = false;   // l'elaborazione riguarda la conversazione aperta
 let haveModels = false;
 let atts = [];            // allegati della barra di scrittura: {name, state, id, chip}
 let sentNew = null;       // chat appena creata da qui: {id, after} della risposta all'invio
+let thinking = {};        // modello → livelli di ragionamento dichiarati e livello in uso
+let levelSaved = Promise.resolve();   // salvataggio del livello in corso: l'invio lo aspetta
 const MAX_SIDE = 1600;    // lato lungo delle foto caricate (px)
 
 function store(key, value) {
@@ -446,6 +448,7 @@ function openStream(id, after, noticesAfter) {
     }
     updateComposer();
   });
+  on("levels", refreshLevels);
   on("user", (m) => { $("messages").append(renderMessage(m)); scrollToEnd(); });
   on("search", () => {
     activeHere = true;
@@ -666,6 +669,7 @@ async function loadModels(preferred) {
   for (const want of [preferred, store("olladesk.model")]) {
     if (want && names.includes(want)) { sel.value = want; break; }
   }
+  thinking = Object.fromEntries(info.models.map((m) => [m.name, m.thinking]));
   const think = store("olladesk.think");
   setThink(think === null ? info.thinking : think === "1");
   busy = info.busy;
@@ -675,10 +679,76 @@ async function loadModels(preferred) {
 function setThink(on) {
   $("think").setAttribute("aria-pressed", on ? "true" : "false");
   $("think").title = on ? tr("Ragionamento attivo") : tr("Ragionamento spento");
+  renderLevels();
 }
 
+function thinkOn() {
+  return $("think").getAttribute("aria-pressed") === "true";
+}
+
+// un livello che non conosciamo resta come lo dichiara Ollama
+function levelName(level) {
+  const names = {
+    minimal: tr("Minimo"), low: tr("Basso"), medium: tr("Medio"),
+    high: tr("Alto"), xhigh: tr("Molto alto"), max: tr("Massimo"),
+  };
+  return Object.hasOwn(names, level) ? names[level] : level;
+}
+
+// livelli del modello scelto, come il menu accanto a 🧠 sul PC: la scelta è
+// la stessa, salvata sul PC per modello
+function renderLevels() {
+  const info = thinking[$("model").value] || null;
+  const levels = info ? info.levels : [];
+  const sel = $("level");
+  sel.replaceChildren();
+  if (levels.length) {
+    const first = el("option", "", info.default
+      ? trf("Predefinito ({name})", { name: levelName(info.default) }) : tr("Predefinito"));
+    first.value = "";
+    sel.append(first);
+    for (const level of levels) {
+      const opt = el("option", "", levelName(level));
+      opt.value = level;
+      sel.append(opt);
+    }
+    sel.value = info.level;
+  }
+  sel.hidden = !levels.length;
+  $("think-note").hidden = thinkOn() || !info || info.can_stop;
+}
+
+// livelli cambiati sul PC: si aggiornano senza toccare il modello scelto qui
+async function refreshLevels() {
+  try {
+    const info = await api("/api/models");
+    thinking = Object.fromEntries(info.models.map((m) => [m.name, m.thinking]));
+    renderLevels();
+  } catch (e) { /* restano quelli di prima */ }
+}
+
+$("model").addEventListener("change", renderLevels);
+
+$("level").addEventListener("change", () => {
+  const model = $("model").value;
+  const level = $("level").value;
+  levelSaved = (async () => {
+    try {
+      await post("/api/think-level", { model, level });
+      if (thinking[model]) thinking[model].level = level;
+      // come sul PC: scegliere un livello accende il ragionamento
+      setThink(true);
+      store("olladesk.think", "1");
+    } catch (e) {
+      if (e instanceof Unauthorized) { route(); return; }
+      addNote(e.message, true);
+      await refreshLevels();   // torna il livello vero
+    }
+  })();
+});
+
 $("think").addEventListener("click", () => {
-  const on = $("think").getAttribute("aria-pressed") !== "true";
+  const on = !thinkOn();
   setThink(on);
   store("olladesk.think", on ? "1" : "0");
 });
@@ -765,6 +835,7 @@ async function showChat(id) {
   renderShared(chat);
   if (chat.model && [...$("model").options].some((o) => o.value === chat.model)) {
     $("model").value = chat.model;
+    renderLevels();
   }
   show("chat");
   $("chat-menu").hidden = false;   // solo per le chat già salvate
@@ -805,9 +876,10 @@ async function send() {
   const ids = atts.filter((a) => a.state === "ready").map((a) => a.id);
   if ((!text && !ids.length) || $("send").disabled) return;
   const model = $("model").value;
-  const think = $("think").getAttribute("aria-pressed") === "true";
   const web = webOn();
   $("send").disabled = true;
+  await levelSaved;
+  const think = thinkOn();
   let res;
   try {
     res = await post("/api/send", { chat_id: currentId, text, model, think, web, attachments: ids });
