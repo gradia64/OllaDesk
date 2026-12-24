@@ -255,7 +255,7 @@ class CalendarSettings(QWidget):
         self.remove_btn = QPushButton(_("Rimuovi"), self)
         self.remove_btn.clicked.connect(self.remove)
         self.default_btn = QPushButton(_("Predefinito"), self)
-        self.default_btn.setToolTip(_("Account usato dalle chat con 📅 acceso"))
+        self.default_btn.setToolTip(_("Account in cui finiscono gli eventi nuovi. Il modello legge gli appuntamenti di tutti."))
         self.default_btn.clicked.connect(self.make_default)
         for b in (self.add_btn, self.edit_btn, self.remove_btn, self.default_btn):
             row.addWidget(b)

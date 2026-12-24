@@ -209,6 +209,7 @@ class ChatArea(QWidget):
     thinkingToggled = Signal(bool)
     toolsLevelChanged = Signal(str)   # livello dei tool: off, read, write, full
     mailToggled = Signal(bool)        # ✉ della conversazione
+    calendarToggled = Signal(bool)    # 📅 della conversazione
     mailAccountChosen = Signal(str)   # casella della conversazione ("" = predefinita)
     changeDecided = Signal(int, str)  # richiesta di modifica: id, scelta dell'utente
     undoRequested = Signal(int)       # «Annulla le modifiche»: indice della risposta
@@ -340,6 +341,17 @@ class ChatArea(QWidget):
         self._update_mail_icon()
         fl.addWidget(self.mail_btn)
         fl.addWidget(self.mail_menu_btn)
+
+        # calendario (0.9): 📅 della conversazione, come ✉. Nessuna scelta
+        # dell'account: si leggono tutti (vedi calendar_tools)
+        self.calendar_btn = QToolButton(self.input_frame)
+        self.calendar_btn.setCheckable(True)
+        self.calendar_btn.setIconSize(QSize(18, 18))
+        self.calendar_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.calendar_btn.toggled.connect(self._on_calendar_toggled)
+        self.calendar_btn.setVisible(False)
+        self._update_calendar_icon()
+        fl.addWidget(self.calendar_btn)
 
         # thinking: attivo (= comportamento predefinito del modello) o forzato
         # a off inviando "think": false a /api/chat (modelli qwen3, deepseek-r1…)
@@ -986,6 +998,37 @@ class ChatArea(QWidget):
         non usa la posta senza account o con un modello senza tool."""
         return self.mail_btn.isChecked()
 
+    # ----------------------------------------------------------- calendario
+
+    def _on_calendar_toggled(self, checked: bool) -> None:
+        self._update_calendar_icon()
+        self.calendarToggled.emit(checked)
+
+    def _update_calendar_icon(self) -> None:
+        on = self.calendar_btn.isChecked()
+        t = theme.palette_for(self.theme_name)
+        icons.set_icon(self.calendar_btn, "calendar", theme.WEB_ACTIVE_COLOR if on else t["dim"],
+                       18, fallback="📅")
+        self.calendar_btn.setToolTip(
+            (_("Calendario: acceso") if on else _("Calendario: spento")) + "\n"
+            + _("Con il calendario acceso il modello può leggere i tuoi appuntamenti. Con la tua "
+                "conferma può aggiungerne di nuovi e cancellarne uno: non può modificarli.") + "\n"
+            + _("Vale per questa conversazione."))
+
+    def set_calendar(self, on: bool) -> None:
+        """📅 della conversazione aperta, senza emettere segnali."""
+        self.calendar_btn.blockSignals(True)
+        self.calendar_btn.setChecked(bool(on))
+        self.calendar_btn.blockSignals(False)
+        self._update_calendar_icon()
+
+    def set_calendar_available(self, on: bool) -> None:
+        self.calendar_btn.setVisible(on)
+
+    def calendar_active(self) -> bool:
+        """📅 della conversazione, anche col pulsante nascosto (come ✉)."""
+        return self.calendar_btn.isChecked()
+
     # ------------------------------------------------------------- thinking
 
     def _on_think_toggled(self, checked: bool) -> None:
@@ -1004,6 +1047,7 @@ class ChatArea(QWidget):
         icons.set_icon(self.clip_btn, "paperclip", t["dim"], 18, fallback="📎")
         self._update_web_icon()
         self._update_mail_icon()
+        self._update_calendar_icon()
         self._update_think_icon()
         self._show_tools_level()
         self._update_send_icon()

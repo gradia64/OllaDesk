@@ -1,10 +1,15 @@
 """Calendario via CalDAV, per i tool del calendario.
 
-Solo libreria standard. Si leggono gli eventi di un intervallo di date e si
-creano eventi nuovi; quelli che esistono non si modificano né si cancellano:
+Solo libreria standard. Si leggono gli eventi di un intervallo di date, si
+creano eventi nuovi e se ne cancella uno alla volta; nessuno si modifica:
 - le letture passano da `_Session.read`, che accetta solo PROPFIND e REPORT;
-- l'unica scrittura è il PUT di `Calendars.add`, sempre con
-  ``If-None-Match: *``: se l'evento esiste già il server rifiuta.
+- `Calendars.add` è un PUT sempre con ``If-None-Match: *``: se l'evento
+  esiste già il server rifiuta;
+- `Calendars.delete` è un DELETE sempre con ``If-Match``: se l'evento è
+  cambiato da quando l'utente l'ha visto il server rifiuta. Solo il file di
+  un evento dentro il suo calendario, mai il calendario; mai un evento che si
+  ripete (sparirebbero tutte le ripetizioni) né uno con degli invitati (il
+  server manderebbe loro una disdetta).
 
 La password viaggia solo su HTTPS (in chiaro solo verso questo computer) e
 solo verso il server configurato: un rinvio verso un altro host si rifiuta.
@@ -32,8 +37,9 @@ import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import quote, unquote, urljoin, urlsplit
+from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
 from .mail import LOOPBACK, clean
@@ -99,6 +105,16 @@ class Event:
     note: str = ""
     status: str = ""
     uid: str = ""
+    url: str = ""       # il file dell'evento; "" se non è dentro il calendario
+
+
+@dataclass(frozen=True)
+class Stored:
+    """Un evento com'è ora sul server, con la versione da cancellare."""
+
+    url: str
+    etag: str
+    event: Event
 
 
 def local_zone() -> dt.tzinfo:
@@ -647,6 +663,8 @@ class _Session:
                                     "the password was not sent there")
             status, location, data = self._once(method, u, body.encode("utf-8"), headers)
             if status in (301, 302, 307, 308) and location:
+                if method == "DELETE":      # si cancella solo l'indirizzo chiesto
+                    raise CalendarError("the calendar server points to another address")
                 url = self._join(url, location)
                 continue
             if status == 401:
@@ -685,10 +703,17 @@ class _Session:
             raise CalendarError("the calendar server sent an invalid answer") from e
 
     def create(self, url: str, body: str) -> int:
-        """L'unica scrittura: un file che non esiste ancora."""
+        """Un file che non esiste ancora."""
         self.sent = False
         return self._request("PUT", url, body, {
             "Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*"})[0]
+
+    def remove(self, url: str, etag: str) -> int:
+        """Cancella un file, solo se è ancora nella versione `etag`."""
+        if not etag:
+            raise CalendarError("the calendar server did not say which version of the event it has")
+        self.sent = False
+        return self._request("DELETE", url, "", {"If-Match": etag})[0]
 
 
 def _propfind(*names: str) -> str:
@@ -785,21 +810,23 @@ class Calendars:
             raise CalendarError(f"the period must be between 1 and {MAX_DAYS} days")
         local = local or local_zone()
         try:
-            root = self._query(cal, lo, hi, expand=True)
+            root, final = self._query(cal, lo, hi, expand=True)
         except LoginRefused:
             raise
         except CalendarError:
             if self._s._stopped:
                 raise
-            root = self._query(cal, lo, hi, expand=False)     # server senza `expand`
+            root, final = self._query(cal, lo, hi, expand=False)     # server senza `expand`
         out, skipped = [], []
         deadline = time.monotonic() + EXPAND_SECONDS
-        for node in root.iter(_C + "calendar-data"):
-            if len(out) > MAX_EVENTS or time.monotonic() > deadline:
-                raise CalendarError("too many events: ask for a shorter period")
-            found, bad = parse_events(node.text or "", lo, hi, local)
-            out += found
-            skipped += bad
+        for r in root.iter(_D + "response"):
+            url = self._event_url(cal, final, r.findtext(_D + "href") or "")
+            for node in r.iter(_C + "calendar-data"):
+                if len(out) > MAX_EVENTS or time.monotonic() > deadline:
+                    raise CalendarError("too many events: ask for a shorter period")
+                found, bad = parse_events(node.text or "", lo, hi, local)
+                out += [replace(e, url=url) for e in found]
+                skipped += bad
         return sorted(out, key=lambda e: (e.start, e.title)), skipped
 
     def _query(self, cal: Calendar, lo, hi, expand: bool):
@@ -810,7 +837,73 @@ class Calendars:
                 '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'
                 f'<c:time-range start="{a}" end="{b}"/>'
                 "</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>")
-        return self._s.read("REPORT", cal.url, body, "1")[0]
+        return self._s.read("REPORT", cal.url, body, "1")
+
+    def _event_url(self, cal: Calendar, base: str, href: str) -> str:
+        """L'indirizzo del file di un evento, "" se non è un file dentro
+        `cal`: quello del calendario stesso non deve mai arrivare a `delete`."""
+        try:
+            url = self._s._join(base, href) if href.strip() else ""
+        except CalendarError:
+            return ""
+        home, u = urlsplit(cal.url), urlsplit(url)
+        folder = unquote(home.path).rstrip("/") + "/"
+        path = unquote(u.path)
+        name = path[len(folder):]
+        inside = (_origin(u) == _origin(home) and path.startswith(folder) and name.strip()
+                  and "/" not in name and name not in (".", ".."))
+        return u._replace(query="", fragment="").geturl() if inside else ""
+
+    def stored(self, cal: Calendar, url: str, local: dt.tzinfo | None = None) -> Stored:
+        """L'evento di un file, riletto adesso, se si può cancellare da solo."""
+        url = self._event_url(cal, cal.url, url)
+        if not url:
+            raise CalendarError("this is not an event of the calendar")
+        body = (f'<c:calendar-multiget xmlns:d="DAV:" xmlns:c="{_CAL_NS}"><d:prop><d:getetag/>'
+                f"<c:calendar-data/></d:prop><d:href>{escape(urlsplit(url).path)}</d:href>"
+                "</c:calendar-multiget>")
+        root, final = self._s.read("REPORT", cal.url, body, "1")
+        for r in root.iter(_D + "response"):
+            props = _props(r)
+            data, tag = props.get(_C + "calendar-data"), props.get(_D + "getetag")
+            here = self._event_url(cal, final, r.findtext(_D + "href") or "")
+            if data is None or unquote(here) != unquote(url):
+                continue
+            found = [e for c in _parse(data.text or "").sub for e in c.sub if e.name == "VEVENT"]
+            if len(found) != 1 or any(found[0].get(n) for n in ("RRULE", "RDATE", "RECURRENCE-ID")):
+                raise CalendarError("this event repeats: deleting it would delete every repetition, "
+                                    "so it can only be done in the calendar program")
+            if found[0].get("ATTENDEE"):
+                raise CalendarError("this event has invited people, who could receive a "
+                                    "cancellation: it can only be deleted in the calendar program")
+            events, _ = parse_events(data.text or "", dt.datetime(2, 1, 1, tzinfo=UTC),
+                                     dt.datetime(9998, 1, 1, tzinfo=UTC), local or local_zone())
+            if len(events) != 1:
+                raise CalendarError("this event cannot be read, so it was not deleted")
+            etag = (tag.text or "").strip() if tag is not None else ""
+            return Stored(url, etag, replace(events[0], url=url))
+        raise CalendarError("this event is no longer in the calendar")
+
+    def delete(self, item: Stored):
+        """Cancella un evento letto con `stored`. Da chiamare solo dopo la
+        conferma dell'utente."""
+        try:
+            status = self._s.remove(item.url, item.etag)
+        except LoginRefused:
+            raise
+        except CalendarError as e:
+            if not self._s.sent:
+                raise CalendarError(f"{e}. The event was not deleted") from e
+            raise CalendarError(f"{e}. The event may or may not have been deleted: "
+                                "the user should check the calendar") from e
+        if status == 412:
+            raise CalendarError("the event was changed in the meantime, so it was not deleted")
+        if status in (404, 410):
+            raise CalendarError("this event is no longer in the calendar")
+        if status == 403:
+            raise CalendarError("the calendar is read-only: the event was not deleted")
+        if status not in (200, 202, 204):
+            raise CalendarError(f"the event was not deleted: the server answered HTTP {status}")
 
     def add(self, cal: Calendar, uid: str, text: str):
         """Salva un evento di `new_event`. Da chiamare solo dopo la conferma

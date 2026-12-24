@@ -12,8 +12,11 @@ espanderli: il client deve cavarsela da solo.
 from __future__ import annotations
 
 import base64
+import hashlib
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 from xml.sax.saxutils import escape
 
 USER, PASSWORD = "anna", "app-pw"
@@ -28,6 +31,10 @@ def vevent(uid: str, *props: str) -> list[str]:
     return ["BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:20260101T000000Z", *props, "END:VEVENT"]
 
 
+def etag(text: str) -> str:
+    return '"' + hashlib.md5(text.encode()).hexdigest() + '"'
+
+
 class FakeCalDav:
     def __init__(self):
         self.requests: list[tuple[str, str, dict]] = []
@@ -35,6 +42,8 @@ class FakeCalDav:
         self.redirect = "/remote.php/dav/"      # dove manda /.well-known/caldav
         self.refuse_expand = False
         self.put_status = 0                     # diverso da 0: risposta forzata al PUT
+        self.drop_delete = False                # cancella e chiude senza rispondere
+        self.delete_status = 0
         self.drop_put = False                   # salva e chiude senza rispondere
         self.body = b""                         # risposta forzata al REPORT
         self.privileges = "<d:privilege><d:read/></d:privilege><d:privilege><d:write/></d:privilege>"
@@ -116,8 +125,10 @@ class FakeCalDav:
                 return send(400)
             if self.body:
                 return send(207, self.body)
-            return multi(*(response(p, f"<c:calendar-data>{escape(t)}</c:calendar-data>")
-                           for p, t in list(self.files.items()) if p.startswith(h.path)))
+            wanted = re.findall(r"<d:href>(.*?)</d:href>", body) if "multiget" in body else None
+            return multi(*(response(p, f"<d:getetag>{etag(t)}</d:getetag><c:calendar-data>{escape(t)}</c:calendar-data>")
+                           for p, t in list(self.files.items()) if p.startswith(h.path)
+                           and (wanted is None or p in map(unquote, wanted))))
         if h.command == "PUT":
             if self.put_status:
                 return send(self.put_status)
@@ -129,6 +140,16 @@ class FakeCalDav:
                 return None
             return send(201)
         if h.command == "DELETE":
-            self.files.pop(h.path, None)
+            if self.delete_status:
+                return send(self.delete_status, Location=HOME)
+            path = unquote(h.path)
+            if path not in self.files:
+                return send(404)
+            if h.headers.get("If-Match") not in (None, etag(self.files[path])):
+                return send(412)
+            del self.files[path]
+            if self.drop_delete:
+                h.close_connection = True
+                return None
             return send(204)
         return send(405)

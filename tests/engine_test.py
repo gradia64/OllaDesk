@@ -1468,7 +1468,8 @@ try:
     n0 = len(payloads)
     cc = engine.send(None, "modifica il calendario", "finto", calendar=True)
     assert wait_until(lambda: not engine.busy())
-    assert sorted(t["function"]["name"] for t in payloads[n0]["tools"]) == ["add_event", "list_events"]
+    assert sorted(t["function"]["name"] for t in payloads[n0]["tools"]) == [
+        "add_event", "delete_event", "list_events"]
     system = payloads[n0]["messages"][0]["content"]
     assert calendar_tools.calendar_note(datetime.date.today()) in system
     assert tools.today_note(datetime.date.today()) in system

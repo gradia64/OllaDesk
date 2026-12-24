@@ -461,8 +461,8 @@ class SettingsDialog(QDialog):
     def _build_calendar_page(self, s: dict) -> QWidget:
         page, lay = self._page(_("Calendario"), _(
             "Con 📅 attivo in una chat il modello può leggere i tuoi appuntamenti e, solo "
-            "dopo la tua conferma, crearne di nuovi. OllaDesk non modifica e non cancella "
-            "gli eventi che ci sono già."))
+            "dopo la tua conferma, crearne di nuovi o cancellarne uno. OllaDesk non "
+            "modifica gli eventi che ci sono già."))
         self.calendar = CalendarSettings(s, lay.parentWidget())
         self.host_edit.textChanged.connect(
             lambda _t: self.calendar.set_ollama_host(self._normalized_host()))

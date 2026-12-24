@@ -718,7 +718,8 @@ function renderShared(chat) {
   const box = $("shared");
   const items = (chat && chat.shared) || [];
   const mail = Boolean(chat && chat.mail_on);
-  if (!items.length && !mail) { box.replaceChildren(); box.hidden = true; return; }
+  const cal = Boolean(chat && chat.calendar_on);
+  if (!items.length && !mail && !cal) { box.replaceChildren(); box.hidden = true; return; }
   const head = el("span", "", tr("Condivisi in questa chat:"));
   const chips = items.map((s) => el("span", "chip", (s.dir ? "📁 " : "📄 ") + s.name + (s.dir ? "/" : "")));
   if (mail) {
@@ -727,6 +728,11 @@ function renderShared(chat) {
     const chip = el("span", "chip mail", "✉ " + (box ? box : tr("Posta")));
     chip.title = (box ? trf("Casella: {name}", { name: box }) + "\n" : "")
       + tr("Il modello può cercare e leggere le tue mail; bozze e «letto» si confermano sul PC. Si cambia dal PC.");
+    chips.push(chip);
+  }
+  if (cal) {
+    const chip = el("span", "chip calendar", "📅 " + tr("Calendario"));
+    chip.title = tr("Il modello può leggere i tuoi appuntamenti; aggiunte e cancellazioni si confermano sul PC. Si cambia dal PC.");
     chips.push(chip);
   }
   box.replaceChildren(head, ...chips);

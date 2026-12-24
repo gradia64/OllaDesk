@@ -452,6 +452,68 @@ undone_bubbles = [win.chat_area._row_widget(win.chat_area.msgs.itemAt(j).widget(
 assert any("annullata" in w._tools_text() for w in undone_bubbles
            if getattr(w, "_tool_calls", None)), "esito «annullata» assente"
 print("8b. annullare le modifiche dalla bolla OK")
+
+# 8c. calendario (0.9, C5): 📅 nella finestra, scheda di conferma, telefono
+from fake_caldav import PASSWORD, USER, FakeCalDav  # noqa: E402
+
+from olladesk import calendar_account, secrets_store  # noqa: E402
+
+cald, ring, real_ring = FakeCalDav(), {}, secrets_store._keyring
+
+
+class _Ring:
+    get_password = staticmethod(lambda svc, name: ring.get(name))
+    set_password = staticmethod(lambda svc, name, val: ring.__setitem__(name, val))
+    delete_password = staticmethod(lambda svc, name: ring.pop(name, None))
+
+
+secrets_store._keyring = lambda: _Ring
+area = win.chat_area
+assert area.calendar_btn.isHidden()                       # nessun account
+entry = {"id": "c1", "preset": "custom", "url": cald.url, "username": USER, "name": "Casa"}
+secrets_store.save_calendar_password(calendar_account.password_key(entry), PASSWORD)
+win.settings.update(calendar_accounts=[entry], calendar_default="c1")
+engine.set_settings(win.settings)
+win._new_chat()
+win.model_combo.setCurrentIndex(win.model_combo.findData("finto-due"))
+win._show_model_caps()
+assert not area.calendar_btn.isHidden() and not area.calendar_active()
+win.model_combo.setCurrentIndex(win.model_combo.findData("finto"))
+assert area.calendar_btn.isHidden()                       # modello senza tool
+win.model_combo.setCurrentIndex(win.model_combo.findData("finto-due"))
+notes.clear()
+area.add_system_note = notes.append
+win.settings["host"], real_host = "http://192.168.1.50:11434", win.settings["host"]
+area.calendar_btn.click()
+assert len(notes) == 1 and "appuntamenti" in notes[0], notes      # Ollama altrove
+win.settings["host"] = real_host
+area.add_system_note = real_note
+fake.write_rounds = [[{"name": "add_event", "arguments": {
+    "title": "Dentista", "start": "2099-01-09 15:30", "note": "Portare le lastre"}}]]
+area.input.setPlainText("modifica il calendario")
+area._emit_send()
+assert wait_until(lambda: card() is not None)
+cid9 = win._view_id
+assert "aggiungere un evento al calendario Città e casa" in card().title.text()
+assert "Titolo: Dentista" in card().diff.toPlainText() and "PUT" not in cald.methods()
+card().apply_btn.click()
+assert wait_until(lambda: not engine.busy())
+assert cald.methods().count("PUT") == 1 and "SUMMARY:Dentista" in "".join(cald.files.values())
+assert config.load_chat(cid9)["calendar"] is True
+st, data = h.get_json(f"/api/chats/{cid9}", TOKEN)
+assert st == 200 and data["calendar_on"] is True and data["mail_on"] is False
+win._open_chat(cid8)
+assert not area.calendar_active()                         # vale per quella chat
+win._open_chat(cid9)
+assert area.calendar_active()
+area.calendar_btn.click()
+assert "calendar" not in config.load_chat(cid9)
+win._open_chat(cid8)
+secrets_store._keyring = real_ring
+win.settings.update(calendar_accounts=[], calendar_default="")
+engine.set_settings(win.settings)
+cald.close()
+print("8c. calendario nella finestra OK")
 # chiusura dell'app con una richiesta aperta (sotto): vale come rifiuto
 fake.write_rounds = [[{"name": "edit_file", "arguments": {
     "path": "progetto/nota.txt", "old_text": "prima", "new_text": "altra"}}]]

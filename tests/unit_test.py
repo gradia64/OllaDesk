@@ -4,6 +4,7 @@ Eseguibili con pytest oppure direttamente: python3 tests/unit_test.py
 """
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -1737,6 +1738,8 @@ def test_shared_row_in_chat():
         assert out["tools_on"] is True and tmp not in json.dumps(out)
         assert out["mail_on"] is False
         assert companion.render_chat({**chat, "mail": True})["mail_on"] is True
+        assert out["calendar_on"] is False
+        assert companion.render_chat({**chat, "calendar": True})["calendar_on"] is True
         # A4: il nome della casella solo con ✉ acceso
         assert out["mailbox"] == ""
         assert companion.render_chat({**chat, "mail": True, "mailbox": "Lavoro"})["mailbox"] == "Lavoro"
@@ -5590,6 +5593,32 @@ def test_settings_mail_page():
         app.processEvents()
 
 
+def test_chat_area_calendar_button():
+    """📅 (0.9, C5): come ✉, senza scelta dell'account."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk.widgets.chat_area import ChatArea
+
+    QApplication.instance() or QApplication([])
+    ca = ChatArea("dark")
+    try:
+        got = []
+        ca.calendarToggled.connect(got.append)
+        assert ca.calendar_btn.isHidden() and not ca.calendar_active()
+        ca.set_calendar_available(True)
+        assert not ca.calendar_btn.isHidden() and ca.mail_btn.isHidden()
+        ca.set_calendar(True)
+        assert ca.calendar_active() and got == [] and not ca.mail_active()
+        assert ca.calendar_btn.toolTip().startswith("Calendario: acceso")
+        ca.calendar_btn.click()
+        assert got == [False] and ca.calendar_btn.toolTip().startswith("Calendario: spento")
+        ca.set_calendar(True)
+        ca.set_calendar_available(False)
+        assert ca.calendar_active()             # nascosto, la scelta resta
+    finally:
+        ca.deleteLater()
+
+
 def test_chat_area_mail_button():
     """✉ (0.7, M4): nascosto finché non c'è un account e un modello con i
     tool, set_mail non emette, il clic sì; suggerimento con lo stato."""
@@ -6478,6 +6507,7 @@ def test_calendar_tools_read():
         assert "[1] Sat 2026-12-26 20:30-22:00 · Cena da Marco" in out, out
         assert "place: Torino" in out and "note: Porta il dolce" in out
         assert "[2] Sun 2026-12-27 10:00-11:00 · Riunione" in out        # il secondo account
+        assert re.search(r"    id: [0-9a-f]{8} · calendar: Città e casa \(Casa\) · place", out)
         assert "Mon 2026-12-28 to Wed 2026-12-30 (all day) · Ferie" in out
         assert "calendar: Semplice (Lavoro)" in out                      # nomi uguali: con l'account
         assert "Yoga" in out and "could not be read" in out
@@ -6571,7 +6601,7 @@ def test_calendar_tools_add():
     casa = ("Casa", Account(srv.url, USER, PASSWORD))
     reg, call = make([casa])
     try:
-        assert reg.names() == ["add_event", "list_events"] or reg.names() == ["list_events", "add_event"]
+        assert sorted(reg.names()) == ["add_event", "delete_event", "list_events"]
         assert reg.get("add_event").read_only is False and "add_event" in tools.ACTION_TOOL_NAMES
         answers[:] = [False]
         ev = {"title": "Dentista\u202e", "start": "2027-01-08 15:30", "place": "Via Roma 1",
@@ -6659,6 +6689,128 @@ def test_calendar_tools_add():
         card = ChangeCard(view, "dark")
         assert card.apply_btn.text() == "Aggiungi al calendario" and card.rest_btn.isHidden()
         assert "Dentista" in card.diff.toPlainText()
+        card.deleteLater()
+    finally:
+        srv.close()
+
+
+def test_calendar_tools_delete():
+    """delete_event: solo un evento appena elencato, riletto per la scheda e
+    cancellato con la versione vista; mai ripetizioni, inviti o il calendario."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from PySide6.QtWidgets import QApplication
+
+    from fake_caldav import HOME, PASSWORD, USER, FakeCalDav, etag, ics, vevent
+    from olladesk import calendar_dav as cd, calendar_tools as ct, tools, write_tools
+    from olladesk.widgets.message import ChangeCard, change_title
+
+    rome, box = ZoneInfo("Europe/Rome"), HOME + "personale/"
+    srv, asked = FakeCalDav(), []
+    decide = [lambda: True]
+
+    def confirm(ch):
+        asked.append(ch)
+        assert "DELETE" not in srv.methods()[mark[0]:]
+        return decide[0]()
+
+    mark = [0]
+    acc = cd.Account(srv.url, USER, PASSWORD)
+
+    def make(**k):
+        reg = tools.ToolRegistry(ct.make_tools([("Casa", acc)], zone=rome, now=lambda: dt.datetime(
+            2026, 12, 24, 10, tzinfo=rome), **k))
+
+        def call(name, **a):
+            mark[0] = len(srv.requests)
+            return tools.run_call(reg, {"name": name, "arguments": a})
+        return reg, call
+
+    def ref(out, title):
+        lines = out.splitlines()
+        i = next(i for i, ln in enumerate(lines) if ln.startswith("[") and title in ln)
+        m = re.match(r"    id: (\w+) ·", lines[i + 1])
+        return m[1] if m else ""
+
+    when = ("DTSTART:20261226T140000Z", "DTEND:20261226T150000Z")
+    srv.files = {
+        box + "a b.ics": ics(*vevent("a", *when, "SUMMARY:Prova", "DESCRIPTION:Nota\\nlunga")),
+        box + "rip.ics": ics(*vevent("r", *when, "SUMMARY:Yoga", "RRULE:FREQ=DAILY;COUNT=3")),
+        box + "inv.ics": ics(*vevent("i", *when, "SUMMARY:Riunione", "ATTENDEE:mailto:x@example.org")),
+        HOME + "festivi/f.ics": ics(*vevent("f", "DTSTART;VALUE=DATE:20261226", "SUMMARY:Santo Stefano")),
+    }
+    before = dict(srv.files)
+    try:
+        assert make()[0].names() == ["list_events"]             # senza conferma non c'è
+        reg, call = make(confirm=confirm)
+        assert reg.get("delete_event").read_only is False and "delete_event" in tools.ACTION_TOOL_NAMES
+        out, err = call("delete_event", id=ct.event_id(srv.url[:-1] + box + "a b.ics"))
+        assert err and "unknown event id" in out and not asked      # prima si elenca
+        out, err = call("list_events")
+        ids = {t: ref(out, t) for t in ("Prova", "Yoga", "Riunione", "Santo")}
+        assert len(set(ids.values())) == 4 and all(ids.values()), out
+        for title, why in (("Yoga", "repeats"), ("Riunione", "invited people"), ("Santo", "read-only")):
+            out, err = call("delete_event", id=ids[title])
+            assert err and why in out and not asked, out
+        # rifiutato
+        decide[0] = lambda: False
+        out, err = call("delete_event", id=ids["Prova"])
+        assert err and "did not allow" in out and srv.files == before
+        ch = asked[-1]
+        assert ch.kind == "event_delete" and ch.target == "Città e casa" and ch.label == "Prova"
+        assert ch.diff == ("Account: Casa\nTitolo: Prova\nQuando: sabato 26 dicembre 2026, 15:00 – 16:00\n"
+                           "Fuso orario: Europe/Rome\n\nNota\nlunga"), ch.diff
+        # cambiato mentre la scheda è aperta: resta
+        changed = before[box + "a b.ics"].replace("Prova", "Prova spostata")
+
+        def change():
+            srv.files[box + "a b.ics"] = changed
+            return True
+        decide[0] = change
+        out, err = call("delete_event", id=ids["Prova"])
+        assert err and "changed in the meantime" in out and srv.files[box + "a b.ics"] == changed
+        # confermato: solo quel file, con la sua versione
+        decide[0] = lambda: True
+        out, err = call("delete_event", id=ids["Prova"])
+        assert not err and "Event deleted" in out and "Prova spostata" in out, out
+        assert set(before) - set(srv.files) == {box + "a b.ics"}
+        assert srv.requests[-1][2]["If-Match"] == etag(changed)
+        out, err = call("delete_event", id=ids["Prova"])
+        assert err and "unknown event id" in out
+        # già sparito, risposta persa, rinvio del server
+        srv.files.update(before)
+        reg, call = make(confirm=confirm)       # un'altra risposta: MAX_CALLS
+        call("list_events")
+        del srv.files[box + "a b.ics"]
+        out, err = call("delete_event", id=ids["Prova"])
+        assert err and "no longer" in out
+        srv.files.update(before)
+        srv.delete_status = 301
+        out, err = call("delete_event", id=ids["Prova"])
+        assert err and "another address" in out and srv.files == before
+        assert srv.requests[-1][1].endswith("a%20b.ics")        # il rinvio non si segue
+        srv.delete_status, srv.drop_delete = 0, True
+        out, err = call("delete_event", id=ids["Prova"])
+        assert err and "may or may not have been deleted" in out
+
+        # il calendario stesso, o ciò che ne sta fuori, non è un evento
+        cals = cd.Calendars(acc)
+        cal = cals.list()[0]
+        for bad in ("", cal.url, cal.url.rstrip("/"), cal.url + "..", cal.url + "../festivi/f.ics",
+                    cal.url + "%2e%2e/festivi/f.ics", cal.url + "x/y.ics", cal.url + "?a",
+                    "https://altrove.example" + box + "a.ics"):
+            assert cals._event_url(cal, cal.url, bad) == "", bad
+        assert cals._event_url(cal, cal.url, box + "a%20b.ics").endswith("a%20b.ics")
+        _cal_refused(cals._s.remove, cal.url + "x.ics", "", text="which version")
+
+        view = write_tools.Request(1, ch).view()
+        assert view["allow_rest"] is False
+        assert change_title(view) == "Il modello vuole cancellare un evento dal calendario Città e casa"
+        _app = QApplication.instance() or QApplication([])
+        card = ChangeCard(view, "dark")
+        assert card.apply_btn.text() == "Cancella l'evento" and card.rest_btn.isHidden()
+        assert not card.event_note.isHidden()
         card.deleteLater()
     finally:
         srv.close()

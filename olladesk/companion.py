@@ -543,6 +543,7 @@ def render_chat(chat: dict) -> dict:
         "tools_on": tools.normalize_level(chat.get("tools")) != "off",
         # ✉ della chat: solo da vedere, si cambia dal PC
         "mail_on": chat.get("mail") is True,
+        "calendar_on": chat.get("calendar") is True,      # 📅, come ✉
         # A4: con più account, la casella che usa la chat (solo il nome)
         "mailbox": chat.get("mailbox", "") if chat.get("mail") is True else "",
     }

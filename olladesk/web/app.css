@@ -458,7 +458,7 @@ body.composing.web-on main { padding-bottom: 224px; }
 
 .shared { margin: 0 auto; align-items: center; color: var(--muted); }
 .shared .chip { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.shared.off .chip:not(.mail) { opacity: 0.55; }
+.shared.off .chip:not(.mail, .calendar) { opacity: 0.55; }
 
 /* ------------------------------------------------------- allegati in invio */
 

@@ -50,7 +50,7 @@ WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file", "make_dir", "move_file"
 # tool che hanno fatto qualcosa fuori dalla risposta (i file li copre il
 # registro di «Annulla»): riusciti, la risposta si salva anche senza testo
 ACTION_TOOL_NAMES = frozenset({"run_command", "save_mail_draft", "mark_mail_read",
-                               "add_event"})
+                               "add_event", "delete_event"})
 # tetto del risultato di una chiamata, nel turno corrente e nel file della chat
 MAX_RESULT_CHARS = 16_000
 # nei messaggi vecchi (prima dell'ultima risposta) i risultati si accorciano:
@@ -215,6 +215,7 @@ TOOL_LABELS = {
     "list_mail_folders": N_("cartelle della posta"),
     "list_events": N_("lettura calendario"),
     "add_event": N_("nuovo evento"),
+    "delete_event": N_("cancellazione evento"),
     "run_command": N_("comando"),
 }
 

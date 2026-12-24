@@ -27,8 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import (__version__, app_update, companion, config, icons, mail_account, theme, tools,
-               updater, web_search)
+from . import (__version__, app_update, calendar_account, companion, config, icons,
+               mail_account, theme, tools, updater, web_search)
 from .i18n import _
 from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint
 from .ollama_client import shutdown_workers
@@ -74,6 +74,7 @@ class MainWindow(QMainWindow):
         self._view_id: str | None = None
         # chat in cui si è già avvisato che Ollama è altrove (✉, M6)
         self._mail_remote_warned: set[str] = set()
+        self._calendar_remote_warned: set[str] = set()      # lo stesso per 📅
         self._app_update_worker: app_update.AppUpdateCheckWorker | None = None
         self._ollama_update_worker: updater.UpdateCheckWorker | None = None
         self._ollama_version = ""   # versione del server, se raggiungibile
@@ -262,6 +263,7 @@ class MainWindow(QMainWindow):
         self.chat_area.thinkingToggled.connect(self._on_thinking_toggled)
         self.chat_area.toolsLevelChanged.connect(self._on_tools_level)
         self.chat_area.mailToggled.connect(self._on_mail_toggled)
+        self.chat_area.calendarToggled.connect(self._on_calendar_toggled)
         self.chat_area.mailAccountChosen.connect(self._on_mail_account_chosen)
         self._show_mail_accounts()
         self.chat_area.changeDecided.connect(self._on_change_decided)
@@ -512,6 +514,8 @@ class MainWindow(QMainWindow):
             bool(name) and self.engine.tools_supported(name))
         self.chat_area.set_mail_available(
             bool(name) and self.engine.tools_supported(name) and self.engine.mail_available())
+        self.chat_area.set_calendar_available(
+            bool(name) and self.engine.tools_supported(name) and self.engine.calendar_available())
 
     def _render_caps(self, caps: list[str]) -> None:
         t = theme.palette_for(self._resolved_theme)
@@ -556,6 +560,7 @@ class MainWindow(QMainWindow):
         self.chat_area.clear_messages()
         self.chat_area.set_tools(chat_tools_level(chat))
         self.chat_area.set_mail(chat.get("mail") is True, chat_mail_account(chat))
+        self.chat_area.set_calendar(chat.get("calendar") is True)
         msgs = chat["messages"]
         for i, m in enumerate(msgs):
             is_answer = m["role"] == "assistant"
@@ -600,6 +605,7 @@ class MainWindow(QMainWindow):
         self.chat_area.clear_messages()
         self.chat_area.set_tools("off")   # spenti di default in ogni chat nuova
         self.chat_area.set_mail(False)
+        self.chat_area.set_calendar(False)
         self._refresh_shared()
         self.sidebar.set_chats(self.engine.chats(), None)
         self._sync_busy_ui()
@@ -615,6 +621,7 @@ class MainWindow(QMainWindow):
                 self.chat_area.clear_messages()
                 self.chat_area.set_tools("off")
                 self.chat_area.set_mail(False)
+                self.chat_area.set_calendar(False)
                 self._refresh_shared()
             self.sidebar.set_chats(self.engine.chats(), self._view_id)
             self.chat_area.add_system_note(_("⚠ Conversazione non leggibile dal disco: rimossa dall'elenco."))
@@ -657,6 +664,7 @@ class MainWindow(QMainWindow):
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
             self.chat_area.set_mail(False)
+            self.chat_area.set_calendar(False)
             self._refresh_shared()
         self.sidebar.set_chats(self.engine.chats(), None)
 
@@ -739,6 +747,7 @@ class MainWindow(QMainWindow):
             tools=self.chat_area.tools_level(),
             mail=self.chat_area.mail_active(),
             mailbox=self.chat_area.mail_account_id(),
+            calendar=self.chat_area.calendar_active(),
         )
 
     def _on_stop(self) -> None:
@@ -757,6 +766,7 @@ class MainWindow(QMainWindow):
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
             self.chat_area.set_mail(False)
+            self.chat_area.set_calendar(False)
             self._refresh_shared()
             self._sync_busy_ui()
 
@@ -792,6 +802,7 @@ class MainWindow(QMainWindow):
             if chat is not None:
                 # la prima risposta con la posta fissa la casella della chat
                 self.chat_area.set_mail(chat.get("mail") is True, chat_mail_account(chat))
+                self.chat_area.set_calendar(chat.get("calendar") is True)
             self.chat_area.begin_stream(config.now())
 
     def _on_text_chunk(self, chat_id: str, chunk: str) -> None:
@@ -812,9 +823,9 @@ class MainWindow(QMainWindow):
             self.chat_area.add_system_note(
                 _("Il modello vuole eseguire un comando in un'altra conversazione e aspetta "
                   "la tua conferma: aprila per vedere il comando."))
-        elif view.get("kind") == "event":
+        elif view.get("kind") in ("event", "event_delete"):
             self.chat_area.add_system_note(
-                _("Il modello vuole aggiungere un evento al calendario in un'altra "
+                _("Il modello vuole aggiungere o cancellare un evento del calendario in un'altra "
                   "conversazione e aspetta la tua conferma: aprila per vederlo."))
         else:
             self.chat_area.add_system_note(
@@ -974,6 +985,17 @@ class MainWindow(QMainWindow):
             note = mail_account.remote_ollama_note(self.settings.get("host", ""))
             if note and key not in self._mail_remote_warned:
                 self._mail_remote_warned.add(key)
+                self.chat_area.add_system_note(note)
+
+    def _on_calendar_toggled(self, on: bool) -> None:
+        # come ✉: una chat salvata ricorda subito, una nuova al primo invio
+        if self._view_id and self.engine.chat(self._view_id) is not None:
+            self.engine.set_chat_calendar(self._view_id, on)
+        if on:
+            key = self._view_id or ""
+            note = calendar_account.remote_ollama_note(self.settings.get("host", ""))
+            if note and key not in self._calendar_remote_warned:
+                self._calendar_remote_warned.add(key)
                 self.chat_area.add_system_note(note)
 
     # ------------------------------------------------------- thinking on/off
@@ -1184,7 +1206,7 @@ class MainWindow(QMainWindow):
     def _apply_settings(self, s: dict) -> None:
         self.settings = dict(s)
         self.engine.set_settings(self.settings)
-        self._show_model_caps()   # ✉ compare o sparisce con l'account della posta
+        self._show_model_caps()   # ✉ e 📅 compaiono o spariscono con i loro account
         self._show_mail_accounts()
         if not s.get("app_update_check", True):
             self._set_app_update(None)   # controllo disattivato: via l'avviso
