@@ -158,6 +158,28 @@ assert [m["role"] for m in payloads[-1]["messages"]] == ["system", "user", "assi
 assert len(engine.chat(cid)["messages"]) == 4
 print("2. think=False e cronologia OK")
 
+# livello di ragionamento: dichiarato da /api/show, scelto per modello
+assert engine.thinking_info("finto") is None and not engine.set_think_level("finto", "low")
+fake.model_thinking["finto"] = {"values": ["low", "high"], "default": "high"}
+engine._caps.clear()
+engine.refresh_models()
+assert wait_until(lambda: engine.thinking_info("finto") is not None)
+assert engine.set_think_level("finto", "low")
+assert config.load_settings()["think_levels"] == {"finto": "low"}
+for think, expected in ((True, "low"), (False, False)):   # 🧠 spento vince sul livello
+    lid = engine.new_chat_id()
+    assert engine.send(lid, "livello", "finto", think=think) == lid
+    assert wait_until(lambda: not engine.busy())
+    assert payloads[-1]["think"] == expected
+    engine.delete_chat(lid)
+assert engine.set_think_level("finto", "") and engine.think_level("finto") == ""
+del fake.model_thinking["finto"]
+engine._caps.clear()
+engine.refresh_models()
+assert wait_until(lambda: engine.model_caps("finto") is not None)
+events.clear()
+print("2b. livello di ragionamento OK")
+
 # --------------------------------------------- 3. stop con testo parziale
 
 events.clear()

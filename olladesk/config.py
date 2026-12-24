@@ -31,6 +31,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "show_suggestions": True,   # esempi di domanda nella pagina iniziale
     "stream": True,
     "thinking": True,           # False → invia "think": false (disattiva il ragionamento)
+    # livello di ragionamento scelto per modello: {modello: "low"…}; chi non
+    # c'è usa il predefinito del modello (engine.think_level)
+    "think_levels": {},
     "history_limit": 20,        # messaggi di cronologia inviati come contesto
     "system_prompt": "",
     "web_results": 5,           # risultati di ricerca web allegati al contesto

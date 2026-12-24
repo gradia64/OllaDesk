@@ -1893,6 +1893,71 @@ def test_chat_models_skip_models_without_completion():
         shutdown_workers(engine.shutdown())
 
 
+def test_thinking_info_from_show():
+    from olladesk.ollama_client import thinking_info
+
+    def info(values, default=None):
+        return thinking_info({"thinking": {"values": values, "default": default}})
+
+    # campo assente o malformato: non si sa nulla
+    for data in ({}, None, {"thinking": None}, {"thinking": []}, {"thinking": {"values": "low"}}):
+        assert thinking_info(data) is None, data
+    # valori veri di Ollama 0.40.25
+    assert info(["low", "medium", "high", "xhigh"], "xhigh") == {
+        "levels": ["low", "medium", "high", "xhigh"], "default": "xhigh", "can_stop": False}
+    assert info([False, "off", "low", "high", "xhigh"], "high") == {
+        "levels": ["low", "high", "xhigh"], "default": "high", "can_stop": True}
+    assert info([False, True], True) == {"levels": [], "default": "", "can_stop": True}
+    assert info(["none", "low"], "none") == {"levels": ["low"], "default": "", "can_stop": True}
+    assert info([0, None, "low", "low"]) == {"levels": ["low"], "default": "", "can_stop": False}
+
+
+def test_think_level_only_if_declared():
+    # Ollama accetta senza errori un livello che il modello non ha e usa il
+    # predefinito: si invia solo quello che /api/show dichiara
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config
+    from olladesk.engine import ChatEngine
+    from olladesk.ollama_client import shutdown_workers, thinking_info
+
+    with _isolated_config():
+        QApplication.instance() or QApplication([])
+        engine = ChatEngine(config.load_settings())
+        engine._closed = True   # niente richieste a /api/show
+        declared = thinking_info({"thinking": {"values": ["low", "high"], "default": "high"}})
+
+        def sent(model, think=True):
+            chat = {"id": "c", "model": model, "messages": []}
+            return engine._payload_for(chat, [], [], think).get("think", "assente")
+
+        engine._on_models({"models": [{"name": "a:1b", "digest": "1"}, {"name": "b:1b", "digest": "2"}]})
+        assert not engine.set_think_level("a:1b", "low")         # capacità ancora ignote
+        engine._on_caps({"a:1b": "1", "b:1b": "2"},
+                        {"a:1b": ["completion"], "b:1b": ["completion"]}, {"a:1b": declared})
+        assert sent("a:1b") == "assente"                         # nessuna scelta: come prima
+        assert not engine.set_think_level("a:1b", "max")
+        assert not engine.set_think_level("b:1b", "low")         # non dichiara livelli
+        assert engine.set_think_level("a:1b", "low")
+        assert sent("a:1b") == "low" and sent("b:1b") == "assente"
+        assert sent("a:1b", think=False) is False
+        assert config.load_settings()["think_levels"] == {"a:1b": "low"}
+        assert config.DEFAULT_SETTINGS["think_levels"] == {}     # il predefinito non si tocca
+        # modello aggiornato senza quel livello: non si invia, ma resta salvato
+        engine._on_models({"models": [{"name": "a:1b", "digest": "9"}]})
+        assert engine.thinking_info("a:1b") is None and sent("a:1b") == "assente"
+        engine._on_caps({"a:1b": "9"}, {"a:1b": ["completion"]},
+                        {"a:1b": {**declared, "levels": ["high"]}})
+        assert sent("a:1b") == "assente"
+        assert config.load_settings()["think_levels"] == {"a:1b": "low"}
+        assert engine.set_think_level("a:1b", "") and config.load_settings()["think_levels"] == {}
+        # valori rovinati nel file: nessun errore, vale il predefinito
+        for bad in ({"a:1b": 5}, {"a:1b": ["high"]}, {"a:1b": None}):
+            engine.settings["think_levels"] = bad
+            assert engine.think_level("a:1b") == "", bad
+        shutdown_workers(engine.shutdown())
+
+
 def test_web_fallback_never_equals_provider():
     # collaudo 0.3.0: SearXNG con riserva SearXNG era accettato, ma la
     # ricerca ignora una riserva uguale al principale e si restava senza

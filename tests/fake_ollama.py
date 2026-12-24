@@ -40,6 +40,7 @@ class FakeOllama:
         self.deleted: list[str] = []
         self.capabilities = ["completion", "vision", "thinking"]   # risposta di /api/show
         self.model_caps: dict[str, list[str]] = {}   # capacità diverse per un modello
+        self.model_thinking: dict[str, dict] = {}    # campo «thinking» di /api/show
         self.shows: list[str] = []         # modelli chiesti a /api/show
         self.ps_ctx = 8192                 # finestra di contesto in /api/ps
         fake = self
@@ -94,7 +95,10 @@ class FakeOllama:
                     # capacità del modello (badge accanto al selettore)
                     fake.shows.append(body.get("model"))
                     caps = fake.model_caps.get(body.get("model"), fake.capabilities)
-                    self._json({"capabilities": list(caps)})
+                    out = {"capabilities": list(caps)}
+                    if body.get("model") in fake.model_thinking:
+                        out["thinking"] = fake.model_thinking[body["model"]]
+                    self._json(out)
                     return
                 if self.path == "/api/pull":
                     self.send_response(200)

@@ -210,6 +210,9 @@ class ChatEngine(QObject):
         # capacità da /api/show: nome → (digest, capacità); un modello
         # aggiornato cambia digest e si richiede
         self._caps: dict[str, tuple[str, list[str]]] = {}
+        # ragionamento dichiarato dallo stesso /api/show (`thinking_info`):
+        # vale finché valgono le capacità del modello
+        self._thinking: dict[str, dict | None] = {}
         self._caps_worker: CapsWorker | None = None
         # finestra di contesto vista da Ollama per modello (da /api/ps dopo una
         # risposta, o dall'errore «exceeds the available context size»): senza
@@ -329,6 +332,37 @@ class ChatEngine(QObject):
         rispondono con un errore se la richiesta porta `tools`.
         """
         return "tools" in (self.model_caps(name) or [])
+
+    def thinking_info(self, name: str) -> dict | None:
+        """Ragionamento dichiarato dal modello (`ollama_client.thinking_info`),
+        None se non è noto o se il modello non lo dichiara."""
+        return self._thinking.get(name) if self.model_caps(name) is not None else None
+
+    def think_level(self, name: str) -> str:
+        """Livello scelto per il modello, "" per il predefinito del modello.
+
+        Un livello salvato che il modello non dichiara (aggiornato, o
+        capacità non ancora note) non vale: Ollama lo accetterebbe senza
+        errori usando il predefinito, e l'utente non lo saprebbe.
+        """
+        level = self.settings.get("think_levels", {}).get(name)
+        info = self.thinking_info(name)
+        return level if info and level in info["levels"] else ""
+
+    def set_think_level(self, name: str, level: str) -> bool:
+        """Sceglie e salva il livello del modello ("" = il suo predefinito).
+        False se il modello non lo dichiara."""
+        info = self.thinking_info(name)
+        if level and not (info and level in info["levels"]):
+            return False
+        # dict nuovo: quello in uso può essere il predefinito di config
+        levels = dict(self.settings.get("think_levels", {}))
+        levels.pop(name, None)
+        if level:
+            levels[name] = level
+        self.settings["think_levels"] = levels
+        config.save_settings(self.settings)
+        return True
 
     def context_window(self, model: str, options: dict | None = None) -> int | None:
         """Finestra di contesto del modello: `num_ctx` dei Parametri modelli
@@ -510,7 +544,7 @@ class ChatEngine(QObject):
         if not want:
             return
         w = CapsWorker(self.settings["host"], list(want), self)
-        w.ready.connect(lambda caps, want=want: self._on_caps(want, caps))
+        w.ready.connect(lambda caps, thinking, want=want: self._on_caps(want, caps, thinking))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_caps_worker", w))
         w.finished.connect(self._after_caps)
@@ -518,11 +552,12 @@ class ChatEngine(QObject):
         self._workers.track(w)
         w.start()
 
-    def _on_caps(self, want: dict, caps: dict) -> None:
+    def _on_caps(self, want: dict, caps: dict, thinking: dict | None = None) -> None:
         before = self.chat_model_names()
         for name, c in caps.items():
             if name in want:
                 self._caps[name] = (want[name], c)
+                self._thinking[name] = (thinking or {}).get(name)
         after = self.chat_model_names()
         if after != before:
             self.models_changed.emit(after)
@@ -1338,10 +1373,13 @@ class ChatEngine(QObject):
             "stream": bool(s["stream"]),
             "options": options,
         }
-        # con il thinking attivo il campo si omette (vale il predefinito del
-        # server); solo quando l'utente lo disattiva si invia "think": false
+        # spento: "think": false. Attivo: il livello scelto per il modello o,
+        # senza una scelta, niente campo (vale il predefinito del modello)
+        level = self.think_level(model)
         if not think:
             payload["think"] = False
+        elif level:
+            payload["think"] = level
         self._think_off_sent = not think
         self._sent_messages = messages
         self._turn_tools = self._tools_for(chat, web=self._web_tool)

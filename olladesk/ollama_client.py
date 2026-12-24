@@ -426,6 +426,9 @@ def visible_models(models: object) -> list[dict]:
     return out
 
 
+_THINK_OFF = ("none", "off")
+
+
 def chat_capable(caps: list[str] | None) -> bool:
     """False solo se le capacità sono note e il modello non sa chattare.
 
@@ -437,14 +440,37 @@ def chat_capable(caps: list[str] | None) -> bool:
     return not caps or "completion" in caps
 
 
+def thinking_info(data: object) -> dict | None:
+    """Livelli di ragionamento dichiarati da /api/show nel campo `thinking`.
+
+    {"levels": [nomi, nell'ordine di Ollama], "default": nome o "",
+    "can_stop": il modello accetta di non ragionare}. None se il campo manca
+    (Ollama o modelli che non lo dichiarano). «none» e «off» sono un altro
+    nome di `false`, non un livello da scegliere.
+    """
+    info = data.get("thinking") if isinstance(data, dict) else None
+    values = info.get("values") if isinstance(info, dict) else None
+    if not isinstance(values, list):
+        return None
+    names = [v for v in values if isinstance(v, str) and v]
+    levels = list(dict.fromkeys(v for v in names if v not in _THINK_OFF))
+    default = info.get("default")
+    return {
+        "levels": levels,
+        "default": default if isinstance(default, str) and default in levels else "",
+        "can_stop": any(v is False for v in values) or len(levels) < len(set(names)),
+    }
+
+
 class CapsWorker(QThread):
     """POST /api/show per ogni modello, uno dopo l'altro: le loro capacità.
 
-    `ready` porta {nome: [capacità]} con le sole risposte riuscite; un
-    modello che fallisce si richiede al prossimo ricaricamento dell'elenco.
+    `ready` porta {nome: [capacità]} e {nome: thinking_info} con le sole
+    risposte riuscite; un modello che fallisce si richiede al prossimo
+    ricaricamento dell'elenco.
     """
 
-    ready = Signal(object)
+    ready = Signal(object, object)
 
     def __init__(self, host: str, names: list[str], parent=None):
         super().__init__(parent)
@@ -459,6 +485,7 @@ class CapsWorker(QThread):
 
     def run(self) -> None:
         out: dict[str, list[str]] = {}
+        thinking: dict[str, dict | None] = {}
         for name in self._names:
             if self._stopped:
                 return
@@ -476,8 +503,9 @@ class CapsWorker(QThread):
                         pass
             caps = data.get("capabilities") if isinstance(data, dict) else None
             out[name] = [c for c in caps if isinstance(c, str)] if isinstance(caps, list) else []
+            thinking[name] = thinking_info(data)
         if not self._stopped:
-            self.ready.emit(out)
+            self.ready.emit(out, thinking)
 
 
 def format_stats(done: dict) -> str | None:
