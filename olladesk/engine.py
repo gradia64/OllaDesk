@@ -33,8 +33,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import (command_tools, config, context, file_tools, mail_account, mail_tools, secrets_store, tools,
-               web_search, write_tools)
+from . import (calendar_account, calendar_tools, command_tools, config, context, file_tools,
+               mail_account, mail_tools, secrets_store, tools, web_search, write_tools)
 from .i18n import _
 from .ollama_client import (
     ApiWorker, CapsWorker, ChatWorker, PostWorker, PullWorker, chat_capable, format_stats,
@@ -172,6 +172,9 @@ class ChatEngine(QObject):
         self._mail_on = False
         self._mail_box = None
         self._mail_ready: bool | None = None
+        # calendario (0.9): 📅 acceso nella chat della risposta in corso
+        self._calendar_on = False
+        self._calendar_ready: bool | None = None
         # copie dei file modificati nella risposta in corso (annullamento, W4)
         self._journal = write_tools.WriteJournal()
         # conferma delle modifiche della risposta in corso (None = senza scrittura)
@@ -226,6 +229,7 @@ class ChatEngine(QObject):
         """Le impostazioni si leggono a ogni invio: valgono dal prossimo."""
         self.settings = settings
         self._mail_ready = None
+        self._calendar_ready = None
 
     def mail_available(self) -> bool:
         """C'è un account di posta con la password nel portachiavi. Il
@@ -234,6 +238,12 @@ class ChatEngine(QObject):
         if self._mail_ready is None:
             self._mail_ready = mail_account.configured(self.settings)
         return self._mail_ready
+
+    def calendar_available(self) -> bool:
+        """C'è un account del calendario con la password; come `mail_available`."""
+        if self._calendar_ready is None:
+            self._calendar_ready = calendar_account.configured(self.settings)
+        return self._calendar_ready
 
     # ---------------------------------------------------------------- lettura
 
@@ -377,8 +387,10 @@ class ChatEngine(QObject):
         if self._mail_on:
             self._turn_mail = self._mail_entry(chat)
             account = mail_account.account_from_entry(self._turn_mail)
-        if writable or account is not None:
-            # conferma delle scritture dei file e del flag «letto» della posta
+        # tutti gli account, il predefinito per primo (vedi calendar_tools)
+        calendars = calendar_account.usable(self.settings) if self._calendar_on else []
+        if writable or account is not None or calendars:
+            # conferma delle scritture dei file, della posta e degli eventi
             self._gate = write_tools.ApprovalGate(self._change_asked.emit)
         if account is not None:
             # il testo delle mail entra nello stesso registro dei file:
@@ -392,6 +404,8 @@ class ChatEngine(QObject):
                 known=mail_tools.known_addresses(chat["messages"]), earlier=earlier,
                 moved=self._mail_moved)
             extra += mail
+        if calendars:
+            extra += calendar_tools.make_tools(calendars, read_log, confirm=self._gate.ask)
         if writable:
             self._journal.close()
             self._journal.discard()   # copie di una risposta mai salvata
@@ -713,7 +727,7 @@ class ChatEngine(QObject):
     def _close_action_round(self) -> None:
         """Stop o chiusura durante un giro che ha già agito: il giro si chiude
         con ciò che è successo invece di sparire. Un'azione conclusa (comando,
-        bozza, file, «letto») resta col suo esito anche se lo Stop è arrivato
+        bozza, evento, file, «letto») resta col suo esito anche se lo Stop è arrivato
         durante la chiamata dopo; una confermata e in corso può aver già
         cambiato qualcosa: l'utente e il modello devono saperlo."""
         rnd = self._open_round
@@ -760,7 +774,7 @@ class ChatEngine(QObject):
 
     def keeps_answer(self) -> bool:
         """La risposta in corso ha già agito (comando partito, bozza salvata,
-        mail segnata come letta): si salva anche se fermata senza testo."""
+        evento aggiunto, mail segnata come letta): si salva anche se fermata senza testo."""
         return any(c.get("name") in tools.ACTION_TOOL_NAMES and not c.get("error")
                    for rnd in self._rounds for c in rnd["calls"])
 
@@ -855,6 +869,15 @@ class ChatEngine(QObject):
         if chat is None or bool(chat.get("mail")) == bool(on):
             return
         _set_mail(chat, on)
+        self._persist(chat)
+        self.shared_changed.emit(chat_id)
+
+    def set_chat_calendar(self, chat_id: str, on: bool) -> None:
+        """📅 di una conversazione esistente, salvato subito."""
+        chat = self.chat(chat_id)
+        if chat is None or bool(chat.get("calendar")) == bool(on):
+            return
+        _set_calendar(chat, on)
         self._persist(chat)
         self.shared_changed.emit(chat_id)
 
@@ -982,7 +1005,7 @@ class ChatEngine(QObject):
     def send(self, chat_id: str | None, text: str, model: str, *,
              attachments=(), web: bool = False, think: bool = True,
              tools: bool | str | None = None, mail: bool | None = None,
-             mailbox: str | None = None) -> str | None:
+             mailbox: str | None = None, calendar: bool | None = None) -> str | None:
         """Aggiunge un messaggio utente e avvia la risposta.
 
         `chat_id` è una conversazione esistente o un id nuovo (`new_chat_id`):
@@ -1028,7 +1051,9 @@ class ChatEngine(QObject):
         level = tools if tools is not None else (chat_tools_level(saved) if saved else "off")
         mail_on = (bool(mail) if mail is not None else bool(saved and saved.get("mail"))
                    ) and self.mail_available()
-        tools_on = level != "off" or mail_on
+        calendar_on = (bool(calendar) if calendar is not None
+                       else bool(saved and saved.get("calendar"))) and self.calendar_available()
+        tools_on = level != "off" or mail_on or calendar_on
         web_tool = web and tools_on and self.tools_supported(model)
 
         self._pending_user = {
@@ -1043,6 +1068,7 @@ class ChatEngine(QObject):
             "tools": tools,
             "mail": mail,
             "mail_account": mailbox,
+            "calendar": calendar,
             "web_tool": web_tool,
         }
         self._active_id = chat_id
@@ -1182,7 +1208,10 @@ class ChatEngine(QObject):
             _set_mail_account(chat, p["mail_account"])
         self._tools_level = chat_tools_level(chat)
         self._mail_on = bool(chat.get("mail")) and self.mail_available()
-        self._use_tools = self._tools_level != "off" or self._mail_on
+        if p.get("calendar") is not None:
+            _set_calendar(chat, p["calendar"])
+        self._calendar_on = bool(chat.get("calendar")) and self.calendar_available()
+        self._use_tools = self._tools_level != "off" or self._mail_on or self._calendar_on
         self._web_tool = bool(p.get("web_tool"))
         self.user_message_added.emit(chat_id, msg)
         self._persist(chat)
@@ -1324,8 +1353,10 @@ class ChatEngine(QObject):
             if chat_tools_level(chat) in tools.WRITE_LEVELS:
                 self._max_rounds = tools.MAX_WRITE_ROUNDS
             mail_tool = self._turn_tools.get("search_mail") is not None
-            if self._turn_tools.get("web_search") is not None or mail_tool:
-                # con la ricerca (web o posta) il modello deve sapere che giorno è
+            calendar_tool = self._turn_tools.get("list_events") is not None
+            if self._turn_tools.get("web_search") is not None or mail_tool or calendar_tool:
+                # con la ricerca (web o posta) e il calendario il modello deve
+                # sapere che giorno è
                 _add_system_note(messages, tools.today_note(datetime.date.today()))
             if mail_tool:
                 account = mail_account.account_from_entry(self._turn_mail)
@@ -1341,6 +1372,8 @@ class ChatEngine(QObject):
                     # chat già iniziate senza dirlo (prova del 2026-12-22)
                     _set_mail_account(chat, self._turn_mail["id"])
                     self._persist(chat)
+            if calendar_tool:
+                _add_system_note(messages, calendar_tools.calendar_note(datetime.date.today()))
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
                                              payload.get("tools"))
@@ -1746,6 +1779,7 @@ class ChatEngine(QObject):
         self._use_tools = False
         self._tools_level = "off"
         self._mail_on = False
+        self._calendar_on = False
         self._close_mail()
         self._web_tool = False
         self._payload = None
@@ -1810,6 +1844,11 @@ def _private_texts(chat: dict, sent: list[dict]) -> list[str]:
     return out
 
 
+# riquadri dei dati non fidati: accorciando un risultato la chiusura resta
+_FRAMES = ((mail_tools.MAIL_DATA_OPEN, mail_tools.MAIL_DATA_CLOSE),
+           (calendar_tools.CALENDAR_DATA_OPEN, calendar_tools.CALENDAR_DATA_CLOSE))
+
+
 def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> list[dict]:
     """Una risposta salvata, come messaggi per Ollama.
 
@@ -1845,10 +1884,10 @@ def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> 
             entry = {"function": {"name": c["name"], "arguments": args}}
             result = c.get("result") if isinstance(c.get("result"), str) else ""
             if not full_results:
-                framed = result.startswith(mail_tools.MAIL_DATA_OPEN)
+                close = next((end for begin, end in _FRAMES if result.startswith(begin)), "")
                 result = tools.shorten(result, tools.OLD_RESULT_CHARS)
-                if framed and mail_tools.MAIL_DATA_CLOSE not in result:
-                    result += "\n" + mail_tools.MAIL_DATA_CLOSE
+                if close and close not in result:
+                    result += "\n" + close
             box = m.get("mail_box")
             if name_box and c["name"] in mail_tools.MAIL_TOOL_NAMES and isinstance(box, str) and box:
                 result = mail_tools.box_line(box) + "\n" + result
@@ -1909,6 +1948,14 @@ def _set_mail(chat: dict, on) -> None:
         chat["mail"] = True
     else:
         chat.pop("mail", None)
+
+
+def _set_calendar(chat: dict, on) -> None:
+    """Il campo "calendar" c'è solo se 📅 è acceso (spento di default)."""
+    if on:
+        chat["calendar"] = True
+    else:
+        chat.pop("calendar", None)
 
 
 def _set_tools_level(chat: dict, level) -> None:

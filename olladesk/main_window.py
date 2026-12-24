@@ -812,6 +812,10 @@ class MainWindow(QMainWindow):
             self.chat_area.add_system_note(
                 _("Il modello vuole eseguire un comando in un'altra conversazione e aspetta "
                   "la tua conferma: aprila per vedere il comando."))
+        elif view.get("kind") == "event":
+            self.chat_area.add_system_note(
+                _("Il modello vuole aggiungere un evento al calendario in un'altra "
+                  "conversazione e aspetta la tua conferma: aprila per vederlo."))
         else:
             self.chat_area.add_system_note(
                 _("Il modello vuole modificare un file in un'altra conversazione e aspetta "

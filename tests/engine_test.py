@@ -1430,6 +1430,104 @@ finally:
     imap.close()
 print("9l. posta per chat, indipendente dai 🔧, M5 OK")
 
+# --------------------------------------------- 9m. calendario (0.9, C4)
+# 📅 per chat: i tool arrivano anche con 🔧 spento e senza la posta, l'evento
+# passa dalla scheda di conferma, il testo letto blocca le query web.
+from fake_caldav import HOME, PASSWORD, USER, FakeCalDav, ics, vevent  # noqa: E402
+
+from olladesk import calendar_account, calendar_tools  # noqa: E402
+
+cald = FakeCalDav()
+day = datetime.date.today() + datetime.timedelta(days=2)
+cald.files[HOME + "personale/a.ics"] = ics(*vevent(
+    "a", f"DTSTART;VALUE=DATE:{day:%Y%m%d}", "SUMMARY:Visita dal dottor Bianchi in via Garibaldi"))
+orig_keyring = secrets_store._keyring
+secrets_store._keyring = lambda: _KR()
+views: list[dict] = []
+decision = [write_tools.APPLY]
+
+
+def _decide(_cid, view):
+    views.append(view)
+    if decision[0]:
+        engine.resolve_change(view["id"], decision[0])
+
+
+engine.change_requested.connect(_decide)
+new_event_call = {"name": "add_event", "arguments": {"title": "Dentista", "start": f"{day} 15:30"}}
+try:
+    assert not engine.calendar_available()
+    entry = {"id": "c1", "preset": "custom", "url": cald.url, "username": USER}
+    engine.set_settings({**engine.settings, "calendar_accounts": [entry], "calendar_default": "c1"})
+    assert not engine.calendar_available()                  # manca la password
+    secrets_store.save_calendar_password(calendar_account.password_key(entry), PASSWORD)
+    engine.set_settings(dict(engine.settings))
+    assert engine.calendar_available()
+
+    fake.write_rounds = [[{"name": "list_events", "arguments": {}}], [new_event_call]]
+    n0 = len(payloads)
+    cc = engine.send(None, "modifica il calendario", "finto", calendar=True)
+    assert wait_until(lambda: not engine.busy())
+    assert sorted(t["function"]["name"] for t in payloads[n0]["tools"]) == ["add_event", "list_events"]
+    system = payloads[n0]["messages"][0]["content"]
+    assert calendar_tools.calendar_note(datetime.date.today()) in system
+    assert tools.today_note(datetime.date.today()) in system
+    assert "Bianchi" in payloads[n0 + 1]["messages"][-1]["content"]
+    assert payloads[n0 + 1]["messages"][-1]["content"].startswith(calendar_tools.CALENDAR_DATA_OPEN)
+    assert "Event saved" in payloads[n0 + 2]["messages"][-1]["content"]
+    assert [v["kind"] for v in views] == ["event"] and "Titolo: Dentista" in views[0]["diff"]
+    assert len(cald.files) == 2 and cald.methods().count("PUT") == 1
+    saved = config.load_chat(cc)
+    assert saved["calendar"] is True and "tools" not in saved and "mail" not in saved
+
+    # rifiutato: niente nel calendario, e il modello lo sa
+    decision[0], fake.write_rounds = write_tools.REJECT, [[new_event_call]]
+    n0 = len(payloads)
+    engine.send(cc, "modifica ancora", "finto")
+    assert wait_until(lambda: not engine.busy())
+    assert "did not allow" in payloads[n0 + 1]["messages"][-1]["content"]
+    assert cald.methods().count("PUT") == 1
+
+    # Stop con la scheda aperta: niente si salva
+    decision[0] = ""
+    n_views = len(views)
+    engine.send(cc, "modifica di nuovo", "finto")
+    assert wait_until(lambda: len(views) > n_views)
+    engine.stop()
+    assert wait_until(lambda: not engine.busy())
+    assert cald.methods().count("PUT") == 1
+
+    # il testo degli eventi non esce verso la ricerca web
+    engine._calendar_on = True
+    reg = engine._tools_for(saved, web=True)
+    tools.run_call(reg, {"name": "list_events", "arguments": {}})
+    out, err = tools.run_call(reg, {"name": "web_search", "arguments": {
+        "query": "Visita dal dottor Bianchi in via Garibaldi"}})
+    assert err and "the calendar or a command" in out, out
+    engine._calendar_on = False
+    engine._close_gate()
+
+    # accorciato nei turni dopo, il riquadro resta chiuso
+    long = {"role": "assistant", "content": "ok", "tool_rounds": [{"calls": [
+        {"name": "list_events", "arguments": {}, "result": calendar_tools.untrusted("x" * 5000)}]}]}
+    from olladesk.engine import _assistant_messages  # noqa: E402
+    short = _assistant_messages(long, full_results=False)[1]["content"]
+    assert len(short) < 1500 and short.endswith(calendar_tools.CALENDAR_DATA_CLOSE)
+
+    engine.set_chat_calendar(cc, False)
+    assert "calendar" not in config.load_chat(cc)
+    n0 = len(payloads)
+    engine.send(cc, "ciao", "finto")
+    assert wait_until(lambda: not engine.busy())
+    assert "tools" not in payloads[n0]
+    engine.delete_chat(cc)
+finally:
+    engine.change_requested.disconnect(_decide)
+    secrets_store._keyring = orig_keyring
+    fake.write_rounds = []
+    cald.close()
+print("9m. calendario per chat, conferma degli eventi OK")
+
 # ---------------------------------------------------------------- chiusura
 
 from olladesk.ollama_client import shutdown_workers  # noqa: E402

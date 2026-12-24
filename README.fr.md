@@ -377,6 +377,7 @@ olladesk/
   mail_tools.py             outils search_mail, read_mail, read_mail_attachment, list_mail_folders, mark_mail_read et save_mail_draft
   calendar_dav.py           calendrier CalDAV : lecture des événements et création de nouveaux (bibliothèque standard seulement)
   calendar_account.py       comptes de calendrier : modèles prêts, mot de passe dans le trousseau, erreurs expliquées
+  calendar_tools.py         outils list_events et add_event (chaque événement confirmé par l'utilisateur)
   mail_account.py           compte depuis les paramètres, modèles prêts, erreurs expliquées
   document.py               documents (.pdf, .docx, .odt) à partir du Markdown pour write_document
   spreadsheet.py            feuilles de calcul (.xlsx, .ods) pour write_spreadsheet, bibliothèque standard seule

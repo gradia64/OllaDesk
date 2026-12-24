@@ -49,7 +49,8 @@ WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file", "make_dir", "move_file"
                               "delete_file", "write_spreadsheet", "write_document"})
 # tool che hanno fatto qualcosa fuori dalla risposta (i file li copre il
 # registro di «Annulla»): riusciti, la risposta si salva anche senza testo
-ACTION_TOOL_NAMES = frozenset({"run_command", "save_mail_draft", "mark_mail_read"})
+ACTION_TOOL_NAMES = frozenset({"run_command", "save_mail_draft", "mark_mail_read",
+                               "add_event"})
 # tetto del risultato di una chiamata, nel turno corrente e nel file della chat
 MAX_RESULT_CHARS = 16_000
 # nei messaggi vecchi (prima dell'ultima risposta) i risultati si accorciano:
@@ -212,6 +213,8 @@ TOOL_LABELS = {
     "mark_mail_read": N_("email segnata come letta"),
     "save_mail_draft": N_("bozza email"),
     "list_mail_folders": N_("cartelle della posta"),
+    "list_events": N_("lettura calendario"),
+    "add_event": N_("nuovo evento"),
     "run_command": N_("comando"),
 }
 
@@ -585,15 +588,15 @@ _FRAME_RE = re.compile(r"^<<<[A-Z][^\n]*>>>$")
 def result_preview(name: str, result: str) -> str:
     """Testo del risultato da mostrare in anteprima (bolla, telefono).
 
-    Di `web_search` e `search_mail` l'intestazione è sempre la stessa: si
-    mostrano i titoli dei risultati (le mail: data, mittente, oggetto), uno
-    per riga. Gli altri tool restano come sono, senza le righe che
+    Di `web_search`, `search_mail` e `list_events` l'intestazione è sempre la
+    stessa: si mostrano i titoli dei risultati (le mail: data, mittente,
+    oggetto; gli eventi: quando e titolo), uno per riga. Gli altri tool restano come sono, senza le righe che
     racchiudono i dati non fidati («<<<MAIL DATA …>>>»): sono per il
     modello, nell'anteprima coprivano il contenuto.
     """
     result = "\n".join(ln for ln in (result or "").splitlines()
                        if not _FRAME_RE.match(ln)).strip()
-    if name in ("web_search", "search_mail"):
+    if name in ("web_search", "search_mail", "list_events"):
         titles = [ln for ln in result.splitlines() if _WEB_TITLE_RE.match(ln)]
         if titles:
             return "\n".join(titles)

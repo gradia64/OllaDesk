@@ -159,6 +159,19 @@ def account_from_entry(e: dict | None, password: str | None = None) -> Account |
     return Account(c["url"], c["username"], password) if password else None
 
 
+def usable(s: dict) -> list[tuple[str, Account]]:
+    """Gli account con la password nel portachiavi, (nome, Account), il
+    predefinito per primo."""
+    first = default_entry(s)
+    order = sorted(entries(s), key=lambda e: e["id"] != first["id"]) if first else []
+    return [(e["name"], a) for e in order if (a := account_from_entry(e)) is not None]
+
+
+def configured(s: dict) -> bool:
+    """C'è almeno un account con la password."""
+    return any(account_from_entry(e) is not None for e in entries(s))
+
+
 def explain(err: str, account: Account | None = None) -> str:
     """Il messaggio di CalendarError (inglese, per il modello) spiegato
     all'utente, col server che ha risposto."""
