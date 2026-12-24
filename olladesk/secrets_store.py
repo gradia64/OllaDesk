@@ -54,35 +54,52 @@ def load_api_key() -> str:
         return ""
 
 
-# ------------------------------------------------- password della posta (0.7)
-# Una voce per indirizzo nel portachiavi; mai in settings.json: senza
-# portachiavi la posta non si attiva.
+# ------------------------------------ password di posta (0.7) e calendario (0.9)
+# Una voce per indirizzo di posta, o per utente e server del calendario; mai in
+# settings.json: senza portachiavi posta e calendario non si attivano.
 
-def _mail_key(address: str) -> str:
-    return "mail:" + address.strip().lower()
-
-
-def save_mail_password(address: str, password: str) -> bool:
-    """Salva (o rimuove, con stringa vuota) la password di un account."""
+def _save_password(name: str, password: str) -> bool:
+    """Salva (o rimuove, con stringa vuota) una password."""
     kr = _keyring()
-    if kr is None or not address.strip():
+    if kr is None or not name:
         return False
     try:
         if password:
-            kr.set_password(_SERVICE, _mail_key(address), password)
-        else:
-            if kr.get_password(_SERVICE, _mail_key(address)) is not None:
-                kr.delete_password(_SERVICE, _mail_key(address))
+            kr.set_password(_SERVICE, name, password)
+        elif kr.get_password(_SERVICE, name) is not None:
+            kr.delete_password(_SERVICE, name)
         return True
     except Exception:
         return False
 
 
-def load_mail_password(address: str) -> str:
+def _load_password(name: str) -> str:
     kr = _keyring()
-    if kr is None or not address.strip():
+    if kr is None or not name:
         return ""
     try:
-        return kr.get_password(_SERVICE, _mail_key(address)) or ""
+        return kr.get_password(_SERVICE, name) or ""
     except Exception:
         return ""
+
+
+def _name(kind: str, key: str) -> str:
+    key = key.strip().lower()
+    return f"{kind}:{key}" if key else ""
+
+
+def save_mail_password(address: str, password: str) -> bool:
+    return _save_password(_name("mail", address), password)
+
+
+def load_mail_password(address: str) -> str:
+    return _load_password(_name("mail", address))
+
+
+def save_calendar_password(key: str, password: str) -> bool:
+    """`key`: vedi `calendar_account.password_key`."""
+    return _save_password(_name("calendar", key), password)
+
+
+def load_calendar_password(key: str) -> str:
+    return _load_password(_name("calendar", key))

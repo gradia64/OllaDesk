@@ -41,6 +41,91 @@ msgstr "Téléchargez olladesk-{version}-1.noarch.rpm depuis la page de la versi
 msgid "Aggiorna dal pacchetto AUR «olladesk» con il tuo helper (es. yay -Syu olladesk) oppure ricostruiscilo con makepkg."
 msgstr "Mettez à jour depuis le paquet AUR « olladesk » avec votre assistant (p. ex. yay -Syu olladesk) ou recompilez-le avec makepkg."
 
+#: olladesk/calendar_account.py:168
+#, python-brace-format
+msgid "{host} ha risposto, ma non accetta questo nome utente con questa password. Con la verifica in due passaggi serve una password per app."
+msgstr "{host} a répondu, mais n'accepte pas ce nom d'utilisateur avec ce mot de passe. Avec la double authentification, il faut un mot de passe d'application."
+
+#: olladesk/calendar_account.py:171
+#, python-brace-format
+msgid "{host} ha ricevuto troppi tentativi: aspetta qualche minuto e riprova."
+msgstr "{host} a reçu trop de tentatives : attendez quelques minutes et réessayez."
+
+#: olladesk/calendar_account.py:173
+#: olladesk/mail_account.py:189
+msgid "Il certificato del server non è valido: controlla l'indirizzo del server."
+msgstr "Le certificat du serveur n'est pas valide : vérifiez l'adresse du serveur."
+
+#: olladesk/calendar_account.py:175
+msgid "L'indirizzo deve cominciare con https://. Senza cifratura OllaDesk si collega solo a questo computer."
+msgstr "L'adresse doit commencer par https://. Sans chiffrement, OllaDesk ne se connecte qu'à cet ordinateur."
+
+#: olladesk/calendar_account.py:178
+msgid "Togli nome utente e password dall'indirizzo: vanno nei loro campi."
+msgstr "Retirez le nom d'utilisateur et le mot de passe de l'adresse : ils ont leurs propres champs."
+
+#: olladesk/calendar_account.py:180
+msgid "L'indirizzo del server non è valido."
+msgstr "L'adresse du serveur n'est pas valide."
+
+#: olladesk/calendar_account.py:182
+#, python-brace-format
+msgid "{host} rimanda a un altro server, a cui la password non è stata mandata. Scrivi l'indirizzo completo del calendario."
+msgstr "{host} renvoie vers un autre serveur, auquel le mot de passe n'a pas été envoyé. Saisissez l'adresse complète du calendrier."
+
+#: olladesk/calendar_account.py:185
+#, python-brace-format
+msgid "Su {host} non trovo un calendario CalDAV: controlla l'indirizzo."
+msgstr "Aucun calendrier CalDAV trouvé sur {host} : vérifiez l'adresse."
+
+#: olladesk/calendar_account.py:187
+#, python-brace-format
+msgid "{host} non ha risposto in tempo."
+msgstr "{host} n'a pas répondu à temps."
+
+#: olladesk/calendar_account.py:189
+msgid "Server non raggiungibile: controlla indirizzo e connessione."
+msgstr "Serveur injoignable : vérifiez l'adresse et la connexion."
+
+#: olladesk/calendar_account.py:191
+#: olladesk/mail_account.py:206
+msgid "Prova interrotta."
+msgstr "Test interrompu."
+
+#: olladesk/calendar_account.py:192
+#, python-brace-format
+msgid "Errore del server del calendario: {err}"
+msgstr "Erreur du serveur de calendrier : {err}"
+
+#: olladesk/calendar_account.py:200
+#, python-brace-format
+msgid "⚠ Il server Ollama è su un altro computer ({host}): gli appuntamenti che il modello legge viaggiano fino a lì."
+msgstr "⚠ Le serveur Ollama est sur un autre ordinateur ({host}) : les rendez-vous lus par le modèle sont envoyés jusque-là."
+
+#: olladesk/calendar_account.py:34
+msgid "Basta il nome del server, per esempio cloud.esempio.it. Con la verifica in due passaggi la password normale non funziona: serve una <b>password per app</b>, che si crea nelle impostazioni di sicurezza del tuo account Nextcloud."
+msgstr "Le nom du serveur suffit, par exemple cloud.exemple.fr. Avec la double authentification, le mot de passe habituel ne fonctionne pas : il faut un <b>mot de passe d'application</b>, à créer dans les paramètres de sécurité de votre compte Nextcloud."
+
+#: olladesk/calendar_account.py:38
+msgid "Nome utente e password dell'account Disroot. Con la verifica in due passaggi serve una <b>password per app</b>, che si crea nelle impostazioni di sicurezza di cloud.disroot.org."
+msgstr "Nom d'utilisateur et mot de passe du compte Disroot. Avec la double authentification, il faut un <b>mot de passe d'application</b>, à créer dans les paramètres de sécurité de cloud.disroot.org."
+
+#: olladesk/calendar_account.py:42
+msgid "Il nome utente è l'indirizzo Fastmail completo. Fastmail vuole una <b>password per app</b>, non quella dell'account."
+msgstr "Le nom d'utilisateur est l'adresse Fastmail complète. Fastmail exige un <b>mot de passe d'application</b>, pas celui du compte."
+
+#: olladesk/calendar_account.py:45
+msgid "Senza cifratura OllaDesk si collega solo a questo computer; un Radicale su un altro computer deve usare https://."
+msgstr "Sans chiffrement, OllaDesk ne se connecte qu'à cet ordinateur ; un Radicale sur un autre ordinateur doit utiliser https://."
+
+#: olladesk/calendar_account.py:48
+msgid "Altro server CalDAV"
+msgstr "Autre serveur CalDAV"
+
+#: olladesk/calendar_account.py:48
+msgid "Indirizzo del server CalDAV: di solito basta il nome, altrimenti quello completo delle istruzioni del tuo servizio. OllaDesk usa solo connessioni cifrate."
+msgstr "Adresse du serveur CalDAV : en général le nom suffit, sinon l'adresse complète indiquée par votre service. OllaDesk n'utilise que des connexions chiffrées."
+
 #: olladesk/companion.py:1014
 msgid "nome del modello non valido"
 msgstr "nom de modèle non valide"
@@ -206,7 +291,7 @@ msgstr "titre vide ou de plus de {max} caractères"
 msgid "«archived» deve essere true o false"
 msgstr "« archived » doit valoir true ou false"
 
-#: olladesk/config.py:398
+#: olladesk/config.py:405
 #: olladesk/engine.py:616
 #: olladesk/widgets/sidebar.py:225
 #: olladesk/web/app.js:164
@@ -556,10 +641,6 @@ msgstr "Le modèle a terminé sans rien écrire. Cela peut dépendre du modèle 
 msgid "il modello «{model}» è in eliminazione"
 msgstr "le modèle « {model} » est en cours de suppression"
 
-#: olladesk/mail_account.py:189
-msgid "Il certificato del server non è valido: controlla l'indirizzo del server."
-msgstr "Le certificat du serveur n'est pas valide : vérifiez l'adresse du serveur."
-
 #: olladesk/mail_account.py:192
 msgid "Gmail ha rifiutato l'accesso. Serve una password per le app, non la password dell'account Google."
 msgstr "Gmail a refusé la connexion. Il faut un mot de passe d'application, pas celui du compte Google."
@@ -584,16 +665,12 @@ msgstr "Le serveur ne répond pas comme prévu : vérifiez le port et la sécuri
 msgid "Server non raggiungibile: controlla indirizzo, porta e connessione."
 msgstr "Serveur injoignable : vérifiez l'adresse, le port et la connexion."
 
-#: olladesk/mail_account.py:206
-msgid "Prova interrotta."
-msgstr "Test interrompu."
-
 #: olladesk/mail_account.py:207
 #, python-brace-format
 msgid "Errore del server di posta: {err}"
 msgstr "Erreur du serveur de messagerie : {err}"
 
-#: olladesk/mail_account.py:224
+#: olladesk/mail_account.py:231
 #, python-brace-format
 msgid "⚠ Il server Ollama è su un altro computer ({host}): il testo delle mail che il modello legge viaggia fino a lì."
 msgstr "⚠ Le serveur Ollama est sur un autre ordinateur ({host}) : le texte des e-mails que le modèle lit est envoyé là-bas."
@@ -1491,8 +1568,8 @@ msgid "Il globo nell'input allega al prossimo messaggio i risultati di una ricer
 msgstr "Le globe dans la saisie joint au prochain message les résultats d'une recherche en ligne. Le service (DuckDuckGo, Ollama Cloud ou votre instance SearXNG) se choisit dans Paramètres → Recherche web ; les sources apparaissent sous la réponse."
 
 #: olladesk/widgets/about.py:101
-#: olladesk/widgets/settings_dialog.py:310
-#: olladesk/widgets/settings_dialog.py:102
+#: olladesk/widgets/settings_dialog.py:312
+#: olladesk/widgets/settings_dialog.py:103
 #: olladesk/web/index.html:91
 msgid "Ricerca web"
 msgstr "Recherche web"
@@ -1573,7 +1650,7 @@ msgid "Companion web"
 msgstr "Companion web"
 
 #: olladesk/widgets/about.py:135
-#: olladesk/widgets/settings_dialog.py:931
+#: olladesk/widgets/settings_dialog.py:953
 #: olladesk/widgets/sidebar.py:164
 msgid "Impostazioni"
 msgstr "Paramètres"
@@ -1687,6 +1764,159 @@ msgstr ""
 "• images, pour les modèles qui lisent les images (badge en forme d'œil à côté du modèle) ;\n"
 "• un dossier entier, avec les fichiers texte, code, PDF et documents qu'il contient.\n"
 "Les fichiers sont lus au moment de l'envoi ; un document très volumineux est joint en partie, avec un avertissement."
+
+#: olladesk/widgets/calendar_settings.py:103
+#: olladesk/widgets/mail_account_dialog.py:130
+msgid "Prova la connessione"
+msgstr "Tester la connexion"
+
+#: olladesk/widgets/calendar_settings.py:116
+#: olladesk/widgets/mail_account_dialog.py:141
+msgid "OK"
+msgstr "OK"
+
+#: olladesk/widgets/calendar_settings.py:117
+#: olladesk/widgets/mail_account_dialog.py:142
+#: olladesk/widgets/settings_dialog.py:123
+#: olladesk/web/index.html:71
+msgid "Annulla"
+msgstr "Annuler"
+
+#: olladesk/widgets/calendar_settings.py:144
+#: olladesk/widgets/mail_account_dialog.py:109
+msgid "lascia vuoto per mantenere quella nel portachiavi"
+msgstr "laissez vide pour garder celui du trousseau"
+
+#: olladesk/widgets/calendar_settings.py:145
+#: olladesk/widgets/mail_account_dialog.py:110
+msgid "salvata solo nel portachiavi di sistema"
+msgstr "enregistré uniquement dans le trousseau système"
+
+#: olladesk/widgets/calendar_settings.py:164
+msgid "⚠ Server e nome utente sono obbligatori."
+msgstr "⚠ Le serveur et le nom d'utilisateur sont obligatoires."
+
+#: olladesk/widgets/calendar_settings.py:171
+msgid "⚠ Un altro account usa già questo server con questo nome utente."
+msgstr "⚠ Un autre compte utilise déjà ce serveur avec ce nom d'utilisateur."
+
+#: olladesk/widgets/calendar_settings.py:181
+#: olladesk/widgets/mail_account_dialog.py:206
+msgid "⚠ Scrivi la password."
+msgstr "⚠ Saisissez le mot de passe."
+
+#: olladesk/widgets/calendar_settings.py:184
+#: olladesk/widgets/mail_account_dialog.py:209
+#, python-brace-format
+msgid "Mi collego a {host}…"
+msgstr "Connexion à {host}…"
+
+#: olladesk/widgets/calendar_settings.py:203
+msgid "⚠ Accesso riuscito, ma l'account non ha calendari."
+msgstr "⚠ Accès réussi, mais le compte n'a aucun calendrier."
+
+#: olladesk/widgets/calendar_settings.py:205
+#, python-brace-format
+msgid "{name} (sola lettura)"
+msgstr "{name} (lecture seule)"
+
+#: olladesk/widgets/calendar_settings.py:208
+#, python-brace-format
+msgid "✓ Connessione riuscita. Calendari: {names}"
+msgstr "✓ Connexion réussie. Calendriers : {names}"
+
+#: olladesk/widgets/calendar_settings.py:239
+msgid "⚠ Portachiavi di sistema non disponibile: la password del calendario si salva solo lì, quindi il calendario non si può attivare. Installa il modulo Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."
+msgstr "⚠ Trousseau du système indisponible : le mot de passe du calendrier n'est enregistré que là, le calendrier ne peut donc pas être activé. Installez le module Python `keyring` avec un trousseau (KWallet, GNOME Keyring)."
+
+#: olladesk/widgets/calendar_settings.py:251
+#: olladesk/widgets/settings_dialog.py:425
+msgid "Aggiungi"
+msgstr "Ajouter"
+
+#: olladesk/widgets/calendar_settings.py:253
+#: olladesk/widgets/settings_dialog.py:427
+msgid "Modifica"
+msgstr "Modifier"
+
+#: olladesk/widgets/calendar_settings.py:255
+#: olladesk/widgets/settings_dialog.py:381
+#: olladesk/widgets/settings_dialog.py:429
+msgid "Rimuovi"
+msgstr "Supprimer"
+
+#: olladesk/widgets/calendar_settings.py:257
+#: olladesk/widgets/settings_dialog.py:431
+msgid "Predefinito"
+msgstr "Par défaut"
+
+#: olladesk/widgets/calendar_settings.py:258
+msgid "Account usato dalle chat con 📅 acceso"
+msgstr "Compte utilisé par les discussions avec 📅 activé"
+
+#: olladesk/widgets/calendar_settings.py:299
+#: olladesk/widgets/chat_area.py:948
+#: olladesk/widgets/settings_dialog.py:479
+msgid "predefinito"
+msgstr "par défaut"
+
+#: olladesk/widgets/calendar_settings.py:301
+#: olladesk/widgets/settings_dialog.py:481
+msgid "senza password"
+msgstr "sans mot de passe"
+
+#: olladesk/widgets/calendar_settings.py:312
+msgid "Nessun account: aggiungine uno per usare 📅."
+msgstr "Aucun compte : ajoutez-en un pour utiliser 📅."
+
+#: olladesk/widgets/calendar_settings.py:379
+#: olladesk/widgets/settings_dialog.py:614
+msgid "Portachiavi"
+msgstr "Trousseau"
+
+#: olladesk/widgets/calendar_settings.py:380
+#: olladesk/widgets/settings_dialog.py:615
+#, python-brace-format
+msgid "La password di questi account è rimasta nel portachiavi: {addresses}. Puoi toglierla dal programma del portachiavi."
+msgstr "Le mot de passe de ces comptes est resté dans le trousseau : {addresses}. Vous pouvez le supprimer avec le programme du trousseau."
+
+#: olladesk/widgets/calendar_settings.py:64
+#: olladesk/widgets/mail_account_dialog.py:70
+msgid "Aggiungi un account"
+msgstr "Ajouter un compte"
+
+#: olladesk/widgets/calendar_settings.py:64
+#: olladesk/widgets/mail_account_dialog.py:70
+msgid "Modifica l'account"
+msgstr "Modifier le compte"
+
+#: olladesk/widgets/calendar_settings.py:83
+msgid "facoltativo"
+msgstr "facultatif"
+
+#: olladesk/widgets/calendar_settings.py:89
+#: olladesk/widgets/mail_account_dialog.py:112
+msgid "Servizio:"
+msgstr "Service :"
+
+#: olladesk/widgets/calendar_settings.py:90
+#: olladesk/widgets/mail_account_dialog.py:113
+msgid "Nome:"
+msgstr "Nom :"
+
+#: olladesk/widgets/calendar_settings.py:91
+msgid "Server:"
+msgstr "Serveur :"
+
+#: olladesk/widgets/calendar_settings.py:92
+#: olladesk/widgets/mail_account_dialog.py:115
+msgid "Nome utente:"
+msgstr "Nom d'utilisateur :"
+
+#: olladesk/widgets/calendar_settings.py:93
+#: olladesk/widgets/mail_account_dialog.py:119
+msgid "Password:"
+msgstr "Mot de passe :"
 
 #: olladesk/widgets/chat_area.py:1038
 msgid "Il modello risponde come sempre."
@@ -1943,11 +2173,6 @@ msgstr "Avec le courrier activé, le modèle peut chercher et lire vos e-mails. 
 msgid "Vale per questa conversazione."
 msgstr "S'applique à cette conversation."
 
-#: olladesk/widgets/chat_area.py:948
-#: olladesk/widgets/settings_dialog.py:464
-msgid "predefinito"
-msgstr "par défaut"
-
 #: olladesk/widgets/companion_dialog.py:103
 msgid "Servizio"
 msgstr "Service"
@@ -2000,7 +2225,7 @@ msgstr "Fermer"
 
 #: olladesk/widgets/companion_dialog.py:217
 #: olladesk/widgets/message.py:424
-#: olladesk/widgets/settings_dialog.py:669
+#: olladesk/widgets/settings_dialog.py:684
 msgid "Copiato ✓"
 msgstr "Copié ✓"
 
@@ -2073,29 +2298,9 @@ msgstr "Déconnecter tous les appareils associés ? Pour réutiliser le companio
 msgid "Dispositivi scollegati."
 msgstr "Appareils déconnectés."
 
-#: olladesk/widgets/mail_account_dialog.py:109
-msgid "lascia vuoto per mantenere quella nel portachiavi"
-msgstr "laissez vide pour garder celui du trousseau"
-
-#: olladesk/widgets/mail_account_dialog.py:110
-msgid "salvata solo nel portachiavi di sistema"
-msgstr "enregistré uniquement dans le trousseau système"
-
-#: olladesk/widgets/mail_account_dialog.py:112
-msgid "Servizio:"
-msgstr "Service :"
-
-#: olladesk/widgets/mail_account_dialog.py:113
-msgid "Nome:"
-msgstr "Nom :"
-
 #: olladesk/widgets/mail_account_dialog.py:114
 msgid "Indirizzo:"
 msgstr "Adresse :"
-
-#: olladesk/widgets/mail_account_dialog.py:115
-msgid "Nome utente:"
-msgstr "Nom d'utilisateur :"
 
 #: olladesk/widgets/mail_account_dialog.py:116
 msgid "Server IMAP:"
@@ -2105,24 +2310,6 @@ msgstr "Serveur IMAP :"
 msgid "Sicurezza:"
 msgstr "Sécurité :"
 
-#: olladesk/widgets/mail_account_dialog.py:119
-msgid "Password:"
-msgstr "Mot de passe :"
-
-#: olladesk/widgets/mail_account_dialog.py:130
-msgid "Prova la connessione"
-msgstr "Tester la connexion"
-
-#: olladesk/widgets/mail_account_dialog.py:141
-msgid "OK"
-msgstr "OK"
-
-#: olladesk/widgets/mail_account_dialog.py:142
-#: olladesk/widgets/settings_dialog.py:121
-#: olladesk/web/index.html:71
-msgid "Annulla"
-msgstr "Annuler"
-
 #: olladesk/widgets/mail_account_dialog.py:192
 msgid "⚠ Indirizzo e server sono obbligatori."
 msgstr "⚠ L'adresse et le serveur sont obligatoires."
@@ -2130,15 +2317,6 @@ msgstr "⚠ L'adresse et le serveur sont obligatoires."
 #: olladesk/widgets/mail_account_dialog.py:194
 msgid "⚠ Un altro account usa già questo indirizzo."
 msgstr "⚠ Un autre compte utilise déjà cette adresse."
-
-#: olladesk/widgets/mail_account_dialog.py:206
-msgid "⚠ Scrivi la password."
-msgstr "⚠ Saisissez le mot de passe."
-
-#: olladesk/widgets/mail_account_dialog.py:209
-#, python-brace-format
-msgid "Mi collego a {host}…"
-msgstr "Connexion à {host}…"
 
 #: olladesk/widgets/mail_account_dialog.py:226
 #, python-brace-format
@@ -2148,14 +2326,6 @@ msgstr "✓ Connexion réussie : {n} dossiers."
 #: olladesk/widgets/mail_account_dialog.py:228
 msgid "Account Gmail: le ricerche usano tutta la posta."
 msgstr "Compte Gmail : les recherches portent sur tous les messages."
-
-#: olladesk/widgets/mail_account_dialog.py:70
-msgid "Aggiungi un account"
-msgstr "Ajouter un compte"
-
-#: olladesk/widgets/mail_account_dialog.py:70
-msgid "Modifica l'account"
-msgstr "Modifier le compte"
 
 #: olladesk/widgets/mail_account_dialog.py:89
 #: olladesk/widgets/mail_account_dialog.py:93
@@ -2794,14 +2964,14 @@ msgid "Aggiornamento di Ollama"
 msgstr "Mise à jour d'Ollama"
 
 #: olladesk/widgets/ollama_update.py:306
-#: olladesk/widgets/settings_dialog.py:900
-#: olladesk/widgets/settings_dialog.py:952
+#: olladesk/widgets/settings_dialog.py:916
+#: olladesk/widgets/settings_dialog.py:974
 msgid "Aggiornamento in corso"
 msgstr "Mise à jour en cours"
 
 #: olladesk/widgets/ollama_update.py:306
-#: olladesk/widgets/settings_dialog.py:900
-#: olladesk/widgets/settings_dialog.py:952
+#: olladesk/widgets/settings_dialog.py:916
+#: olladesk/widgets/settings_dialog.py:974
 msgid "Attendi la fine dell'aggiornamento."
 msgstr "Attendez la fin de la mise à jour."
 
@@ -2840,82 +3010,82 @@ msgstr "…sortie de la mise à jour…"
 msgid "Versione attuale non nota: avvia Ollama o premi «Verifica aggiornamenti»."
 msgstr "Version actuelle inconnue : lancez Ollama ou appuyez sur « Rechercher des mises à jour »."
 
-#: olladesk/widgets/settings_dialog.py:104
-#: olladesk/widgets/settings_dialog.py:104
+#: olladesk/widgets/settings_dialog.py:106
+#: olladesk/widgets/settings_dialog.py:106
 msgid "Parametri modelli"
 msgstr "Paramètres des modèles"
 
-#: olladesk/widgets/settings_dialog.py:124
+#: olladesk/widgets/settings_dialog.py:126
 msgid "Salva"
 msgstr "Enregistrer"
 
-#: olladesk/widgets/settings_dialog.py:193
-#: olladesk/widgets/settings_dialog.py:100
+#: olladesk/widgets/settings_dialog.py:195
+#: olladesk/widgets/settings_dialog.py:101
 msgid "Generale"
 msgstr "Général"
 
-#: olladesk/widgets/settings_dialog.py:193
+#: olladesk/widgets/settings_dialog.py:195
 msgid "Server Ollama, lingua, invio dei messaggi e comportamento della finestra."
 msgstr "Serveur Ollama, langue, envoi des messages et comportement de la fenêtre."
 
-#: olladesk/widgets/settings_dialog.py:199
+#: olladesk/widgets/settings_dialog.py:201
 msgid "URL del server Ollama (API locale)"
 msgstr "URL du serveur Ollama (API locale)"
 
-#: olladesk/widgets/settings_dialog.py:200
-#: olladesk/widgets/settings_dialog.py:628
+#: olladesk/widgets/settings_dialog.py:202
+#: olladesk/widgets/settings_dialog.py:643
 msgid "Server Ollama:"
 msgstr "Serveur Ollama :"
 
-#: olladesk/widgets/settings_dialog.py:203
+#: olladesk/widgets/settings_dialog.py:205
 msgid "Automatica (lingua del sistema)"
 msgstr "Automatique (langue du système)"
 
-#: olladesk/widgets/settings_dialog.py:209
+#: olladesk/widgets/settings_dialog.py:211
 msgid "La nuova lingua vale dal prossimo avvio di OllaDesk"
 msgstr "La nouvelle langue s'applique au prochain démarrage d'OllaDesk"
 
-#: olladesk/widgets/settings_dialog.py:210
+#: olladesk/widgets/settings_dialog.py:212
 msgid "Lingua:"
 msgstr "Langue :"
 
-#: olladesk/widgets/settings_dialog.py:212
+#: olladesk/widgets/settings_dialog.py:214
 msgid "Invia il messaggio con il tasto Invio"
 msgstr "Envoyer le message avec la touche Entrée"
 
-#: olladesk/widgets/settings_dialog.py:214
+#: olladesk/widgets/settings_dialog.py:216
 msgid "Invio rapido:"
 msgstr "Envoi rapide :"
 
-#: olladesk/widgets/settings_dialog.py:216
+#: olladesk/widgets/settings_dialog.py:218
 msgid "Mostra la risposta token per token"
 msgstr "Afficher la réponse jeton par jeton"
 
-#: olladesk/widgets/settings_dialog.py:218
+#: olladesk/widgets/settings_dialog.py:220
 msgid "Streaming:"
 msgstr "Streaming :"
 
-#: olladesk/widgets/settings_dialog.py:223
+#: olladesk/widgets/settings_dialog.py:225
 msgid " messaggi"
 msgstr " messages"
 
-#: olladesk/widgets/settings_dialog.py:224
+#: olladesk/widgets/settings_dialog.py:226
 msgid "Quanti messaggi precedenti vengono inviati al modello come contesto"
 msgstr "Nombre de messages précédents envoyés au modèle comme contexte"
 
-#: olladesk/widgets/settings_dialog.py:225
+#: olladesk/widgets/settings_dialog.py:227
 msgid "Contesto inviato al modello:"
 msgstr "Contexte envoyé au modèle :"
 
-#: olladesk/widgets/settings_dialog.py:234
+#: olladesk/widgets/settings_dialog.py:236
 msgid " giorni"
 msgstr " jours"
 
-#: olladesk/widgets/settings_dialog.py:235
+#: olladesk/widgets/settings_dialog.py:237
 msgid "mai"
 msgstr "jamais"
 
-#: olladesk/widgets/settings_dialog.py:237
+#: olladesk/widgets/settings_dialog.py:239
 msgid ""
 "Le conversazioni senza messaggi da questo numero di giorni vanno\n"
 "nell'archivio (in fondo alla colonna di sinistra), all'avvio.\n"
@@ -2925,39 +3095,39 @@ msgstr ""
 "dans les archives (en bas de la colonne de gauche), au démarrage.\n"
 "Elles ne sont pas supprimées. « jamais » : archivage uniquement à la main (clic droit)."
 
-#: olladesk/widgets/settings_dialog.py:241
+#: olladesk/widgets/settings_dialog.py:243
 msgid "Archivia le chat inattive dopo:"
 msgstr "Archiver les chats inactifs après :"
 
-#: olladesk/widgets/settings_dialog.py:245
+#: olladesk/widgets/settings_dialog.py:247
 msgid "(vuoto = nessun prompt di sistema)"
 msgstr "(vide = aucun prompt système)"
 
-#: olladesk/widgets/settings_dialog.py:248
+#: olladesk/widgets/settings_dialog.py:250
 msgid "Prompt di sistema inviato a Ollama con ogni richiesta (vale per tutte le conversazioni)"
 msgstr "Prompt système envoyé à Ollama avec chaque requête (vaut pour toutes les conversations)"
 
-#: olladesk/widgets/settings_dialog.py:250
+#: olladesk/widgets/settings_dialog.py:252
 msgid "Prompt di sistema:"
 msgstr "Prompt système :"
 
-#: olladesk/widgets/settings_dialog.py:253
+#: olladesk/widgets/settings_dialog.py:255
 msgid "Mostra l'icona di OllaDesk nell'area di notifica (tray)"
 msgstr "Afficher l'icône d'OllaDesk dans la zone de notification"
 
-#: olladesk/widgets/settings_dialog.py:257
+#: olladesk/widgets/settings_dialog.py:259
 msgid "L'icona nella tray permette di mostrare/nascondere la finestra con un clic."
 msgstr "L'icône de la zone de notification permet d'afficher/masquer la fenêtre d'un clic."
 
-#: olladesk/widgets/settings_dialog.py:259
+#: olladesk/widgets/settings_dialog.py:261
 msgid "Tray:"
 msgstr "Zone de notification :"
 
-#: olladesk/widgets/settings_dialog.py:262
+#: olladesk/widgets/settings_dialog.py:264
 msgid "La chiusura (X) riduce nella tray invece di uscire"
 msgstr "La fermeture (X) réduit dans la zone de notification au lieu de quitter"
 
-#: olladesk/widgets/settings_dialog.py:266
+#: olladesk/widgets/settings_dialog.py:268
 msgid ""
 "Per uscire davvero: icona nella tray → tasto destro → «Esci».\n"
 "Con la finestra nascosta la companion web resta attiva."
@@ -2965,92 +3135,92 @@ msgstr ""
 "Pour quitter vraiment : icône de la zone de notification → clic droit → « Quitter ».\n"
 "Fenêtre masquée, le companion web reste actif."
 
-#: olladesk/widgets/settings_dialog.py:280
-#: olladesk/widgets/settings_dialog.py:101
+#: olladesk/widgets/settings_dialog.py:282
+#: olladesk/widgets/settings_dialog.py:102
 msgid "Aspetto"
 msgstr "Apparence"
 
-#: olladesk/widgets/settings_dialog.py:280
+#: olladesk/widgets/settings_dialog.py:282
 msgid "Tema, dimensione del carattere e orario dei messaggi."
 msgstr "Thème, taille de police et heure des messages."
 
-#: olladesk/widgets/settings_dialog.py:284
+#: olladesk/widgets/settings_dialog.py:286
 msgid "Sistema (come KDE Plasma)"
 msgstr "Système (comme KDE Plasma)"
 
-#: olladesk/widgets/settings_dialog.py:285
+#: olladesk/widgets/settings_dialog.py:287
 msgid "Scuro"
 msgstr "Sombre"
 
-#: olladesk/widgets/settings_dialog.py:286
+#: olladesk/widgets/settings_dialog.py:288
 msgid "Chiaro"
 msgstr "Clair"
 
-#: olladesk/widgets/settings_dialog.py:289
+#: olladesk/widgets/settings_dialog.py:291
 msgid "Tema:"
 msgstr "Thème :"
 
-#: olladesk/widgets/settings_dialog.py:295
+#: olladesk/widgets/settings_dialog.py:297
 msgid "Dimensione carattere:"
 msgstr "Taille de police :"
 
-#: olladesk/widgets/settings_dialog.py:298
+#: olladesk/widgets/settings_dialog.py:300
 msgid "Mostra l'orario accanto ai messaggi"
 msgstr "Afficher l'heure à côté des messages"
 
-#: olladesk/widgets/settings_dialog.py:300
+#: olladesk/widgets/settings_dialog.py:302
 msgid "Orario:"
 msgstr "Heure :"
 
-#: olladesk/widgets/settings_dialog.py:301
+#: olladesk/widgets/settings_dialog.py:303
 msgid "Mostra gli esempi di domanda nella pagina iniziale"
 msgstr "Afficher des exemples de questions sur la page d'accueil"
 
-#: olladesk/widgets/settings_dialog.py:303
+#: olladesk/widgets/settings_dialog.py:305
 msgid "Esempi:"
 msgstr "Exemples :"
 
-#: olladesk/widgets/settings_dialog.py:310
+#: olladesk/widgets/settings_dialog.py:312
 msgid "Servizio usato quando la ricerca web è attiva nell'input, riserva e numero di risultati."
 msgstr "Service utilisé quand la recherche web est active dans la saisie, service de secours et nombre de résultats."
 
-#: olladesk/widgets/settings_dialog.py:318
+#: olladesk/widgets/settings_dialog.py:320
 msgid " risultati"
 msgstr " résultats"
 
-#: olladesk/widgets/settings_dialog.py:319
+#: olladesk/widgets/settings_dialog.py:321
 msgid "Numero di risultati web allegati quando la ricerca web è attiva (🌐)"
 msgstr "Nombre de résultats web joints quand la recherche web est activée (🌐)"
 
-#: olladesk/widgets/settings_dialog.py:320
+#: olladesk/widgets/settings_dialog.py:322
 msgid "Risultati ricerca web:"
 msgstr "Résultats de recherche web :"
 
-#: olladesk/widgets/settings_dialog.py:323
+#: olladesk/widgets/settings_dialog.py:325
 msgid "DuckDuckGo (senza chiave API)"
 msgstr "DuckDuckGo (sans clé API)"
 
-#: olladesk/widgets/settings_dialog.py:324
+#: olladesk/widgets/settings_dialog.py:326
 msgid "Ollama Cloud — ollama.com (chiave API)"
 msgstr "Ollama Cloud — ollama.com (clé API)"
 
-#: olladesk/widgets/settings_dialog.py:325
+#: olladesk/widgets/settings_dialog.py:327
 msgid "SearXNG (istanza personale)"
 msgstr "SearXNG (instance personnelle)"
 
-#: olladesk/widgets/settings_dialog.py:331
+#: olladesk/widgets/settings_dialog.py:333
 msgid "Provider ricerca web:"
 msgstr "Fournisseur de recherche web :"
 
-#: olladesk/widgets/settings_dialog.py:334
+#: olladesk/widgets/settings_dialog.py:336
 msgid "Nessuno"
 msgstr "Aucun"
 
-#: olladesk/widgets/settings_dialog.py:336
+#: olladesk/widgets/settings_dialog.py:338
 msgid "Ollama Cloud — ollama.com"
 msgstr "Ollama Cloud — ollama.com"
 
-#: olladesk/widgets/settings_dialog.py:341
+#: olladesk/widgets/settings_dialog.py:343
 msgid ""
 "Provider da provare se il principale fallisce (blocco anti-bot, nessun\n"
 "risultato, rete): una nota in chat dice quale ha risposto. «Nessuno»\n"
@@ -3060,23 +3230,23 @@ msgstr ""
 "résultat, réseau) : une note dans le chat indique lequel a répondu. « Aucun »\n"
 "n'envoie jamais la question à un autre service que celui choisi."
 
-#: olladesk/widgets/settings_dialog.py:349
+#: olladesk/widgets/settings_dialog.py:351
 msgid "Provider di riserva:"
 msgstr "Fournisseur de secours :"
 
-#: olladesk/widgets/settings_dialog.py:361
+#: olladesk/widgets/settings_dialog.py:363
 msgid "lascia vuoto per mantenere quella nel portachiavi di KDE"
 msgstr "laissez vide pour conserver celle du portefeuille KDE"
 
-#: olladesk/widgets/settings_dialog.py:362
+#: olladesk/widgets/settings_dialog.py:364
 msgid " (nessuna chiave salvata)"
 msgstr " (aucune clé enregistrée)"
 
-#: olladesk/widgets/settings_dialog.py:362
+#: olladesk/widgets/settings_dialog.py:364
 msgid " (una chiave è già salvata)"
 msgstr " (une clé est déjà enregistrée)"
 
-#: olladesk/widgets/settings_dialog.py:365
+#: olladesk/widgets/settings_dialog.py:367
 msgid ""
 "Chiave creabile su ollama.com → Impostazioni → API Keys.\n"
 "Viene salvata nel portachiavi di sistema (KWallet), mai nei file di configurazione."
@@ -3084,11 +3254,11 @@ msgstr ""
 "Clé à créer sur ollama.com → Settings → API Keys.\n"
 "Elle est enregistrée dans le trousseau du système (KWallet), jamais dans les fichiers de configuration."
 
-#: olladesk/widgets/settings_dialog.py:370
+#: olladesk/widgets/settings_dialog.py:372
 msgid "chiave API dell'account ollama.com"
 msgstr "clé API du compte ollama.com"
 
-#: olladesk/widgets/settings_dialog.py:372
+#: olladesk/widgets/settings_dialog.py:374
 msgid ""
 "Chiave creabile su ollama.com → Impostazioni → API Keys.\n"
 "Portachiavi non disponibile: la chiave resta in settings.json (file protetto con permessi 600). Installa `keyring` per salvarla in KWallet."
@@ -3096,20 +3266,15 @@ msgstr ""
 "Clé à créer sur ollama.com → Settings → API Keys.\n"
 "Trousseau indisponible : la clé reste dans settings.json (fichier protégé par les permissions 600). Installez `keyring` pour l'enregistrer dans KWallet."
 
-#: olladesk/widgets/settings_dialog.py:379
-#: olladesk/widgets/settings_dialog.py:427
-msgid "Rimuovi"
-msgstr "Supprimer"
-
-#: olladesk/widgets/settings_dialog.py:380
+#: olladesk/widgets/settings_dialog.py:382
 msgid "Elimina la chiave API salvata"
 msgstr "Supprimer la clé API enregistrée"
 
-#: olladesk/widgets/settings_dialog.py:386
+#: olladesk/widgets/settings_dialog.py:388
 msgid "Chiave API:"
 msgstr "Clé API :"
 
-#: olladesk/widgets/settings_dialog.py:391
+#: olladesk/widgets/settings_dialog.py:393
 msgid ""
 "URL base della tua istanza SearXNG (deve accettare format=json)\n"
 "es. `searxng-run` in Docker: docker run -p 8888:8080 searxng/searxng"
@@ -3117,176 +3282,160 @@ msgstr ""
 "URL de base de votre instance SearXNG (doit accepter format=json)\n"
 "p. ex. `searxng-run` dans Docker : docker run -p 8888:8080 searxng/searxng"
 
-#: olladesk/widgets/settings_dialog.py:394
+#: olladesk/widgets/settings_dialog.py:396
 msgid "SearXNG — URL:"
 msgstr "SearXNG — URL :"
 
-#: olladesk/widgets/settings_dialog.py:403
+#: olladesk/widgets/settings_dialog.py:405
 msgid "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. OllaDesk non invia, non sposta e non cancella le mail; segna come letta una mail o salva una bozza solo dopo la tua conferma."
 msgstr "Avec ✉ activé dans une discussion, le modèle peut chercher et lire vos e-mails. OllaDesk n'envoie, ne déplace et ne supprime aucun e-mail ; il marque un e-mail comme lu ou enregistre un brouillon seulement après votre confirmation."
 
-#: olladesk/widgets/settings_dialog.py:403
-#: olladesk/widgets/settings_dialog.py:103
+#: olladesk/widgets/settings_dialog.py:405
+#: olladesk/widgets/settings_dialog.py:104
 #: olladesk/web/app.js:727
 msgid "Posta"
 msgstr "Messagerie"
 
-#: olladesk/widgets/settings_dialog.py:423
-msgid "Aggiungi"
-msgstr "Ajouter"
-
-#: olladesk/widgets/settings_dialog.py:425
-msgid "Modifica"
-msgstr "Modifier"
-
-#: olladesk/widgets/settings_dialog.py:429
-msgid "Predefinito"
-msgstr "Par défaut"
-
-#: olladesk/widgets/settings_dialog.py:430
+#: olladesk/widgets/settings_dialog.py:432
 msgid "Casella usata dalle chat con ✉ acceso"
 msgstr "Boîte utilisée par les discussions avec ✉ activé"
 
-#: olladesk/widgets/settings_dialog.py:449
+#: olladesk/widgets/settings_dialog.py:451
 msgid "⚠ Portachiavi di sistema non disponibile: la password della posta si salva solo lì, quindi la posta non si può attivare. Installa il modulo Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."
 msgstr "⚠ Trousseau système indisponible : le mot de passe de messagerie n'est enregistré que là, la messagerie ne peut donc pas être activée. Installez le module Python `keyring` avec un trousseau (KWallet, GNOME Keyring)."
 
-#: olladesk/widgets/settings_dialog.py:466
-msgid "senza password"
-msgstr "sans mot de passe"
+#: olladesk/widgets/settings_dialog.py:462
+#: olladesk/widgets/settings_dialog.py:105
+msgid "Calendario"
+msgstr "Calendrier"
 
-#: olladesk/widgets/settings_dialog.py:478
+#: olladesk/widgets/settings_dialog.py:462
+msgid "Con 📅 attivo in una chat il modello può leggere i tuoi appuntamenti e, solo dopo la tua conferma, crearne di nuovi. OllaDesk non modifica e non cancella gli eventi che ci sono già."
+msgstr "Avec 📅 activé dans une discussion, le modèle peut lire vos rendez-vous et, seulement après votre confirmation, en créer de nouveaux. OllaDesk ne modifie pas et ne supprime pas les événements existants."
+
+#: olladesk/widgets/settings_dialog.py:493
 msgid "Nessun account: aggiungine uno per usare ✉."
 msgstr "Aucun compte : ajoutez-en un pour utiliser ✉."
 
-#: olladesk/widgets/settings_dialog.py:599
-msgid "Portachiavi"
-msgstr "Trousseau"
-
-#: olladesk/widgets/settings_dialog.py:600
-#, python-brace-format
-msgid "La password di questi account è rimasta nel portachiavi: {addresses}. Puoi toglierla dal programma del portachiavi."
-msgstr "Le mot de passe de ces comptes est resté dans le trousseau : {addresses}. Vous pouvez le supprimer avec le programme du trousseau."
-
-#: olladesk/widgets/settings_dialog.py:606
-#: olladesk/widgets/settings_dialog.py:107
+#: olladesk/widgets/settings_dialog.py:621
+#: olladesk/widgets/settings_dialog.py:109
 msgid "Info"
 msgstr "À propos"
 
-#: olladesk/widgets/settings_dialog.py:606
+#: olladesk/widgets/settings_dialog.py:621
 msgid "Versioni, licenza, collegamenti e informazioni da allegare a una segnalazione."
 msgstr "Versions, licence, liens et informations à joindre à un signalement."
 
-#: olladesk/widgets/settings_dialog.py:621
+#: olladesk/widgets/settings_dialog.py:636
 msgid "Client desktop per Ollama, i modelli di linguaggio in locale"
 msgstr "Client de bureau pour Ollama, les modèles de langage en local"
 
-#: olladesk/widgets/settings_dialog.py:627
+#: olladesk/widgets/settings_dialog.py:642
 msgid "Installata come:"
 msgstr "Installée en tant que :"
 
-#: olladesk/widgets/settings_dialog.py:629
+#: olladesk/widgets/settings_dialog.py:644
 msgid "non raggiungibile"
 msgstr "injoignable"
 
-#: olladesk/widgets/settings_dialog.py:630
+#: olladesk/widgets/settings_dialog.py:645
 msgid "Componenti:"
 msgstr "Composants :"
 
-#: olladesk/widgets/settings_dialog.py:631
+#: olladesk/widgets/settings_dialog.py:646
 msgid "Maintainer:"
 msgstr "Mainteneur :"
 
-#: olladesk/widgets/settings_dialog.py:632
+#: olladesk/widgets/settings_dialog.py:647
 msgid "Licenza:"
 msgstr "Licence :"
 
-#: olladesk/widgets/settings_dialog.py:635
-msgid "Impronta della chiave che firma tag e allegati delle release (README, «Verifica delle firme»)"
-msgstr "Empreinte de la clé qui signe les tags et les fichiers des versions (README, « Vérification des signatures »)"
-
-#: olladesk/widgets/settings_dialog.py:637
-msgid "Chiave di firma:"
-msgstr "Clé de signature :"
-
-#: olladesk/widgets/settings_dialog.py:638
-msgid "Icone:"
-msgstr "Icônes :"
-
-#: olladesk/widgets/settings_dialog.py:64
+#: olladesk/widgets/settings_dialog.py:65
 msgid "Impostazioni — OllaDesk"
 msgstr "Paramètres — OllaDesk"
 
-#: olladesk/widgets/settings_dialog.py:642
+#: olladesk/widgets/settings_dialog.py:650
+msgid "Impronta della chiave che firma tag e allegati delle release (README, «Verifica delle firme»)"
+msgstr "Empreinte de la clé qui signe les tags et les fichiers des versions (README, « Vérification des signatures »)"
+
+#: olladesk/widgets/settings_dialog.py:652
+msgid "Chiave di firma:"
+msgstr "Clé de signature :"
+
+#: olladesk/widgets/settings_dialog.py:653
+msgid "Icone:"
+msgstr "Icônes :"
+
+#: olladesk/widgets/settings_dialog.py:657
 msgid "Impostazioni, parametri e conversazioni sono salvati qui"
 msgstr "Les paramètres, réglages des modèles et conversations sont enregistrés ici"
 
-#: olladesk/widgets/settings_dialog.py:643
+#: olladesk/widgets/settings_dialog.py:658
 msgid "Configurazione:"
 msgstr "Configuration :"
 
-#: olladesk/widgets/settings_dialog.py:655
 #: olladesk/widgets/settings_dialog.py:670
+#: olladesk/widgets/settings_dialog.py:685
 msgid "Copia informazioni di sistema"
 msgstr "Copier les informations système"
 
-#: olladesk/widgets/settings_dialog.py:656
+#: olladesk/widgets/settings_dialog.py:671
 msgid "Versioni di OllaDesk, Qt, Python e Ollama, sistema e desktop: da incollare in una segnalazione. Niente dati personali."
 msgstr "Versions d'OllaDesk, Qt, Python et Ollama, système et bureau : à coller dans un signalement. Aucune donnée personnelle."
 
-#: olladesk/widgets/settings_dialog.py:673
-#: olladesk/widgets/settings_dialog.py:106
+#: olladesk/widgets/settings_dialog.py:688
+#: olladesk/widgets/settings_dialog.py:108
 msgid "Aiuto"
 msgstr "Aide"
 
-#: olladesk/widgets/settings_dialog.py:673
+#: olladesk/widgets/settings_dialog.py:688
 msgid "Le funzioni principali di OllaDesk. La guida completa è nel README su GitHub."
 msgstr "Les principales fonctions d'OllaDesk. Le guide complet est dans le README sur GitHub."
 
-#: olladesk/widgets/settings_dialog.py:686
+#: olladesk/widgets/settings_dialog.py:701
 msgid "Scorciatoie da tastiera"
 msgstr "Raccourcis clavier"
 
-#: olladesk/widgets/settings_dialog.py:698
+#: olladesk/widgets/settings_dialog.py:713
 msgid "Guida completa (README)"
 msgstr "Guide complet (README)"
 
-#: olladesk/widgets/settings_dialog.py:705
-#: olladesk/widgets/settings_dialog.py:105
+#: olladesk/widgets/settings_dialog.py:720
+#: olladesk/widgets/settings_dialog.py:107
 msgid "Aggiornamenti"
 msgstr "Mises à jour"
 
-#: olladesk/widgets/settings_dialog.py:705
+#: olladesk/widgets/settings_dialog.py:720
 msgid "Nuove versioni di OllaDesk e di Ollama."
 msgstr "Nouvelles versions d'OllaDesk et d'Ollama."
 
-#: olladesk/widgets/settings_dialog.py:711
-#: olladesk/widgets/settings_dialog.py:785
+#: olladesk/widgets/settings_dialog.py:726
+#: olladesk/widgets/settings_dialog.py:800
 msgid "Controlla automaticamente all'avvio (al massimo una volta al giorno)"
 msgstr "Vérifier automatiquement au démarrage (au maximum une fois par jour)"
 
-#: olladesk/widgets/settings_dialog.py:715
+#: olladesk/widgets/settings_dialog.py:730
 msgid "Contatta solo api.github.com per leggere l'ultima versione di Ollama: se è più recente, l'indicatore in alto a destra lo segnala. Nessuna installazione automatica."
 msgstr "Contacte uniquement api.github.com pour lire la dernière version d'Ollama : si elle est plus récente, l'indicateur en haut à droite le signale. Aucune installation automatique."
 
-#: olladesk/widgets/settings_dialog.py:765
+#: olladesk/widgets/settings_dialog.py:780
 msgid "la chiave verrà rimossa al salvataggio"
 msgstr "la clé sera supprimée à l'enregistrement"
 
-#: olladesk/widgets/settings_dialog.py:770
+#: olladesk/widgets/settings_dialog.py:785
 msgid "Aggiornamenti OllaDesk"
 msgstr "Mises à jour d'OllaDesk"
 
-#: olladesk/widgets/settings_dialog.py:777
+#: olladesk/widgets/settings_dialog.py:792
 #, python-brace-format
 msgid "Versione in uso: <b>{version}</b> ({method_label})"
 msgstr "Version utilisée : <b>{version}</b> ({method_label})"
 
-#: olladesk/widgets/settings_dialog.py:779
+#: olladesk/widgets/settings_dialog.py:794
 msgid "Verifica ora"
 msgstr "Vérifier maintenant"
 
-#: olladesk/widgets/settings_dialog.py:789
+#: olladesk/widgets/settings_dialog.py:804
 msgid ""
 "Contatta solo api.github.com per leggere il numero dell'ultima release.\n"
 "Nessun download né installazione automatica: solo un avviso."
@@ -3294,53 +3443,58 @@ msgstr ""
 "Contacte uniquement api.github.com pour lire le numéro de la dernière version.\n"
 "Aucun téléchargement ni installation automatique : seulement un avis."
 
-#: olladesk/widgets/settings_dialog.py:806
+#: olladesk/widgets/settings_dialog.py:821
 msgid "Controllo l'ultima release su GitHub…"
 msgstr "Vérification de la dernière version sur GitHub…"
 
-#: olladesk/widgets/settings_dialog.py:824
+#: olladesk/widgets/settings_dialog.py:839
 msgid "Nessuna release pubblica trovata su GitHub (repository privato o senza release)."
 msgstr "Aucune version publique trouvée sur GitHub (dépôt privé ou sans version)."
 
-#: olladesk/widgets/settings_dialog.py:828
+#: olladesk/widgets/settings_dialog.py:843
 #, python-brace-format
 msgid "✓ OllaDesk è aggiornato (ultima release: {version})."
 msgstr "✓ OllaDesk est à jour (dernière version : {version})."
 
-#: olladesk/widgets/settings_dialog.py:834
+#: olladesk/widgets/settings_dialog.py:849
 #, python-brace-format
 msgid "✦ Disponibile OllaDesk <b>{version}</b>. {hint}<br><a href=\"{url}\">Apri la pagina di download</a>"
 msgstr "✦ OllaDesk <b>{version}</b> est disponible. {hint}<br><a href=\"{url}\">Ouvrir la page de téléchargement</a>"
 
-#: olladesk/widgets/settings_dialog.py:840
+#: olladesk/widgets/settings_dialog.py:855
 #, python-brace-format
 msgid "⚠ Verifica non riuscita: {err}"
 msgstr "⚠ Échec de la vérification : {err}"
 
-#: olladesk/widgets/settings_dialog.py:916
+#: olladesk/widgets/settings_dialog.py:932
 msgid ""
 "Non è stato possibile aggiornare la chiave nel portachiavi di KDE.\n"
 msgstr ""
 "Impossible de mettre à jour la clé dans le portefeuille KDE.\n"
 
-#: olladesk/widgets/settings_dialog.py:917
+#: olladesk/widgets/settings_dialog.py:933
 msgid "La chiave è stata salvata in settings.json (permessi 600)."
 msgstr "La clé a été enregistrée dans settings.json (permissions 600)."
 
-#: olladesk/widgets/settings_dialog.py:918
+#: olladesk/widgets/settings_dialog.py:934
 msgid "La chiave precedente potrebbe essere ancora salvata."
 msgstr "L'ancienne clé est peut-être encore enregistrée."
 
-#: olladesk/widgets/settings_dialog.py:924
-#: olladesk/widgets/settings_dialog.py:915
+#: olladesk/widgets/settings_dialog.py:940
+#: olladesk/widgets/settings_dialog.py:946
+#: olladesk/widgets/settings_dialog.py:931
 msgid "Portachiavi non disponibile"
 msgstr "Trousseau indisponible"
 
-#: olladesk/widgets/settings_dialog.py:925
+#: olladesk/widgets/settings_dialog.py:941
 msgid "Non è stato possibile salvare la password della posta nel portachiavi: la posta resta spenta finché non la salvi."
 msgstr "Impossible d'enregistrer le mot de passe de messagerie dans le trousseau : la messagerie reste désactivée tant qu'il n'est pas enregistré."
 
-#: olladesk/widgets/settings_dialog.py:932
+#: olladesk/widgets/settings_dialog.py:947
+msgid "Non è stato possibile salvare la password del calendario nel portachiavi: il calendario resta spento finché non la salvi."
+msgstr "Impossible d'enregistrer le mot de passe du calendrier dans le trousseau : le calendrier reste désactivé tant qu'il n'est pas enregistré."
+
+#: olladesk/widgets/settings_dialog.py:954
 #, python-brace-format
 msgid ""
 "Impossibile scrivere le impostazioni in {path}.\n"
@@ -3349,11 +3503,11 @@ msgstr ""
 "Impossible d'écrire les paramètres dans {path}.\n"
 "Les modifications ne valent que jusqu'à la fermeture de l'application."
 
-#: olladesk/widgets/settings_dialog.py:937
+#: olladesk/widgets/settings_dialog.py:959
 msgid "Lingua"
 msgstr "Langue"
 
-#: olladesk/widgets/settings_dialog.py:938
+#: olladesk/widgets/settings_dialog.py:960
 msgid "La nuova lingua sarà usata al prossimo avvio di OllaDesk."
 msgstr "La nouvelle langue sera utilisée au prochain démarrage d'OllaDesk."
 

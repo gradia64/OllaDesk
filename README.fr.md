@@ -376,6 +376,7 @@ olladesk/
   mail.py                   messagerie IMAP : lecture (EXAMINE, BODY.PEEK) et brouillons (APPEND), Gmail
   mail_tools.py             outils search_mail, read_mail, read_mail_attachment, list_mail_folders, mark_mail_read et save_mail_draft
   calendar_dav.py           calendrier CalDAV : lecture des événements et création de nouveaux (bibliothèque standard seulement)
+  calendar_account.py       comptes de calendrier : modèles prêts, mot de passe dans le trousseau, erreurs expliquées
   mail_account.py           compte depuis les paramètres, modèles prêts, erreurs expliquées
   document.py               documents (.pdf, .docx, .odt) à partir du Markdown pour write_document
   spreadsheet.py            feuilles de calcul (.xlsx, .ods) pour write_spreadsheet, bibliothèque standard seule
@@ -388,6 +389,7 @@ olladesk/
     about.py                page À propos (versions, licence, copie des infos système)
     chat_area.py            zone des messages + saisie (pièces jointes, recherche web)
     mail_account_dialog.py  fenêtre d'un compte de messagerie (formulaire, test)
+    calendar_settings.py    Paramètres → Calendrier : liste des comptes et test de connexion
     message.py              bulles des messages
     sidebar.py              liste des discussions
     model_params.py         définitions et éditeur des paramètres

@@ -2190,19 +2190,19 @@ def test_settings_dialog_pages():
         dlg = SettingsDialog(s, lambda: [], "dark", "0.40.2")
         try:
             assert [dlg.nav.item(i).text() for i in range(dlg.nav.count())] == [
-                "Generale", "Aspetto", "Ricerca web", "Posta", "Parametri modelli",
+                "Generale", "Aspetto", "Ricerca web", "Posta", "Calendario", "Parametri modelli",
                 "Aggiornamenti", "Aiuto", "Info"]
-            assert dlg.pages.count() == 8 and dlg.pages.currentIndex() == 0
+            assert dlg.pages.count() == 9 and dlg.pages.currentIndex() == 0
             dlg.show_page(dlg.help_page)
-            assert dlg.nav.currentRow() == 6
-            dlg.show_page(dlg.info_page)
             assert dlg.nav.currentRow() == 7
+            dlg.show_page(dlg.info_page)
+            assert dlg.nav.currentRow() == 8
             got = dlg.collect_settings()
             assert {k: got[k] for k in s if k in got and got[k] != s[k]} == {}
             dlg.show_page(dlg.params_tab)
-            assert dlg.nav.currentRow() == 4 and dlg.pages.currentIndex() == 4
+            assert dlg.nav.currentRow() == 5 and dlg.pages.currentIndex() == 5
             dlg.show_page(dlg.ollama_update.check_btn)          # anche da un figlio della pagina
-            assert dlg.pages.currentIndex() == 5
+            assert dlg.pages.currentIndex() == 6
             dlg.nav.setCurrentRow(1)
             assert dlg.pages.currentIndex() == 1
             combo = dlg.web_provider_combo
@@ -6434,6 +6434,190 @@ def test_calendar_local_zone():
         assert dt.datetime(2027, 1, 1, tzinfo=local_zone()).utcoffset() is not None
     finally:
         os.environ.pop("TZ") if old is None else os.environ.update(TZ=old)
+
+
+def test_calendar_accounts_and_errors():
+    """C3: account dalle impostazioni, password legata a server e utente,
+    errori spiegati col server che ha risposto."""
+    from olladesk import calendar_account as ca
+    from olladesk import config, secrets_store
+    from olladesk.calendar_dav import Account
+
+    fake, orig = _FakeKeyring(), secrets_store._keyring
+    secrets_store._keyring = lambda: fake
+    try:
+        assert config.DEFAULT_SETTINGS["calendar_accounts"] == []
+        s = {"calendar_accounts": [
+            {"id": "a", "url": "Cloud.Example.org", "username": "Anna", "password": "nel-file"},
+            {"id": "b", "url": "https://cloud.example.org/remote.php/dav/", "username": "anna"},   # lo stesso
+            {"id": "c", "url": "http://altro.org/", "username": "x"},          # in chiaro
+            {"id": "d", "url": "https://x.org", "username": 3}, "rotto", None], "calendar_default": "zzz"}
+        only = ca.entries(s)
+        assert [e["id"] for e in only] == ["a"] and ca.default_entry(s)["id"] == "a"
+        a = only[0]
+        assert ca.password_key(a) == "anna@cloud.example.org"
+        assert ca.account_from_entry(a) is None            # senza password
+        assert secrets_store.save_calendar_password(ca.password_key(a), "app-pw")
+        assert fake.store == {("olladesk", "calendar:anna@cloud.example.org"): "app-pw"}
+        assert ca.account_from_entry(a).password == "app-pw"
+        # server cambiato a mano nel file: la password salvata non lo segue
+        for url in ("https://ladro.org", "https://cloud.example.org:8443"):
+            assert ca.account_from_entry({**a, "url": url}) is None, url
+        ca.put_entry(s, {"id": "n", "url": "x.org", "username": "u"})
+        assert s["calendar_default"] == "a" and len(s["calendar_accounts"]) == 2
+        try:
+            ca.put_entry(s, {"id": "n", "url": "https://cloud.example.org", "username": "ANNA"})
+        except ca.DuplicateAccount:
+            pass
+        else:
+            raise AssertionError("accettato")
+        ca.remove_entry(s, "a")
+        assert s["calendar_default"] == "n"
+        with _isolated_config():
+            config.save_settings({"calendar_accounts": [{**a, "password": "nel-file"}]})
+            assert "nel-file" not in (config.config_dir() / "settings.json").read_text()
+            assert ca.entries(config.load_settings()) == [a]
+    finally:
+        secrets_store._keyring = orig
+    acc = Account("https://cloud.example.org/", "anna", "x")
+    for err, want in (("the calendar server refused the user name or password", "password per app"),
+                      ("the calendar server answered PROPFIND with HTTP 429", "troppi tentativi"),
+                      ("the calendar server answered PROPFIND with HTTP 405", "non trovo un calendario"),
+                      ("the calendar server points to another address (x): y", "altro server"),
+                      ("the calendar server did not answer in time", "in tempo")):
+        text = ca.explain(err, acc)
+        assert want in text and "cloud.example.org" in text, text
+    assert "certificato" in ca.explain("the certificate of the calendar server is not valid", acc)
+    assert "https://" in ca.explain("the calendar server address must start with https://")
+    assert ca.remote_ollama_note("http://localhost:11434") == ""
+    assert "192.168.1.9" in ca.remote_ollama_note("http://192.168.1.9:11434")
+
+
+def test_settings_calendar_page():
+    """C3: pagina «Calendario», prova della connessione nel worker, password
+    nel portachiavi solo con «Salva» e mai per un altro server."""
+    import time
+
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+
+    from fake_caldav import PASSWORD, USER, FakeCalDav
+    from olladesk import config, secrets_store
+    from olladesk.widgets import calendar_settings
+    from olladesk.widgets.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+    ring, orig_kr = _FakeKeyring(), secrets_store._keyring
+    secrets_store._keyring = lambda: ring
+    srv, orig_exec, orig_warn = FakeCalDav(), calendar_settings.CalendarAccountDialog.exec, QMessageBox.warning
+    warned = []
+    QMessageBox.warning = lambda *a, **k: warned.append(a[2])
+    host = f"127.0.0.1:{srv.port}"
+    key = ("olladesk", f"calendar:{USER}@{host}")
+
+    def test(d):
+        d.test_connection()
+        end = time.time() + 10
+        while d._worker is not None and time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        app.processEvents()
+        return d.status.text()
+
+    def texts(page):
+        return [page.list.item(i).text() for i in range(page.list.count())]
+
+    try:
+        with _isolated_config():
+            dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
+            try:
+                page = dlg.calendar
+                assert "Nessun account" in page.status.text() and not page.edit_btn.isEnabled()
+                d = page.open_dialog(None)
+                assert "password per app" in d.help.text() and d.url_edit.isEnabled()
+                d.preset_combo.setCurrentIndex(d.preset_combo.findData("disroot"))
+                assert d.url_edit.text() == "https://cloud.disroot.org/" and not d.url_edit.isEnabled()
+                d.preset_combo.setCurrentIndex(d.preset_combo.findData("custom"))
+                assert d.url_edit.text() == "" and d.url_edit.isEnabled()
+                assert "obbligatori" in test(d)
+                d.user_edit.setText(USER)
+                d.url_edit.setText("http://cloud.example.org")
+                assert "https://" in test(d)
+                d.url_edit.setText(srv.url)
+                assert "Scrivi la password" in test(d) and not srv.requests
+                d.password_edit.setText("sbagliata")
+                got = test(d)
+                assert host in got and "password per app" in got, got
+                d.password_edit.setText(PASSWORD)
+                got = test(d)
+                assert got == "✓ Connessione riuscita. Calendari: Città e casa, festivi (sola lettura), Semplice", got
+                assert set(srv.methods()) == {"PROPFIND"} and ring.store == {}
+                page.apply_dialog(d)
+                d.deleteLater()
+                assert texts(page) == [f"{USER} · {host}  · predefinito"]
+
+                def fill(d2):
+                    d2.preset_combo.setCurrentIndex(d2.preset_combo.findData("custom"))
+                    d2.url_edit.setText(srv.url)
+                    d2.user_edit.setText(USER.upper())
+                    d2._on_ok()
+                    assert "già questo server" in d2.status.text()
+                    d2.url_edit.setText("cal.example.org")
+                    d2.name_edit.setText("Lavoro")
+                    return QDialog.DialogCode.Accepted
+                calendar_settings.CalendarAccountDialog.exec = fill
+                page.add()
+                assert texts(page)[1] == f"Lavoro — {USER.upper()} · cal.example.org  · senza password"
+                page.make_default()
+                dlg._on_save()
+            finally:
+                dlg.deleteLater()
+            saved = config.load_settings()
+            assert [e["name"] for e in saved["calendar_accounts"]] == [f"{USER} · {host}", "Lavoro"]
+            assert saved["calendar_default"] == saved["calendar_accounts"][1]["id"]
+            assert ring.store == {key: PASSWORD}
+            assert PASSWORD not in (config.config_dir() / "settings.json").read_text()
+
+            dlg = SettingsDialog(saved, lambda: [], "dark", "?")
+            try:
+                page = dlg.calendar
+                page.list.setCurrentRow(0)
+                d = page.open_dialog(page.selected())
+                assert d.name_edit.text() == "" and "mantenere" in d.password_edit.placeholderText()
+                assert test(d).startswith("✓")
+                # altro server: quella salvata non vale e non parte
+                n = len(srv.requests)
+                d.url_edit.setText(f"http://localhost:{srv.port}/")
+                assert "mantenere" not in d.password_edit.placeholderText()
+                assert "Scrivi la password" in test(d) and len(srv.requests) == n
+                page.apply_dialog(d)
+                d.deleteLater()
+                assert "senza password" in texts(page)[0]
+                dlg._on_save()
+            finally:
+                dlg.deleteLater()
+            assert ring.store == {} and not warned      # quella vecchia si toglie
+            # portachiavi che rifiuta: si dice, e la password non va nel file
+            dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
+            try:
+                dlg.calendar._typed = {f"{USER}@localhost:{srv.port}": "pw-nuova"}
+                ring.set_password = lambda *a: (_ for _ in ()).throw(RuntimeError("chiuso"))
+                dlg._on_save()
+            finally:
+                dlg.deleteLater()
+            assert warned and "calendario" in warned[-1], warned
+            assert "pw-nuova" not in (config.config_dir() / "settings.json").read_text()
+            secrets_store._keyring = lambda: None
+            dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
+            try:
+                assert not dlg.calendar.add_btn.isEnabled()
+            finally:
+                dlg.deleteLater()
+    finally:
+        calendar_settings.CalendarAccountDialog.exec = orig_exec
+        QMessageBox.warning = orig_warn
+        secrets_store._keyring = orig_kr
+        srv.close()
+        app.processEvents()
 
 
 if __name__ == "__main__":

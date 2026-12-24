@@ -65,6 +65,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # load_settings (_legacy_mail_account).
     "mail_accounts": [],
     "mail_default": "",         # id dell'account predefinito
+    # calendario (calendar_account.py, 0.9): {"id", "name", "preset", "url",
+    # "username"}; la password è nel portachiavi per utente e server
+    "calendar_accounts": [],
+    "calendar_default": "",
 }
 
 
@@ -268,6 +272,7 @@ def legacy_share_port() -> int | None:
 
 _settings_frozen = False
 MAIL_ACCOUNT_KEYS = ("id", "name", "preset", "address", "username", "host", "port", "security")
+CALENDAR_ACCOUNT_KEYS = ("id", "name", "preset", "url", "username")
 
 
 def freeze_settings() -> None:
@@ -286,11 +291,13 @@ def save_settings(settings: dict) -> bool:
     if _settings_frozen:
         return False
     merged = {**DEFAULT_SETTINGS, **settings}
-    accounts = merged.get("mail_accounts")
-    if isinstance(accounts, list):
-        # solo i campi noti: una "password" aggiunta a mano non resta nel file
-        merged["mail_accounts"] = [{k: v for k, v in e.items() if k in MAIL_ACCOUNT_KEYS}
-                                   for e in accounts if isinstance(e, dict)]
+    for name, keys in (("mail_accounts", MAIL_ACCOUNT_KEYS),
+                       ("calendar_accounts", CALENDAR_ACCOUNT_KEYS)):
+        accounts = merged.get(name)
+        if isinstance(accounts, list):
+            # solo i campi noti: una "password" aggiunta a mano non resta nel file
+            merged[name] = [{k: v for k, v in e.items() if k in keys}
+                            for e in accounts if isinstance(e, dict)]
     return _write_json(config_dir() / "settings.json", merged)
 
 

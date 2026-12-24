@@ -207,10 +207,8 @@ def explain(err: str, account: Account | None = None) -> str:
     return _("Errore del server di posta: {err}").format(err=err)
 
 
-def remote_ollama_note(ollama_host: str) -> str:
-    """Avviso (M6) se il server Ollama non è su questo computer: il testo
-    delle mail che il modello legge viaggia fino a quel server. Vuoto se è
-    locale."""
+def remote_ollama_name(ollama_host: str) -> str:
+    """Il computer del server Ollama, vuoto se è questo."""
     from urllib.parse import urlparse
 
     from .updater import is_local_host
@@ -218,8 +216,17 @@ def remote_ollama_note(ollama_host: str) -> str:
         return ""
     url = ollama_host if "//" in (ollama_host or "") else "http://" + (ollama_host or "")
     try:
-        name = urlparse(url).hostname or ollama_host
+        return urlparse(url).hostname or ollama_host
     except ValueError:
-        name = ollama_host
+        return ollama_host
+
+
+def remote_ollama_note(ollama_host: str) -> str:
+    """Avviso (M6) se il server Ollama non è su questo computer: il testo
+    delle mail che il modello legge viaggia fino a quel server. Vuoto se è
+    locale."""
+    name = remote_ollama_name(ollama_host)
+    if not name:
+        return ""
     return _("⚠ Il server Ollama è su un altro computer ({host}): il testo delle mail che il "
              "modello legge viaggia fino a lì.").format(host=name)

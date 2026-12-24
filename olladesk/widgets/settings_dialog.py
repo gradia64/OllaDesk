@@ -1,5 +1,5 @@
-"""Finestra impostazioni: un menu a sinistra e cinque pagine (Generale,
-Aspetto, Ricerca web, Parametri modelli, Aggiornamenti).
+"""Finestra impostazioni: un menu a sinistra e le pagine (Generale,
+Aspetto, Ricerca web, Posta, Calendario, Parametri modelli, Aggiornamenti…).
 
 La pagina «Aggiornamenti» contiene «Aggiornamenti OllaDesk» (solo controllo
 e avviso, vedi app_update.py) e il riquadro di aggiornamento di Ollama
@@ -39,6 +39,7 @@ from .. import i18n
 from ..i18n import _
 from ..ollama_client import shutdown_workers
 from . import about
+from .calendar_settings import CalendarSettings
 from .mail_account_dialog import MailAccountDialog
 from .model_params import ModelParamsTab
 from .ollama_update import OllamaUpdateBox
@@ -101,6 +102,7 @@ class SettingsDialog(QDialog):
             ("palette", _("Aspetto"), self._build_look_page(settings)),
             ("globe", _("Ricerca web"), self._build_web_page(settings)),
             ("mail", _("Posta"), self._build_mail_page(settings)),
+            ("calendar", _("Calendario"), self._build_calendar_page(settings)),
             ("sliders-horizontal", _("Parametri modelli"), self._titled(_("Parametri modelli"), self.params_tab)),
             ("circle-arrow-up", _("Aggiornamenti"), self._build_updates_page(settings)),
             ("circle-question-mark", _("Aiuto"), self._build_help_page()),
@@ -453,6 +455,19 @@ class SettingsDialog(QDialog):
             note.setWordWrap(True)
             lay.insertWidget(2, note)
         self._fill_mail_list()
+        lay.addStretch(1)
+        return page
+
+    def _build_calendar_page(self, s: dict) -> QWidget:
+        page, lay = self._page(_("Calendario"), _(
+            "Con 📅 attivo in una chat il modello può leggere i tuoi appuntamenti e, solo "
+            "dopo la tua conferma, crearne di nuovi. OllaDesk non modifica e non cancella "
+            "gli eventi che ci sono già."))
+        self.calendar = CalendarSettings(s, lay.parentWidget())
+        self.host_edit.textChanged.connect(
+            lambda _t: self.calendar.set_ollama_host(self._normalized_host()))
+        self.calendar.set_ollama_host(self._normalized_host())
+        lay.addWidget(self.calendar)
         lay.addStretch(1)
         return page
 
@@ -868,6 +883,7 @@ class SettingsDialog(QDialog):
             "web_searxng_url": self.searxng_edit.text().strip() or "http://localhost:8888",
             "system_prompt": self.sys_prompt.toPlainText().strip(),
             **self._mail_settings(),
+            **self.calendar.settings(),
         }
 
     def _file_api_key(self) -> str:
@@ -924,6 +940,12 @@ class SettingsDialog(QDialog):
                 self, _("Portachiavi non disponibile"),
                 _("Non è stato possibile salvare la password della posta nel portachiavi: "
                   "la posta resta spenta finché non la salvi."),
+            )
+        if not self.calendar.save_passwords():
+            QMessageBox.warning(
+                self, _("Portachiavi non disponibile"),
+                _("Non è stato possibile salvare la password del calendario nel portachiavi: "
+                  "il calendario resta spento finché non la salvi."),
             )
         settings = self.collect_settings()
         if not config.save_settings(settings):
