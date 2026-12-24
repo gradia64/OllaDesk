@@ -22,6 +22,9 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/settings.png" alt="Settings" width="44%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/think-menu.png" alt="Reasoning menu: the levels of the model" width="45%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/tools.png" alt="Tools: confirming a change to a file" width="45%" />
   <img src="docs/screenshots/tools-menu.png" alt="Tools menu: access levels" width="45%" />
 </p>
@@ -103,7 +106,10 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   thought appears in the bubble in a "💭 Thinking" block in streaming,
   collapsible when the reply arrives and saved in the conversation. While the
   model thinks, the bubble doesn't just show dots: it shows "thinking…" and
-  then the reasoning text.
+  then the reasoning text. If the model declares several levels, the arrow next
+  to 🧠 lets you choose one, which is saved for that model: low levels usually
+  answer sooner. Some models cannot stop reasoning: when it's off, "min"
+  appears next to 🧠 and the model uses its lowest level.
 - **Tools (🔧, off by default)**: with models that can call tools (🔧 badge
   next to the selector) the 🔧 menu in the input sets, per conversation, what
   the model may do on its own while it answers with the folders and files
@@ -155,7 +161,8 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   default): a page for smartphones and tablets on the local network, with the
   same conversations as the PC. From the phone you read chats, open a new one
   or continue an existing one: you choose the model, turn reasoning on or off
-  (🧠) and web search on or off (🌐, with the provider chosen on the PC; on
+  (🧠), choose its level (the same one as on the PC) when the model has several,
+  and turn web search on or off (🌐, with the provider chosen on the PC; on
   every page load it starts off and, while it's on, the writing bar reminds
   you) and the reply arrives in streaming, with the ■ button to stop it. The
   PC generates one reply at a time: if it's already replying, the phone

@@ -1730,18 +1730,26 @@ msgid "Calendario"
 msgstr "Kalender"
 
 #: olladesk/widgets/about.py:134
-msgid "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude."
-msgstr "Das Gehirn im Eingabefeld schaltet das Reasoning der Modelle ein oder aus, die es unterstützen (Gehirn-Abzeichen neben dem Modell). Das Nachdenken erscheint über der Antwort, in einem auf- und zuklappbaren Block."
+msgid ""
+"Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude.\n"
+"• Se il modello ha più livelli, la freccia accanto al cervello li elenca: la scelta resta salvata per quel modello e accende il ragionamento. I livelli bassi di solito rispondono prima.\n"
+"• «min» accanto al cervello spento: quel modello non può smettere di ragionare e usa il suo livello più basso.\n"
+"• Il livello si sceglie anche dal telefono, ed è lo stesso del PC."
+msgstr ""
+"Das Gehirn im Eingabefeld schaltet das Reasoning der Modelle ein oder aus, die es unterstützen (Gehirn-Abzeichen neben dem Modell). Das Nachdenken erscheint über der Antwort, in einem auf- und zuklappbaren Block.\n"
+"• Hat das Modell mehrere Stufen, listet der Pfeil neben dem Gehirn sie auf: Die Wahl bleibt für dieses Modell gespeichert und schaltet das Reasoning ein. Niedrige Stufen antworten meist schneller.\n"
+"• „min“ neben dem ausgeschalteten Gehirn: Dieses Modell kann das Reasoning nicht abschalten und nutzt seine niedrigste Stufe.\n"
+"• Die Stufe lässt sich auch am Telefon wählen; es ist dieselbe wie am PC."
 
 #: olladesk/widgets/about.py:134
 msgid "Ragionamento"
 msgstr "Reasoning"
 
-#: olladesk/widgets/about.py:138
+#: olladesk/widgets/about.py:144
 msgid "Risposte e codice"
 msgstr "Antworten und Code"
 
-#: olladesk/widgets/about.py:138
+#: olladesk/widgets/about.py:144
 msgid ""
 "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
 "• Il pulsante di copia del messaggio compare passando con il mouse.\n"
@@ -1751,27 +1759,27 @@ msgstr ""
 "• Die Kopier-Schaltfläche der Nachricht erscheint beim Überfahren mit der Maus.\n"
 "• Die Senden-Schaltfläche wird während der Antwort zu einem Quadrat: drücke sie, um abzubrechen."
 
-#: olladesk/widgets/about.py:142
+#: olladesk/widgets/about.py:148
 msgid "Companion web: OllaDesk dal telefono"
 msgstr "Web-Companion: OllaDesk vom Telefon"
 
-#: olladesk/widgets/about.py:142
+#: olladesk/widgets/about.py:148
 msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
 msgstr "«Companion» in der Seitenleiste (Strg+D) startet eine Webseite für das Telefon im selben Netzwerk. Das Telefon koppelt sich mit einem 6-stelligen Code oder dem QR-Code; die Unterhaltungen sind dieselben wie am PC. Dateiänderungen, Befehle, Entwürfe und Termine werden nur am PC bestätigt."
 
-#: olladesk/widgets/about.py:147
+#: olladesk/widgets/about.py:153
 msgid "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale si scrivono il prompt di sistema e quanti messaggi precedenti inviare."
 msgstr "In Einstellungen → Modellparameter hat jedes Modell eigene Parameter (Temperatur, Kontextfenster…): nur die angehakten werden gesendet. In Einstellungen → Allgemein legst du den Systemprompt fest und wie viele vorherige Nachrichten gesendet werden."
 
-#: olladesk/widgets/about.py:147
+#: olladesk/widgets/about.py:153
 msgid "Modelli e parametri"
 msgstr "Modelle und Parameter"
 
-#: olladesk/widgets/about.py:151
+#: olladesk/widgets/about.py:157
 msgid "Se qualcosa non va"
 msgstr "Wenn etwas nicht klappt"
 
-#: olladesk/widgets/about.py:151
+#: olladesk/widgets/about.py:157
 msgid ""
 "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
 "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del modello o riduci allegati e messaggi inviati.\n"
@@ -1785,52 +1793,52 @@ msgstr ""
 "• E-Mail oder Kalender lehnen das Passwort ab: Mit Zwei-Faktor-Anmeldung brauchen Sie ein App-Passwort, das Sie in den Einstellungen dieses Dienstes anlegen.\n"
 "• Für eine Fehlermeldung: Einstellungen → Info → «Systeminformationen kopieren»."
 
-#: olladesk/widgets/about.py:166
+#: olladesk/widgets/about.py:172
 #: olladesk/web/app.js:859
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr "Neue Unterhaltung"
 
-#: olladesk/widgets/about.py:167
+#: olladesk/widgets/about.py:173
 msgid "Cerca tra le conversazioni"
 msgstr "Unterhaltungen durchsuchen"
 
-#: olladesk/widgets/about.py:168
+#: olladesk/widgets/about.py:174
 msgid "Mostra o nasconde la barra laterale"
 msgstr "Seitenleiste ein- oder ausblenden"
 
-#: olladesk/widgets/about.py:169
+#: olladesk/widgets/about.py:175
 msgid "Gestione dei modelli"
 msgstr "Modellverwaltung"
 
-#: olladesk/widgets/about.py:170
+#: olladesk/widgets/about.py:176
 #: olladesk/widgets/companion_dialog.py:92
 msgid "Companion web"
 msgstr "Web-Companion"
 
-#: olladesk/widgets/about.py:171
+#: olladesk/widgets/about.py:177
 #: olladesk/widgets/settings_dialog.py:956
 #: olladesk/widgets/sidebar.py:164
 msgid "Impostazioni"
 msgstr "Einstellungen"
 
-#: olladesk/widgets/about.py:172
+#: olladesk/widgets/about.py:178
 msgid "Questo aiuto"
 msgstr "Diese Hilfe"
 
-#: olladesk/widgets/about.py:173
+#: olladesk/widgets/about.py:179
 msgid "Ctrl+Invio"
 msgstr "Strg+Eingabe"
 
-#: olladesk/widgets/about.py:173
+#: olladesk/widgets/about.py:179
 msgid "Invia sempre, anche con «Invio rapido» spento"
 msgstr "Immer senden, auch wenn «Schnell senden» aus ist"
 
-#: olladesk/widgets/about.py:174
+#: olladesk/widgets/about.py:180
 msgid "A capo nel messaggio"
 msgstr "Zeilenumbruch in der Nachricht"
 
-#: olladesk/widgets/about.py:174
+#: olladesk/widgets/about.py:180
 msgid "Shift+Invio"
 msgstr "Umschalt+Eingabe"
 

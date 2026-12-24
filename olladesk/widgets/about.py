@@ -134,7 +134,13 @@ HELP_SECTIONS = (
     (N_("Ragionamento"), N_(
         "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano "
         "(badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, "
-        "in un blocco che si apre e si chiude.")),
+        "in un blocco che si apre e si chiude.\n"
+        "• Se il modello ha più livelli, la freccia accanto al cervello li elenca: la scelta "
+        "resta salvata per quel modello e accende il ragionamento. I livelli bassi di solito "
+        "rispondono prima.\n"
+        "• «min» accanto al cervello spento: quel modello non può smettere di ragionare e usa "
+        "il suo livello più basso.\n"
+        "• Il livello si sceglie anche dal telefono, ed è lo stesso del PC.")),
     (N_("Risposte e codice"), N_(
         "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
         "• Il pulsante di copia del messaggio compare passando con il mouse.\n"

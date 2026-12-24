@@ -22,6 +22,9 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/settings.png" alt="Impostazioni" width="44%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/think-menu.png" alt="Menu del ragionamento: livelli del modello" width="45%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/tools.png" alt="Strumenti: conferma di una modifica a un file" width="45%" />
   <img src="docs/screenshots/tools-menu.png" alt="Menu degli strumenti: livelli di accesso" width="45%" />
 </p>
@@ -108,7 +111,11 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   e il pensiero del modello compare nella bolla in un blocco «💭 Pensiero»
   in streaming, richiudibile all'arrivo della risposta e salvato nella
   conversazione. Finché il modello pensa non si vedono solo i puntini: la
-  bolla mostra «sta pensando…» e poi il testo del ragionamento.
+  bolla mostra «sta pensando…» e poi il testo del ragionamento. Se il modello
+  dichiara più livelli, la freccia accanto a 🧠 permette di sceglierne uno, che
+  resta salvato per quel modello: i livelli bassi di solito rispondono prima.
+  Alcuni modelli non possono smettere di ragionare: da spento, accanto a 🧠
+  compare «min» e il modello usa il suo livello più basso.
 - **Strumenti (🔧, spenti di default)**: con i modelli che chiamano i tool
   (badge 🔧 accanto al selettore) il menu 🔧 dell'input sceglie, per ogni
   conversazione, che cosa il modello può fare da solo, mentre risponde, con le
@@ -160,7 +167,9 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   pagina per smartphone e tablet nella rete locale, con le stesse
   conversazioni del PC. Dal telefono si leggono le chat, se ne apre una
   nuova o si continua una esistente: si sceglie il modello, si accende o
-  spegne il ragionamento (🧠) e la ricerca web (🌐, con il provider scelto
+  spegne il ragionamento (🧠), se ne sceglie il livello (lo stesso del PC)
+  quando il modello ne ha più di uno, e si accende o spegne la ricerca web
+  (🌐, con il provider scelto
   sul PC; a ogni apertura della pagina riparte spenta e, finché è accesa,
   la barra di scrittura lo ricorda) e la risposta arriva in streaming, con il
   pulsante ■ per interromperla. Il PC genera una risposta alla volta: se

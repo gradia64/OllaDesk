@@ -72,6 +72,7 @@ MODELS = [
     ("qwen3:8b", 5.2 * GB, "8.2B", "Q4_K_M"),
     ("gemma3:12b", 8.1 * GB, "12.2B", "Q4_K_M"),
     ("deepseek-r1:14b", 9.0 * GB, "14.8B", "Q4_K_M"),
+    ("gpt-oss:20b", 13.0 * GB, "20.9B", "MXFP4"),
     ("llama3.2:3b", 2.0 * GB, "3.2B", "Q4_K_M"),
     ("nomic-embed-text:latest", 0.27 * GB, "137M", "F16"),
 ]
@@ -110,11 +111,15 @@ class _Ollama(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         caps = ["completion"]
-        if name.startswith(("qwen3", "deepseek-r1")):
+        if name.startswith(("qwen3", "deepseek-r1", "gpt-oss")):
             caps += ["thinking", "tools"]
         if name.startswith("gemma3"):
             caps.append("vision")
-        data = json.dumps({"capabilities": caps}).encode()
+        body = {"capabilities": caps}
+        if name.startswith("gpt-oss"):
+            # livelli di ragionamento: la freccia accanto a 🧠
+            body["thinking"] = {"values": ["low", "medium", "high"], "default": "medium"}
+        data = json.dumps(body).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -357,7 +362,7 @@ def write_chats() -> tuple[str, str]:
                               {"role": "assistant", "content": "…", "ts": t - age + 20}]})
     web_id = config.new_chat_id()
     q = TX["web_question"]
-    config.save_chat({"id": web_id, "title": TX["web_title"], "model": "qwen3:8b",
+    config.save_chat({"id": web_id, "title": TX["web_title"], "model": "gpt-oss:20b",
                       "updated": t - 3600, "messages": [
                           {"role": "user", "display": q, "ts": t - 3700, "web": True,
                            "web_block": web_search.format_results(q, WEB_RESULTS)},
@@ -639,6 +644,19 @@ def main() -> int:
         widget.grab().save(os.path.join(OUT, name))
         print("scritto", os.path.join(OUT_REL, name))
 
+    def save_with_menu(menu, btn, name):
+        """La finestra con un menu aperto sopra il suo pulsante."""
+        menu.ensurePolished()
+        menu.adjustSize()
+        shot = win.grab()
+        menu_px = menu.grab()
+        at = btn.mapTo(win, QPoint(0, 0))
+        painter = QPainter(shot)
+        painter.drawPixmap(at.x(), at.y() - menu_px.height() - 4, menu_px)
+        painter.end()
+        shot.save(os.path.join(OUT, name))
+        print("scritto", os.path.join(OUT_REL, name))
+
     win = MainWindow()
     win.resize(1280, 800)
     win.show()
@@ -678,17 +696,14 @@ def main() -> int:
         bar = area.verticalScrollBar()
         bar.setValue(bar.maximum())
     wait(200)
-    menu, btn = win.chat_area._tools_menu, win.chat_area.tools_btn
-    menu.ensurePolished()
-    menu.adjustSize()
-    shot = win.grab()
-    menu_px = menu.grab()
-    at = btn.mapTo(win, QPoint(0, 0))
-    painter = QPainter(shot)
-    painter.drawPixmap(at.x(), at.y() - menu_px.height() - 4, menu_px)
-    painter.end()
-    shot.save(os.path.join(OUT, "tools-menu.png"))
-    print("scritto", os.path.join(OUT_REL, "tools-menu.png"))
+    save_with_menu(win.chat_area._tools_menu, win.chat_area.tools_btn, "tools-menu.png")
+
+    # il menu dei livelli di ragionamento, con un modello che ne dichiara
+    win._open_chat(web_id)
+    wait(300)
+    win.engine.set_think_level("gpt-oss:20b", "low")
+    wait(200)
+    save_with_menu(win.chat_area._think_menu, win.chat_area.think_menu_btn, "think-menu.png")
 
     # posta: ✉ acceso, risposta con i tool della posta (blocco 🔧 aperto).
     # L'account c'è solo per finta: nessuna connessione, il pulsante compare
