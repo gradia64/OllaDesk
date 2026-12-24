@@ -6253,6 +6253,58 @@ def test_mail_server_limits():
     assert mail.html_to_text("a<style>x</style><b>b</b><script>c</script >d") == "a b d"
 
 
+def test_tls_at_least_1_2():
+    """Posta, calendario e pagine web chiedono almeno TLS 1.2, qualunque sia
+    il minimo predefinito di Python e di OpenSSL sul sistema."""
+    import socket
+    import ssl
+    import threading
+
+    from olladesk import calendar_dav, mail, web_search
+
+    made = []
+    orig = ssl.create_default_context
+
+    def weak(*args, **kw):
+        ctx = orig(*args, **kw)
+        ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        made.append(ctx)
+        return ctx
+
+    srv = socket.create_server(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+
+    def refuse():
+        while True:
+            try:
+                srv.accept()[0].close()     # l'handshake fallisce subito
+            except OSError:
+                return
+    threading.Thread(target=refuse, daemon=True).start()
+
+    def read_mail():
+        mail.Mailbox(mail.Account("a@b.it", "127.0.0.1", password="x", port=port)).folders()
+
+    def read_calendar():
+        calendar_dav._Session(calendar_dav.Account(f"https://127.0.0.1:{port}/", "a", "x"))._connect(
+            calendar_dav.urlsplit(f"https://127.0.0.1:{port}/"))
+
+    ssl.create_default_context = weak
+    try:
+        for name, go in (("posta", read_mail), ("calendario", read_calendar),
+                         ("pagine web", web_search._page_opener)):
+            made.clear()
+            try:
+                go()
+            except (OSError, mail.MailError):
+                pass
+            assert made, name
+            assert all(c.minimum_version == ssl.TLSVersion.TLSv1_2 for c in made), name
+    finally:
+        ssl.create_default_context = orig
+        srv.close()
+
+
 def test_mail_stop_during_tls_handshake():
     """Stop chiude anche una connessione ferma all'handshake TLS, e il
     certificato resta controllato."""
@@ -7115,14 +7167,15 @@ def test_calendar_accounts_and_errors():
             assert ca.entries(config.load_settings()) == [a]
     finally:
         secrets_store._keyring = orig
-    acc = Account("https://cloud.example.org/", "anna", "x")
+    host = "cloud.example.org"
+    acc = Account(f"https://{host}/", "anna", "x")
     for err, want in (("the calendar server refused the user name or password", "password per app"),
                       ("the calendar server answered PROPFIND with HTTP 429", "troppi tentativi"),
                       ("the calendar server answered PROPFIND with HTTP 405", "non trovo un calendario"),
                       ("the calendar server points to another address (x): y", "altro server"),
                       ("the calendar server did not answer in time", "in tempo")):
         text = ca.explain(err, acc)
-        assert want in text and "cloud.example.org" in text, text
+        assert want in text and text.count(host) >= 1, text
     assert "certificato" in ca.explain("the certificate of the calendar server is not valid", acc)
     assert "https://" in ca.explain("the calendar server address must start with https://")
     assert ca.remote_ollama_note("http://localhost:11434") == ""

@@ -126,7 +126,7 @@ class FakeCalDav:
                 return send(400)
             if self.body:
                 return send(207, self.body)
-            wanted = re.findall(r"<d:href>(.*?)</d:href>", body) if "multiget" in body else None
+            wanted = re.findall(r"<d:href>([^<]*)</d:href>", body) if "multiget" in body else None
             return multi(*(response(p, f"<d:getetag>{self.etag(t)}</d:getetag><c:calendar-data>{escape(t)}</c:calendar-data>")
                            for p, t in list(self.files.items()) if p.startswith(h.path)
                            and (wanted is None or p in map(unquote, wanted))))

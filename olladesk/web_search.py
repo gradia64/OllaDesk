@@ -767,9 +767,11 @@ def _page_opener() -> urllib.request.OpenerDirector:
     """Opener di fetch_page: connessioni agli indirizzi controllati, ogni
     redirect ricontrollato, niente proxy dell'ambiente (con un proxy il
     controllo riguarderebbe il proxy, non la pagina)."""
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2    # il predefinito cambia col sistema
     return urllib.request.build_opener(
         urllib.request.ProxyHandler({}), _PinnedHTTPHandler(),
-        _PinnedHTTPSHandler(context=ssl.create_default_context()), _SafeRedirect())
+        _PinnedHTTPSHandler(context=ctx), _SafeRedirect())
 
 
 def _check_url(url: str) -> None:

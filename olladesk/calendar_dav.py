@@ -709,8 +709,10 @@ class _Session:
         sock = socket.create_connection((host, port), timeout=TIMEOUT)
         self._register(sock)
         if u.scheme == "https":
+            ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2    # il predefinito cambia col sistema
             # handshake a parte: così Stop trova già il socket e lo chiude
-            sock = ssl.create_default_context().wrap_socket(
+            sock = ctx.wrap_socket(
                 sock, server_hostname=host, do_handshake_on_connect=False)
             self._register(sock)
             sock.do_handshake()

@@ -500,6 +500,7 @@ class _Session:
                 return tls
 
         ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2    # il predefinito cambia col sistema
         if a.host in LOOPBACK:
             # un ponte locale (Proton Mail Bridge) usa un certificato fatto da
             # sé; il traffico non lascia questo computer
