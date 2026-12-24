@@ -173,6 +173,14 @@
       <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/mail.png</image>
     </screenshot>
     <screenshot>
+      <caption>Calendar: an event taken from a mail, waiting for confirmation</caption>
+      <caption xml:lang="it">Calendario: un evento preso da una mail, in attesa di conferma</caption>
+      <caption xml:lang="fr">Calendrier : un événement tiré d'un e-mail, en attente de confirmation</caption>
+      <caption xml:lang="de">Kalender: ein Termin aus einer E-Mail wartet auf Bestätigung</caption>
+      <caption xml:lang="es">Calendario: un evento sacado de un correo, a la espera de confirmación</caption>
+      <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/calendar.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Model manager</caption>
       <caption xml:lang="it">Gestore dei modelli</caption>
       <caption xml:lang="fr">Gestionnaire de modèles</caption>

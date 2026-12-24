@@ -44,7 +44,7 @@ from PySide6.QtGui import QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton  # noqa: E402
 
 from olladesk import (  # noqa: E402
-    config, mail, mail_account, mail_tools, secrets_store, web_search,
+    calendar_account, config, mail, mail_account, mail_tools, secrets_store, web_search,
 )
 
 
@@ -314,6 +314,9 @@ TEXTS["it"].update(
     mail_accounts=["anna.verdi@gmail.example", "anna@studioverdi.example"],
     command="python -m pytest -q",
     command_q="Esegui i test e dimmi se passano",
+    event_q="Segna la riunione in calendario e avvisami un'ora prima",
+    event=("Riunione progetto Atlante", "Sala 2", "Portare i numeri del terzo trimestre."),
+    calendars=["Personale", "Studio"],
 )
 TEXTS["en"].update(
     draft_q="Reply to Bianchi Accountants that they can pay the tax for me",
@@ -324,6 +327,9 @@ TEXTS["en"].update(
     mail_accounts=["anna.green@gmail.example", "anna@greenstudio.example"],
     command="python -m pytest -q",
     command_q="Run the tests and tell me if they pass",
+    event_q="Put the meeting in my calendar and remind me an hour before",
+    event=("Atlas project meeting", "Room 2", "Bring the third-quarter figures."),
+    calendars=["Personal", "Studio"],
 )
 TX = TEXTS[LANG]
 
@@ -460,6 +466,27 @@ def draft_view() -> dict:
     return write_tools.Request(1, write_tools.Change(
         "draft", box, Path(), diff=mail_tools.draft_preview(
             box, msg, reply, "[Gmail]/Drafts" if LANG == "en" else "[Gmail]/Bozze"))).view()
+
+
+def event_view() -> dict:
+    """Un evento preso da una mail che aspetta la conferma."""
+    import datetime as dt
+    from pathlib import Path
+    from zoneinfo import ZoneInfo
+
+    from olladesk import calendar_tools, write_tools
+    from olladesk.i18n import _
+    zone = ZoneInfo("Europe/Rome")
+    title, place, note = TX["event"]
+    name, addr, subject = TX["mail_rows"][2]
+    origin = _("Dalla mail «{subject}» di {sender}, {date}").format(
+        subject=subject, sender=f"{name} <{addr}>", date="2026-12-12 09:00")
+    start = dt.datetime(2026, 12, 18, 15, tzinfo=zone)
+    hour = dt.timedelta(hours=1)
+    return write_tools.Request(1, write_tools.Change(
+        "event", title, Path(), target=TX["calendars"][0], diff=calendar_tools.event_preview(
+            "Nextcloud", title, start, start + hour, place, f"{note}\n\n{origin}", start - hour,
+            zone, dt.datetime(2026, 12, 15, 10, tzinfo=zone)))).view()
 
 
 def command_view() -> dict:
@@ -713,6 +740,17 @@ def main() -> int:
     win.engine.set_settings(before)
     win.chat_area.set_mail_accounts([], "")
     KEYRING.store.clear()
+
+    # evento da una mail da confermare: ✉ e 📅 accesi (account solo per finta)
+    win.engine._mail_ready = win.engine._calendar_ready = True
+    win.engine.chat(mail_id)["calendar"] = True
+    win._show_model_caps()
+    confirm_shot(mail_id, TX["event_q"],
+                 {"name": "add_event", "arguments": {"title": TX["event"][0],
+                                                     "start": "2026-12-18 15:00"},
+                  "waiting": True}, event_view(), "calendar.png")
+    win.engine.chat(mail_id).pop("calendar")
+    win.engine._calendar_ready = None
     win.engine._mail_ready = None   # gli altri screenshot senza ✉
     win._show_model_caps()
 
@@ -769,6 +807,23 @@ def main() -> int:
     sdlg.show()
     wait(500)
     save(sdlg, "mail-settings.png")
+    sdlg.done(0)
+
+    # pagina «Calendario» con due account, stesso portachiavi finto
+    cals = [{"id": "c1", "preset": "nextcloud", "name": TX["calendars"][0],
+             "url": "https://cloud.example.org/remote.php/dav/", "username": "anna"},
+            {"id": "c2", "preset": "custom", "name": TX["calendars"][1],
+             "url": "https://dav.example.net/", "username": "anna"}]
+    for c in cals:
+        secrets_store.save_calendar_password(calendar_account.password_key(c), "finta")
+    sdlg = SettingsDialog({**win.settings, "host": "http://localhost:11434",
+                           "calendar_accounts": cals, "calendar_default": "c1"},
+                          win.model_names, "dark", "0.40.2", win)
+    sdlg.show_page(sdlg.calendar)
+    sdlg.resize(820, 520)
+    sdlg.show()
+    wait(500)
+    save(sdlg, "calendar-settings.png")
     sdlg.done(0)
 
     # companion: solo 127.0.0.1, porta libera (mai la 8765 dell'app installata)

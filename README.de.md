@@ -32,6 +32,10 @@ Lizenz: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/command.png" alt="Werkzeuge: Bestätigung eines Befehls" width="45%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/calendar.png" alt="Kalender: Bestätigung eines Termins aus einer E-Mail" width="45%" />
+  <img src="docs/screenshots/calendar-settings.png" alt="Kalender: mehrere Konten, eines als Standard" width="44%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Web-Companion auf dem Telefon" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Telefon: Änderung wartet auf Bestätigung am PC" width="30%" />
 </p>

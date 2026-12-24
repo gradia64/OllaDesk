@@ -34,6 +34,10 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/command.png" alt="Strumenti: conferma di un comando" width="45%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/calendar.png" alt="Calendario: conferma di un evento preso da una mail" width="45%" />
+  <img src="docs/screenshots/calendar-settings.png" alt="Calendario: più account, uno predefinito" width="44%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Companion web sul telefono" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Telefono: modifica in attesa di conferma sul PC" width="30%" />
 </p>
