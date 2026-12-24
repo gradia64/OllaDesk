@@ -336,7 +336,21 @@ def utf7_encode(name: str) -> str:
     return "".join(out)
 
 
+_LINE_BREAK = re.compile(r"[\r\n\0]")
+
+
+def _one_line(s: str) -> str:
+    """Un comando IMAP finisce all'a capo: quello che segue sarebbe un altro
+    comando, fuori da `ALLOWED_COMMANDS` e senza conferma. Non tutte le
+    versioni di Python lo controllano in `imaplib` (la 3.12 dell'AppImage no)."""
+    if _LINE_BREAK.search(s):
+        raise MailError("line breaks are not allowed in mail searches and folder names: "
+                        "write the text on one line")
+    return s
+
+
 def quote(s: str) -> str:
+    s = _one_line(s)
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -552,6 +566,9 @@ class _Session:
     def _raw(self, name: str, *args, **kw):
         if self._aborted:
             raise MailError("stopped")
+        for a in args:
+            if isinstance(a, str):     # il testo di una bozza è in byte, come literal
+                _one_line(a)
         late = threading.Event()
         sock = getattr(self.imap, "sock", None) or self._sock
 

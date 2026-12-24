@@ -5164,6 +5164,83 @@ def test_mail_attachment_duplicate_unnamed_and_untrusted_names():
         box.close()
 
 
+def test_mail_line_breaks_never_reach_the_server():
+    """Un a capo in un argomento del modello diventerebbe un comando IMAP in
+    più, senza conferma: si rifiuta prima di scrivere sul socket. Le versioni
+    recenti di Python lo rifiutano anche in imaplib, quella dell'AppImage no."""
+    from olladesk import mail
+
+    evil = "a\r\nA1 SELECT INBOX\r\nA2 UID STORE 1 +FLAGS (X)\r\nA3 NOOP"
+    for gmail, args in ((True, {"query": evil}), (True, {"folder": evil}),
+                        (True, {"from_address": evil}), (False, {"from_address": evil}),
+                        (True, {"from_address": "a\nb"}), (True, {"from_address": "a\rb"}),
+                        (True, {"from_address": "a\0b"})):
+        srv = _mail_server(gmail=gmail, utf8=gmail)
+        _reg, box, call = _mail_tools(srv)
+        try:
+            out, err = call("search_mail", **args)
+            assert err and "line breaks" in out, (args, out)
+            assert not srv.written(), (args, srv.commands)
+            assert not any("A1 " in c or "STORE" in c or "SELECT" in c for c in srv.commands), srv.commands
+            # la connessione resta buona per la ricerca dopo
+            out, err = call("search_mail", query="Cena")
+            assert not err and "Cena di Natale" in out, out
+        finally:
+            box.close()
+            srv.close()
+    # l'ultimo controllo vale per ogni comando, anche quelli senza quote()
+    srv = _mail_server()
+    _reg, box, call = _mail_tools(srv)
+    try:
+        call("list_mail_folders")
+        for name, args in (("_cmd", ("uid", "SEARCH", "ALL\r\nA1 NOOP")),
+                           ("_raw", ("select", '"INBOX"\nA1 NOOP'))):
+            try:
+                getattr(box._s, name)(*args)
+            except mail.MailError as e:
+                assert "line breaks" in str(e)
+            else:
+                raise AssertionError("a capo accettato")
+        assert not any("NOOP" in c for c in srv.commands), srv.commands
+    finally:
+        box.close()
+        srv.close()
+
+
+def test_private_texts_include_answers_without_tools():
+    """Una risposta senza strumenti può citare un allegato o una mail letta
+    prima: `web_search` non deve ripeterla. Senza dati dell'utente nella chat
+    una risposta si può cercare."""
+    from olladesk import engine
+    from olladesk.web_search import repeats_file_text
+
+    def user(text, **kw):
+        return {"role": "user", "content": text, "display": text, **kw}
+
+    def bot(text, *names):
+        rounds = [{"calls": [{"name": n} for n in names]}] if names else None
+        return {"role": "assistant", "content": text, **({"tool_rounds": rounds} if rounds else {})}
+
+    def private(*messages):
+        return engine._private_texts({"messages": list(messages)}, [])
+
+    said = "Il contratto è di mario@privato.example, conto 0044 7788 9911."
+    doc = {"attachments_meta": [{"name": "c.txt", "path": "/x/c.txt", "kind": "text"}]}
+    ask = user("cerca notizie sul settore")
+    # allegato riassunto senza strumenti, o con la sola ricerca web
+    for first in (bot(said), bot(said, "web_search")):
+        texts = private(user("riassumi", **doc), first, ask)
+        for q in ("mario@privato.example", "004477889911"):
+            assert repeats_file_text(q, texts), (q, texts)
+    # dato letto con uno strumento e citato solo nella risposta dopo
+    assert said in private(user("leggi"), bot("Fatto.", "read_mail"), user("chi è?"), bot(said), ask)
+    # niente dati dell'utente: la risposta non si blocca
+    assert private(user("ciao"), bot("Scrivi a info@example.org."), ask) == []
+    assert private(user("cerca"), bot("Vedi info@example.org.", "web_search", "fetch_page"), ask) == []
+    # una risposta di prima dell'allegato non ne può parlare
+    assert private(user("ciao"), bot("Vedi info@example.org."), user("e questo?", **doc)) == []
+
+
 def test_mail_tools_generic_server_and_limits():
     """Server non Gmail senza UTF8=ACCEPT: INBOX predefinita, ricerca con
     TEXT, cartelle in UTF-7; messaggi enormi a pezzi; tetto di chiamate;
