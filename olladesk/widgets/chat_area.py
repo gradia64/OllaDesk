@@ -207,6 +207,7 @@ class ChatArea(QWidget):
     sendRequested = Signal(str)
     stopRequested = Signal()
     thinkingToggled = Signal(bool)
+    thinkLevelChosen = Signal(str)    # livello per il modello scelto ("" = predefinito)
     toolsLevelChanged = Signal(str)   # livello dei tool: off, read, write, full
     mailToggled = Signal(bool)        # ✉ della conversazione
     calendarToggled = Signal(bool)    # 📅 della conversazione
@@ -353,23 +354,38 @@ class ChatArea(QWidget):
         self._update_calendar_icon()
         fl.addWidget(self.calendar_btn)
 
-        # thinking: attivo (= comportamento predefinito del modello) o forzato
-        # a off inviando "think": false a /api/chat (modelli qwen3, deepseek-r1…)
+        # ragionamento: attivo (con il livello scelto per il modello o il suo
+        # predefinito) o spento inviando "think": false a /api/chat
         self.think_btn = QToolButton(self.input_frame)
         self.think_btn.setCheckable(True)
         self.think_btn.setIconSize(QSize(18, 18))
-        self.think_btn.setToolTip(
-            _("Ragionamento (thinking): attivo (icona colorata), i modelli che sanno "
-            "farlo ragionano prima di rispondere e il pensiero è visibile in chat;\n"
-            "spento (icona grigia), il ragionamento viene disattivato inviando "
-            "\"think\": false alla richiesta.\n"
-            "Nota: gpt-oss non accetta la disattivazione (Ollama accetta per "
-            "esso solo i livelli low/medium/high).")
-        )
+        self.think_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.think_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.think_btn.toggled.connect(self._on_think_toggled)
+        # 0.10: la freccia sceglie il livello, solo con i modelli che ne
+        # dichiarano (`engine.thinking_info`)
+        self._think_info: dict | None = None
+        self._think_level = ""           # "" = predefinito del modello
+        self.think_menu_btn = QToolButton(self.input_frame)
+        self.think_menu_btn.setIconSize(QSize(12, 12))
+        self.think_menu_btn.setFixedWidth(16)
+        self.think_menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.think_menu_btn.setStyleSheet(
+            "QToolButton { padding: 4px 0px; } "
+            "QToolButton::menu-indicator { image: none; width: 0px; }")
+        self.think_menu_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.think_menu_btn.setToolTip(
+            _("Livello di ragionamento di questo modello.\n"
+              "I livelli bassi di solito rispondono prima."))
+        self._think_menu = QMenu(self.think_menu_btn)
+        self._think_group = QActionGroup(self._think_menu)
+        self._think_group.setExclusive(True)
+        self._think_group.triggered.connect(lambda act: self._on_think_level(act.data()))
+        self.think_menu_btn.setMenu(self._think_menu)
+        self.think_menu_btn.setVisible(False)
         self._update_think_icon()
         fl.addWidget(self.think_btn)
+        fl.addWidget(self.think_menu_btn)
 
         # strumenti (tool): livello della conversazione, spento di default;
         # visibile solo con un modello che sa chiamarli (capacità «tools»)
@@ -1036,10 +1052,78 @@ class ChatArea(QWidget):
         self.thinkingToggled.emit(checked)
 
     def _update_think_icon(self) -> None:
-        """Cervello grigio da spento, blu da acceso (come il globo del web)."""
+        """Cervello grigio da spento, blu da acceso (come il globo del web).
+
+        Con un modello che non può smettere di ragionare, da spento accanto
+        all'icona c'è «min»: Ollama usa il suo livello più basso.
+        """
+        on = self.think_btn.isChecked()
         t = theme.palette_for(self.theme_name)
-        color = theme.WEB_ACTIVE_COLOR if self.think_btn.isChecked() else t["dim"]
+        color = theme.WEB_ACTIVE_COLOR if on else t["dim"]
         icons.set_icon(self.think_btn, "brain", color, 18, fallback="🧠")
+        icons.set_icon(self.think_menu_btn, "chevron-down", t["dim"], 12, fallback="▾")
+        info = self._think_info
+        minimum = not on and info is not None and not info["can_stop"]
+        # senza icone il testo è già l'emoji messa da set_icon
+        emoji = "🧠" if self.think_btn.icon().isNull() else ""
+        self.think_btn.setText(" ".join(x for x in (emoji, _("min") if minimum else "") if x))
+        self.think_btn.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.think_btn.text()
+            else Qt.ToolButtonStyle.ToolButtonIconOnly)
+        if on:
+            tip = _("Ragionamento: acceso") + "\n"
+            if info and info["levels"]:
+                tip += _("Livello: {name}").format(name=self._think_label(self._think_level)) + "\n"
+            tip += _("I modelli che sanno farlo ragionano prima di rispondere e il pensiero "
+                     "è visibile in chat.")
+        elif minimum:
+            tip = (_("Ragionamento al minimo") + "\n"
+                   + _("Questo modello non può smettere di ragionare: da spento usa il suo "
+                       "livello più basso."))
+        else:
+            tip = (_("Ragionamento: spento") + "\n"
+                   + _("La richiesta chiede al modello di rispondere senza ragionare."))
+        self.think_btn.setToolTip(tip)
+
+    def _think_label(self, level: str) -> str:
+        """Nome leggibile di un livello; quelli che non conosciamo restano
+        come li dichiara Ollama."""
+        names = {
+            "minimal": _("Minimo"), "low": _("Basso"), "medium": _("Medio"),
+            "high": _("Alto"), "xhigh": _("Molto alto"), "max": _("Massimo"),
+        }
+        if level:
+            return names.get(level, level)
+        default = (self._think_info or {}).get("default", "")
+        if default:
+            return _("Predefinito del modello ({name})").format(name=names.get(default, default))
+        return _("Predefinito del modello")
+
+    def set_think_info(self, info: dict | None, level: str) -> None:
+        """Ragionamento dichiarato dal modello scelto (`engine.thinking_info`)
+        e livello in uso, senza emettere segnali."""
+        self._think_info = info
+        self._think_level = level
+        self._think_menu.clear()
+        for act in self._think_group.actions():
+            self._think_group.removeAction(act)
+        levels = info["levels"] if info else []
+        for value in ["", *levels] if levels else []:
+            act = QAction(self._think_label(value), self._think_menu, checkable=True)
+            act.setData(value)
+            act.setChecked(value == level)
+            self._think_group.addAction(act)
+            self._think_menu.addAction(act)
+            if not value:
+                self._think_menu.addSeparator()
+        self.think_menu_btn.setVisible(bool(levels))
+        self._update_think_icon()
+
+    def _on_think_level(self, level: str) -> None:
+        # come la casella di ✉: scegliere un livello accende il ragionamento
+        self.thinkLevelChosen.emit(level)
+        if not self.think_btn.isChecked():
+            self.think_btn.setChecked(True)
 
     def _apply_icons(self) -> None:
         """Icone dell'input e degli esempi nel tema in uso."""

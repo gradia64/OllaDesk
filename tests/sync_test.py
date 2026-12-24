@@ -45,6 +45,8 @@ app = QApplication([])
 fake = FakeOllama()
 # solo «finto-due» sa usare i tool: serve al pulsante degli strumenti (7)
 fake.model_caps["finto-due"] = ["completion", "tools"]
+# il primo modello dichiara i livelli di ragionamento
+fake.model_thinking["finto"] = {"values": [False, "low", "high"], "default": "high"}
 
 
 def wait_until(pred, ms=5000):
@@ -112,6 +114,20 @@ assert win.current_model() == MODELS[0]
 assert wait_until(lambda: not win.cap_badges["vision"].isHidden())
 assert not win.cap_badges["thinking"].isHidden() and win.cap_badges["tools"].isHidden()
 assert win.model_combo.currentData() in fake.shows
+# livello di ragionamento: la freccia di 🧠 c'è solo con i modelli che ne
+# dichiarano, e la scelta resta al modello quando se ne prova un altro
+assert not win.chat_area.think_menu_btn.isHidden()
+low = win.chat_area._think_menu.actions()[-2]
+assert low.text() == "Basso"
+low.trigger()
+assert win.engine.think_level(MODELS[0]) == "low"
+assert config.load_settings()["think_levels"] == {MODELS[0]: "low"}
+win.model_combo.setCurrentIndex(win.model_combo.findData("finto-due"))
+assert win.chat_area.think_menu_btn.isHidden() and win.engine.think_level("finto-due") == ""
+win.model_combo.setCurrentIndex(win.model_combo.findData(MODELS[0]))
+assert "Livello: Basso" in win.chat_area.think_btn.toolTip()
+win.chat_area._think_menu.actions()[0].trigger()
+assert config.load_settings()["think_levels"] == {}
 h.setup(PORT, wait_until)
 TOKEN = h.pair(win._companion.auth)
 engine = win.engine

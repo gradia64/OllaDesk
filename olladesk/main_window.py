@@ -261,6 +261,7 @@ class MainWindow(QMainWindow):
         self.chat_area.sendRequested.connect(self._on_send)
         self.chat_area.stopRequested.connect(self._on_stop)
         self.chat_area.thinkingToggled.connect(self._on_thinking_toggled)
+        self.chat_area.thinkLevelChosen.connect(self._on_think_level)
         self.chat_area.toolsLevelChanged.connect(self._on_tools_level)
         self.chat_area.mailToggled.connect(self._on_mail_toggled)
         self.chat_area.calendarToggled.connect(self._on_calendar_toggled)
@@ -508,6 +509,7 @@ class MainWindow(QMainWindow):
         # non arrivano niente badge (caps_changed li aggiorna)
         name = self.model_combo.currentData()
         self._render_caps((self.engine.model_caps(name) or []) if name else [])
+        self._show_think_level()
         # pulsante dei tool solo con un modello che sa usarli, e se c'è
         # almeno un tool (con il registro vuoto non farebbe nulla)
         self.chat_area.set_tools_available(
@@ -1003,6 +1005,17 @@ class MainWindow(QMainWindow):
     def _on_thinking_toggled(self, on: bool) -> None:
         self.settings["thinking"] = on
         config.save_settings(self.settings)
+
+    def _show_think_level(self) -> None:
+        name = self.model_combo.currentData() or ""
+        self.chat_area.set_think_info(
+            self.engine.thinking_info(name), self.engine.think_level(name))
+
+    def _on_think_level(self, level: str) -> None:
+        name = self.model_combo.currentData()
+        if name:
+            self.engine.set_think_level(name, level)
+        self._show_think_level()   # rifiutato (capacità cambiate): torna quello vero
 
     # --------------------------------------------------------------- tray
 

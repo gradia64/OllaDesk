@@ -1958,6 +1958,57 @@ def test_think_level_only_if_declared():
         shutdown_workers(engine.shutdown())
 
 
+def test_think_menu_and_minimum():
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk.widgets.chat_area import ChatArea
+
+    QApplication.instance() or QApplication([])
+    ca = ChatArea("dark")
+    chosen: list[str] = []
+    toggled: list[bool] = []
+    ca.thinkLevelChosen.connect(chosen.append)
+    ca.thinkingToggled.connect(toggled.append)
+
+    def labels():
+        return [a.text() for a in ca._think_menu.actions() if not a.isSeparator()]
+
+    try:
+        ca.set_thinking(True)
+        # modello senza livelli dichiarati, o solo acceso/spento: come prima
+        for info in (None, {"levels": [], "default": "", "can_stop": True}):
+            ca.set_think_info(info, "")
+            assert ca.think_menu_btn.isHidden() and labels() == []
+            ca.set_thinking(False)
+            assert "min" not in ca.think_btn.text() and "spento" in ca.think_btn.toolTip()
+            ca.set_thinking(True)
+        # solo i livelli dichiarati; un nome nuovo di Ollama resta com'è
+        ca.set_think_info({"levels": ["low", "xhigh", "ultra"], "default": "xhigh",
+                           "can_stop": False}, "low")
+        assert not ca.think_menu_btn.isHidden()
+        assert labels() == ["Predefinito del modello (Molto alto)", "Basso", "Molto alto", "ultra"]
+        assert [a.text() for a in ca._think_menu.actions() if a.isChecked()] == ["Basso"]
+        assert "Livello: Basso" in ca.think_btn.toolTip() and "min" not in ca.think_btn.text()
+        assert chosen == [] and toggled == []            # mostrare non è scegliere
+        # E3: non può smettere di ragionare, da spento lo si dice
+        ca.set_thinking(False)
+        assert "min" in ca.think_btn.text() and "al minimo" in ca.think_btn.toolTip()
+        ca.theme_name = "light"
+        ca._apply_icons()                                # il cambio tema non lo toglie
+        assert "min" in ca.think_btn.text()
+        # scegliere un livello accende il ragionamento
+        ca._think_menu.actions()[-1].trigger()
+        assert chosen == ["ultra"] and toggled == [True] and "min" not in ca.think_btn.text()
+        ca._think_menu.actions()[0].trigger()
+        assert chosen[-1] == ""
+        # un altro modello: menu e avviso spariscono
+        ca.set_thinking(False)
+        ca.set_think_info(None, "")
+        assert ca.think_menu_btn.isHidden() and "min" not in ca.think_btn.text()
+    finally:
+        ca.deleteLater()
+
+
 def test_web_fallback_never_equals_provider():
     # collaudo 0.3.0: SearXNG con riserva SearXNG era accettato, ma la
     # ricerca ignora una riserva uguale al principale e si restava senza
