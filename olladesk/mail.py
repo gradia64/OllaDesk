@@ -229,7 +229,7 @@ def _drop_blocks(s: str) -> str:
         out += [s[pos:m.start()], "" if tag == "!--" else " "]
         pos = end.end()
     # un commento mai chiuso (mail tagliata a metà): via il segno, resta il testo
-    return "".join(out) + s[pos:].replace("<!--", " ")
+    return ("".join(out) + s[pos:]).replace("<!--", " ")
 
 
 def html_to_text(s: str) -> str:

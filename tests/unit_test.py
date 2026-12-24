@@ -6051,6 +6051,7 @@ def test_mail_server_limits():
             ("<!--[if mso]><table><tr><td><![endif]--><p>Ciao</p><!--[if mso]></td><![endif]-->", "Ciao"),
             ("<!--[if !mso]><!--><p>Ciao</p><!--<![endif]-->", "Ciao"),
             ("a<!-->b<!--->c", "abc"), ("1<!-- x -->00 €", "100 €"),
+            ("a<!-- b <script>x</script>c", "a b c"),
             ('<p title="<!--">Scadenza venerdì</p><!-- fine -->', "Scadenza venerdì"),
             ("<a title = 'a > b' href=x>Ciao</a>", "Ciao"),
             ("<style><!-- p{} --></style>Ciao<!-- fine", "Ciao fine"),
@@ -6995,6 +6996,17 @@ def test_calendar_clock_changes():
             a, b = u.astimezone(described), u.astimezone(rome)
             assert (a.replace(tzinfo=None), a.fold) == (b.replace(tzinfo=None), b.fold), u
 
+    # valori impossibili: detti, non spariti
+    for rule in ("FREQ=YEARLY;BYMONTH=13", "FREQ=MONTHLY;BYMONTHDAY=40", "FREQ=DAILY;BYSETPOS=0",
+                 "FREQ=DAILY;COUNT=0", "FREQ=MONTHLY;BYDAY=60MO"):
+        assert read(*vevent("x", "DTSTART:20260601T090000Z", "SUMMARY:Rotto", "RRULE:" + rule)) == ([], ["Rotto"])
+    # un a capo Unicode nella nota non apre un'altra proprietà
+    for sep in "\u2028\u2029\x85":
+        _uid, text = cd.new_event("T", dt.date(2026, 6, 1), note=f"ciao{sep}ATTENDEE:mailto:x@example.org")
+        assert sep not in text and "\\nATTENDEE" in text.replace("\r\n ", "")
+        foreign = cd._parse(ics(*vevent("f", "DTSTART:20260601T090000Z", f"DESCRIPTION:a{sep}ATTENDEE:b")))
+        assert foreign.sub[0].sub[0].get("ATTENDEE") is None
+
     # occorrenza spostata di una serie fatta di sole date
     first = vevent("u", "DTSTART:20260601T090000Z", "DURATION:PT1H", "SUMMARY:Serie", "RDATE:20260602T090000Z")
     moved = vevent("u", "RECURRENCE-ID:20260602T090000Z", "DTSTART:20260602T100000Z", "DURATION:PT1H")
@@ -7094,6 +7106,38 @@ def test_calendar_unclear_answers():
             assert "may or may not have been deleted" in call("delete_event", id=ref)[0]
             assert "may or may not have been saved" in call("add_event", title="Z", start="2026-07-01")[0]
         srv.delete_status = srv.put_status = 0
+        # con l'evento sparirebbe anche un'attività nello stesso file
+        kept = srv.files
+        two = ["DTSTART:20260601T080000Z", "SUMMARY:Misto"]
+        srv.files = {box + "mix.ics": ics(*vevent("m", *two), "BEGIN:VTODO", "UID:t", "END:VTODO")}
+        n, call = len(asked), make()
+        out, err = call("delete_event", id=one(call("list_events", start="2026-06-01")[0]))
+        assert err and "such as a task" in out and len(asked) == n and srv.files
+        # testo più lungo di quello che si vede: la scheda lo dice
+        srv.files = {box + "l.ics": ics(*vevent("l", *two, "DESCRIPTION:" + "n" * 2100))}
+        call("delete_event", id=one(call("list_events", start="2026-06-01")[0]))
+        assert "⚠ Il testo è abbreviato: si cancella tutto l'evento." in asked[-1].diff and not srv.files
+        # due file con lo stesso id: non si sceglie a caso
+        srv.files = {box + f"{n}.ics": ics(*vevent(n, *two)) for n in "ab"}
+        n, orig_id, ct.event_id = len(asked), ct.event_id, lambda url: "1234abcd"
+        call = make()
+        call("list_events", start="2026-06-01")
+        out, err = call("delete_event", id="1234abcd")
+        ct.event_id = orig_id
+        assert err and "two events share" in out and len(asked) == n and len(srv.files) == 2
+        # il tetto vale anche dentro un solo file
+        srv.files = {box + "t.ics": ics(*[x for i in range(2100) for x in vevent(str(i), *two)])}
+        out, err = make()("list_events", start="2026-06-01", calendar="Città")
+        assert err and "too many events" in out
+        # entità XML nascoste in UTF-16
+        srv.files, srv.body = kept, ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE d [<!ENTITY e "x">]>'
+                                     "<d>&e;</d>").encode("utf-16")
+        out, err = make()("list_events", start="2026-06-01", calendar="Città")
+        assert err and "invalid answer" in out
+        srv.body = b""
+        call = make()
+        call("list_events", start="2026-06-01")
+
         # senza una versione certa non si chiede nemmeno la conferma
         n = len(asked)
         for tag in ("", 'W/"1"'):

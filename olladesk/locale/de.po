@@ -41,63 +41,63 @@ msgstr "Laden Sie olladesk-{version}-1.noarch.rpm von der Release-Seite herunter
 msgid "Aggiorna dal pacchetto AUR «olladesk» con il tuo helper (es. yay -Syu olladesk) oppure ricostruiscilo con makepkg."
 msgstr "Aktualisieren Sie über das AUR-Paket „olladesk“ mit Ihrem Helfer (z. B. yay -Syu olladesk) oder bauen Sie es mit makepkg neu."
 
-#: olladesk/calendar_account.py:181
+#: olladesk/calendar_account.py:187
 #, python-brace-format
 msgid "{host} ha risposto, ma non accetta questo nome utente con questa password. Con la verifica in due passaggi serve una password per app."
 msgstr "{host} hat geantwortet, akzeptiert diesen Benutzernamen mit diesem Passwort aber nicht. Mit Zwei-Faktor-Authentifizierung ist ein App-Passwort nötig."
 
-#: olladesk/calendar_account.py:184
+#: olladesk/calendar_account.py:190
 #, python-brace-format
 msgid "{host} ha ricevuto troppi tentativi: aspetta qualche minuto e riprova."
 msgstr "{host} hat zu viele Versuche erhalten: Warten Sie einige Minuten und versuchen Sie es erneut."
 
-#: olladesk/calendar_account.py:186
+#: olladesk/calendar_account.py:192
 #: olladesk/mail_account.py:189
 msgid "Il certificato del server non è valido: controlla l'indirizzo del server."
 msgstr "Das Zertifikat des Servers ist ungültig: Prüfen Sie die Serveradresse."
 
-#: olladesk/calendar_account.py:188
+#: olladesk/calendar_account.py:194
 msgid "L'indirizzo deve cominciare con https://. Senza cifratura OllaDesk si collega solo a questo computer."
 msgstr "Die Adresse muss mit https:// beginnen. Ohne Verschlüsselung verbindet sich OllaDesk nur mit diesem Computer."
 
-#: olladesk/calendar_account.py:191
+#: olladesk/calendar_account.py:197
 msgid "Togli nome utente e password dall'indirizzo: vanno nei loro campi."
 msgstr "Entfernen Sie Benutzername und Passwort aus der Adresse: Sie gehören in die eigenen Felder."
 
-#: olladesk/calendar_account.py:193
+#: olladesk/calendar_account.py:199
 msgid "L'indirizzo del server non è valido."
 msgstr "Die Serveradresse ist ungültig."
 
-#: olladesk/calendar_account.py:195
+#: olladesk/calendar_account.py:201
 #, python-brace-format
 msgid "{host} rimanda a un altro server, a cui la password non è stata mandata. Scrivi l'indirizzo completo del calendario."
 msgstr "{host} verweist auf einen anderen Server, an den das Passwort nicht gesendet wurde. Geben Sie die vollständige Adresse des Kalenders ein."
 
-#: olladesk/calendar_account.py:198
+#: olladesk/calendar_account.py:204
 #, python-brace-format
 msgid "Su {host} non trovo un calendario CalDAV: controlla l'indirizzo."
 msgstr "Auf {host} wurde kein CalDAV-Kalender gefunden: Prüfen Sie die Adresse."
 
-#: olladesk/calendar_account.py:200
+#: olladesk/calendar_account.py:206
 #, python-brace-format
 msgid "{host} non ha risposto in tempo."
 msgstr "{host} hat nicht rechtzeitig geantwortet."
 
-#: olladesk/calendar_account.py:202
+#: olladesk/calendar_account.py:208
 msgid "Server non raggiungibile: controlla indirizzo e connessione."
 msgstr "Server nicht erreichbar: Prüfen Sie Adresse und Verbindung."
 
-#: olladesk/calendar_account.py:204
+#: olladesk/calendar_account.py:210
 #: olladesk/mail_account.py:206
 msgid "Prova interrotta."
 msgstr "Test abgebrochen."
 
-#: olladesk/calendar_account.py:205
+#: olladesk/calendar_account.py:211
 #, python-brace-format
 msgid "Errore del server del calendario: {err}"
 msgstr "Fehler des Kalenderservers: {err}"
 
-#: olladesk/calendar_account.py:213
+#: olladesk/calendar_account.py:219
 #, python-brace-format
 msgid "⚠ Il server Ollama è su un altro computer ({host}): gli appuntamenti che il modello legge viaggiano fino a lì."
 msgstr "⚠ Der Ollama-Server läuft auf einem anderen Computer ({host}): Die Termine, die das Modell liest, werden dorthin übertragen."
@@ -126,80 +126,84 @@ msgstr "Anderer CalDAV-Server"
 msgid "Indirizzo del server CalDAV: di solito basta il nome, altrimenti quello completo delle istruzioni del tuo servizio. OllaDesk usa solo connessioni cifrate."
 msgstr "Adresse des CalDAV-Servers: Meist genügt der Name, sonst die vollständige Adresse aus der Anleitung Ihres Dienstes. OllaDesk verwendet nur verschlüsselte Verbindungen."
 
-#: olladesk/calendar_tools.py:183
+#: olladesk/calendar_tools.py:192
 #, python-brace-format
 msgid "Quando: {start} – {end}"
 msgstr "Wann: {start} – {end}"
 
-#: olladesk/calendar_tools.py:184
+#: olladesk/calendar_tools.py:193
 #, python-brace-format
 msgid "Fuso orario: {zone}"
 msgstr "Zeitzone: {zone}"
 
-#: olladesk/calendar_tools.py:186
+#: olladesk/calendar_tools.py:195
 #, python-brace-format
 msgid "Quando: {days} (tutto il giorno)"
 msgstr "Wann: {days} (ganztägig)"
 
-#: olladesk/calendar_tools.py:193
-#: olladesk/calendar_tools.py:211
+#: olladesk/calendar_tools.py:202
+#: olladesk/calendar_tools.py:223
 #, python-brace-format
 msgid "Account: {name}"
 msgstr "Konto: {name}"
 
-#: olladesk/calendar_tools.py:193
-#: olladesk/calendar_tools.py:212
+#: olladesk/calendar_tools.py:202
+#: olladesk/calendar_tools.py:224
 #, python-brace-format
 msgid "Titolo: {title}"
 msgstr "Titel: {title}"
 
-#: olladesk/calendar_tools.py:196
+#: olladesk/calendar_tools.py:205
 msgid "⚠ Questa data è già passata."
 msgstr "⚠ Dieses Datum liegt bereits in der Vergangenheit."
 
-#: olladesk/calendar_tools.py:198
-#: olladesk/calendar_tools.py:215
+#: olladesk/calendar_tools.py:207
+#: olladesk/calendar_tools.py:227
 #, python-brace-format
 msgid "Luogo: {place}"
 msgstr "Ort: {place}"
 
-#: olladesk/calendar_tools.py:199
+#: olladesk/calendar_tools.py:208
 #, python-brace-format
 msgid "Promemoria: {when}"
 msgstr "Erinnerung: {when}"
 
-#: olladesk/calendar_tools.py:201
+#: olladesk/calendar_tools.py:210
 msgid "Promemoria: nessuno"
 msgstr "Erinnerung: keine"
 
-#: olladesk/companion.py:1015
+#: olladesk/calendar_tools.py:229
+msgid "⚠ Il testo è abbreviato: si cancella tutto l'evento."
+msgstr "⚠ Der Text ist gekürzt: Der ganze Termin wird gelöscht."
+
+#: olladesk/companion.py:1017
 msgid "nome del modello non valido"
 msgstr "ungültiger Modellname"
 
-#: olladesk/companion.py:1045
+#: olladesk/companion.py:1047
 msgid "serve Content-Type: application/octet-stream"
 msgstr "Content-Type: application/octet-stream erforderlich"
 
-#: olladesk/companion.py:1055
+#: olladesk/companion.py:1057
 #, python-brace-format
 msgid "file vuoto o più grande di {size} MB"
 msgstr "Datei leer oder größer als {size} MB"
 
-#: olladesk/companion.py:1061
+#: olladesk/companion.py:1063
 #, python-brace-format
 msgid "tipo di file non supportato: {name} (immagini, testo, PDF, documenti Office)"
 msgstr "nicht unterstützter Dateityp: {name} (Bilder, Text, PDF, Office-Dokumente)"
 
-#: olladesk/companion.py:1149
+#: olladesk/companion.py:1151
 msgid "lo stream eventi richiede GET"
 msgstr "der Ereignisstrom erfordert GET"
 
-#: olladesk/companion.py:1308
+#: olladesk/companion.py:1310
 #, python-brace-format
 msgid "porta {port} non disponibile ({error})"
 msgstr "Port {port} nicht verfügbar ({error})"
 
-#: olladesk/companion.py:1318
+#: olladesk/companion.py:1320
 #, python-brace-format
 msgid "in ascolto sulla porta {port}"
 msgstr "lauscht auf Port {port}"
@@ -222,123 +226,123 @@ msgstr "Hochladen unterbrochen"
 msgid "companion spenta durante il caricamento"
 msgstr "Companion während des Hochladens ausgeschaltet"
 
-#: olladesk/companion.py:404
+#: olladesk/companion.py:406
 msgid "occupato: il PC sta già rispondendo, riprova alla fine"
 msgstr "beschäftigt: der PC antwortet bereits, versuchen Sie es danach erneut"
 
-#: olladesk/companion.py:408
+#: olladesk/companion.py:410
 #, python-brace-format
 msgid "modello non disponibile: {model}"
 msgstr "Modell nicht verfügbar: {model}"
 
-#: olladesk/companion.py:415
+#: olladesk/companion.py:417
 msgid "conversazione inesistente: è stata eliminata sul PC?"
 msgstr "Unterhaltung nicht gefunden: wurde sie auf dem PC gelöscht?"
 
-#: olladesk/companion.py:435
+#: olladesk/companion.py:437
 msgid "nessuno scaricamento in corso"
 msgstr "kein Download aktiv"
 
-#: olladesk/companion.py:439
-#: olladesk/engine.py:594
+#: olladesk/companion.py:441
+#: olladesk/engine.py:595
 msgid "modello non installato"
 msgstr "Modell nicht installiert"
 
-#: olladesk/companion.py:792
+#: olladesk/companion.py:794
 msgid "dispositivo non abbinato"
 msgstr "Gerät nicht gekoppelt"
 
-#: olladesk/companion.py:800
+#: olladesk/companion.py:802
 msgid "OllaDesk non risponde"
 msgstr "OllaDesk antwortet nicht"
 
-#: olladesk/companion.py:802
+#: olladesk/companion.py:804
 msgid "errore interno di OllaDesk"
 msgstr "interner Fehler von OllaDesk"
 
-#: olladesk/companion.py:810
+#: olladesk/companion.py:812
 msgid "host non ammesso"
 msgstr "Host nicht erlaubt"
 
-#: olladesk/companion.py:826
+#: olladesk/companion.py:828
 msgid "file della pagina mancante"
 msgstr "Seitendatei fehlt"
 
-#: olladesk/companion.py:870
-#: olladesk/companion.py:1005
+#: olladesk/companion.py:872
+#: olladesk/companion.py:1007
 msgid "conversazione inesistente"
 msgstr "Unterhaltung nicht gefunden"
 
-#: olladesk/companion.py:874
-#: olladesk/companion.py:1026
+#: olladesk/companion.py:876
+#: olladesk/companion.py:1028
 msgid "risorsa inesistente"
 msgstr "Ressource nicht gefunden"
 
-#: olladesk/companion.py:889
+#: olladesk/companion.py:891
 msgid "serve Content-Type: application/json"
 msgstr "Content-Type: application/json erforderlich"
 
-#: olladesk/companion.py:894
-#: olladesk/companion.py:1048
+#: olladesk/companion.py:896
+#: olladesk/companion.py:1050
 msgid "serve Content-Length"
 msgstr "Content-Length erforderlich"
 
-#: olladesk/companion.py:902
+#: olladesk/companion.py:904
 msgid "richiesta troppo grande"
 msgstr "Anfrage zu groß"
 
-#: olladesk/companion.py:910
-#: olladesk/companion.py:907
+#: olladesk/companion.py:912
+#: olladesk/companion.py:909
 msgid "JSON non valido"
 msgstr "ungültiges JSON"
 
-#: olladesk/companion.py:916
+#: olladesk/companion.py:918
 msgid "codice errato o scaduto: generane uno nuovo sul PC"
 msgstr "falscher oder abgelaufener Code: erzeugen Sie auf dem PC einen neuen"
 
-#: olladesk/companion.py:932
+#: olladesk/companion.py:934
 msgid "«think» e «web» devono essere true o false"
 msgstr "„think“ und „web“ müssen true oder false sein"
 
-#: olladesk/companion.py:937
+#: olladesk/companion.py:939
 #, python-brace-format
 msgid "al massimo {max} allegati per messaggio"
 msgstr "höchstens {max} Anhänge pro Nachricht"
 
-#: olladesk/companion.py:940
+#: olladesk/companion.py:942
 msgid "lo stesso allegato compare più volte"
 msgstr "derselbe Anhang kommt mehrfach vor"
 
-#: olladesk/companion.py:944
+#: olladesk/companion.py:946
 #, python-brace-format
 msgid "messaggio vuoto o più lungo di {max} caratteri"
 msgstr "Nachricht leer oder länger als {max} Zeichen"
 
-#: olladesk/companion.py:947
+#: olladesk/companion.py:949
 msgid "modello mancante"
 msgstr "Modell fehlt"
 
-#: olladesk/companion.py:952
-#: olladesk/companion.py:975
-#: olladesk/companion.py:986
+#: olladesk/companion.py:954
+#: olladesk/companion.py:977
+#: olladesk/companion.py:988
 msgid "conversazione non valida"
 msgstr "ungültige Unterhaltung"
 
-#: olladesk/companion.py:956
+#: olladesk/companion.py:958
 msgid "allegato sconosciuto o scaduto: caricalo di nuovo"
 msgstr "unbekannter oder abgelaufener Anhang: laden Sie ihn erneut hoch"
 
-#: olladesk/companion.py:991
+#: olladesk/companion.py:993
 #, python-brace-format
 msgid "titolo vuoto o più lungo di {max} caratteri"
 msgstr "Titel leer oder länger als {max} Zeichen"
 
-#: olladesk/companion.py:997
+#: olladesk/companion.py:999
 msgid "«archived» deve essere true o false"
 msgstr "„archived“ muss true oder false sein"
 
 #: olladesk/config.py:405
-#: olladesk/engine.py:632
+#: olladesk/engine.py:633
 #: olladesk/widgets/sidebar.py:225
 #: olladesk/web/app.js:164
 #: olladesk/web/app.js:488
@@ -557,7 +561,7 @@ msgstr ""
 "\n"
 "[eine Websuche wurde in einer früheren Runde angehängt]"
 
-#: olladesk/engine.py:1004
+#: olladesk/engine.py:1005
 #, python-brace-format
 msgid "il modello «{model}» è in eliminazione"
 msgstr "das Modell „{model}“ wird gerade gelöscht"
@@ -568,12 +572,12 @@ msgstr "das Modell „{model}“ wird gerade gelöscht"
 msgid "Errore HTTP {code} dal server Ollama: {detail}"
 msgstr "HTTP-Fehler {code} vom Ollama-Server: {detail}"
 
-#: olladesk/engine.py:1041
+#: olladesk/engine.py:1042
 #, python-brace-format
 msgid "file non leggibile: {name}"
 msgstr "Datei nicht lesbar: {name}"
 
-#: olladesk/engine.py:1045
+#: olladesk/engine.py:1046
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr "Websuche übersprungen: schreiben Sie eine Frage zu den Anhängen."
 
@@ -582,7 +586,7 @@ msgstr "Websuche übersprungen: schreiben Sie eine Frage zu den Anhängen."
 msgid "Modello non trovato sul server: scaricalo con `ollama pull <modello>`."
 msgstr "Modell auf dem Server nicht gefunden: laden Sie es mit `ollama pull <modell>` herunter."
 
-#: olladesk/engine.py:1153
+#: olladesk/engine.py:1154
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
@@ -591,58 +595,58 @@ msgstr ""
 "⚠ Websuche fehlgeschlagen ({err}).\n"
 "Es wird ohne Webergebnisse fortgefahren."
 
-#: olladesk/engine.py:1179
+#: olladesk/engine.py:1180
 msgid "Allegati"
 msgstr "Anhänge"
 
-#: olladesk/engine.py:1298
-#: olladesk/engine.py:1307
+#: olladesk/engine.py:1299
+#: olladesk/engine.py:1308
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr "Anfrage kann nicht vorbereitet werden: {error}"
 
-#: olladesk/engine.py:1485
+#: olladesk/engine.py:1486
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr "Das Modell hat versucht, ein nicht verfügbares Werkzeug aufzurufen, statt zu antworten: Der Aufruf wurde aus der Antwort entfernt."
 
-#: olladesk/engine.py:1496
+#: olladesk/engine.py:1497
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr "Die Antwort hat beim Limit von {n} Tokens angehalten: Das Modell hat sich vielleicht wiederholt. Wenn Sie eine längere Antwort brauchen, erhöhen Sie „num_predict“ unter Einstellungen → Modellparameter."
 
-#: olladesk/engine.py:1636
+#: olladesk/engine.py:1637
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr "Die Websuche antwortet nicht ({count} fehlgeschlagene Versuche hintereinander): Das Modell macht ohne sie weiter."
 
-#: olladesk/engine.py:1689
+#: olladesk/engine.py:1690
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr "Die Änderungen an den Dateien können nicht rückgängig gemacht werden: {error}"
 
-#: olladesk/engine.py:570
-#: olladesk/engine.py:590
+#: olladesk/engine.py:571
+#: olladesk/engine.py:591
 msgid "OllaDesk si sta chiudendo"
 msgstr "OllaDesk wird beendet"
 
-#: olladesk/engine.py:572
+#: olladesk/engine.py:573
 msgid "nome del modello mancante"
 msgstr "Modellname fehlt"
 
-#: olladesk/engine.py:574
-#: olladesk/engine.py:592
+#: olladesk/engine.py:575
+#: olladesk/engine.py:593
 msgid "un'altra operazione sui modelli è già in corso"
 msgstr "ein anderer Modellvorgang läuft bereits"
 
-#: olladesk/engine.py:596
+#: olladesk/engine.py:597
 msgid "il PC sta rispondendo: riprova alla fine"
 msgstr "der PC antwortet gerade: versuchen Sie es danach erneut"
 
-#: olladesk/engine.py:613
+#: olladesk/engine.py:614
 msgid "scaricamento annullato"
 msgstr "Download abgebrochen"
 
-#: olladesk/engine.py:628
+#: olladesk/engine.py:629
 msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
 msgstr "⚠ Unterhaltung konnte nicht auf der Festplatte gespeichert werden: Speicher voll oder fehlende Berechtigungen?"
 
@@ -651,7 +655,7 @@ msgstr "⚠ Unterhaltung konnte nicht auf der Festplatte gespeichert werden: Spe
 msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token). Aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette, oppure riduci allegati e cronologia o inizia una nuova chat."
 msgstr "Tipp: Die Anfrage ({used} Token) überschreitet das Kontextfenster des Modells ({limit} Token). Erhöhen Sie „num_ctx“ unter Einstellungen → Modellparameter, wenn der GPU-Speicher es erlaubt, oder reduzieren Sie Anhänge und Verlauf oder beginnen Sie einen neuen Chat."
 
-#: olladesk/engine.py:821
+#: olladesk/engine.py:822
 #, python-brace-format
 msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
 msgstr "Für das Postfach «{name}» gibt es kein Passwort im Schlüsselbund: In dieser Antwort ist die E-Mail-Funktion aus."
@@ -660,12 +664,12 @@ msgstr "Für das Postfach «{name}» gibt es kein Passwort im Schlüsselbund: In
 msgid "Suggerimento: Ollama non ha mandato nulla per 10 minuti. Il modello si è probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara uno strumento: riprova, oppure prova un altro modello."
 msgstr "Tipp: Ollama hat 10 Minuten lang nichts gesendet. Das Modell hat sich wahrscheinlich in einer Wiederholung verfangen, oft beim Vorbereiten eines Werkzeugs: Versuchen Sie es erneut oder probieren Sie ein anderes Modell."
 
-#: olladesk/engine.py:832
+#: olladesk/engine.py:833
 #, python-brace-format
 msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
 msgstr "Das für diesen Chat gewählte Postfach gibt es nicht mehr: Das Standardpostfach ({name}) wird verwendet."
 
-#: olladesk/engine.py:835
+#: olladesk/engine.py:836
 #, python-brace-format
 msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
 msgstr "Das Postfach „{chosen}“ hat kein Passwort im Schlüsselbund: Das Standardpostfach ({name}) wird verwendet."
@@ -674,7 +678,7 @@ msgstr "Das Postfach „{chosen}“ hat kein Passwort im Schlüsselbund: Das Sta
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr "Tipp: starten Sie Ollama mit `ollama serve` und prüfen Sie die URL in den Einstellungen (Strg+,)."
 
-#: olladesk/engine.py:863
+#: olladesk/engine.py:864
 #, python-brace-format
 msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
 msgstr "Die laufende Antwort nutzt noch das Postfach «{used}»: «{chosen}» gilt ab der nächsten Nachricht."
@@ -1898,116 +1902,116 @@ msgstr ""
 "• einen ganzen Ordner mit den Text-, Code-, PDF- und Dokumentdateien darin.\n"
 "Die Dateien werden beim Senden gelesen; ein sehr großes Dokument wird teilweise angehängt, mit einem Hinweis."
 
-#: olladesk/widgets/calendar_settings.py:103
+#: olladesk/widgets/calendar_settings.py:104
 #: olladesk/widgets/mail_account_dialog.py:130
 msgid "Prova la connessione"
 msgstr "Verbindung testen"
 
-#: olladesk/widgets/calendar_settings.py:116
+#: olladesk/widgets/calendar_settings.py:117
 #: olladesk/widgets/mail_account_dialog.py:141
 msgid "OK"
 msgstr "OK"
 
-#: olladesk/widgets/calendar_settings.py:117
+#: olladesk/widgets/calendar_settings.py:118
 #: olladesk/widgets/mail_account_dialog.py:142
 #: olladesk/widgets/settings_dialog.py:123
 #: olladesk/web/index.html:71
 msgid "Annulla"
 msgstr "Abbrechen"
 
-#: olladesk/widgets/calendar_settings.py:144
+#: olladesk/widgets/calendar_settings.py:147
 #: olladesk/widgets/mail_account_dialog.py:109
 msgid "lascia vuoto per mantenere quella nel portachiavi"
 msgstr "leer lassen, um das im Schlüsselbund zu behalten"
 
-#: olladesk/widgets/calendar_settings.py:145
+#: olladesk/widgets/calendar_settings.py:148
 #: olladesk/widgets/mail_account_dialog.py:110
 msgid "salvata solo nel portachiavi di sistema"
 msgstr "wird nur im Systemschlüsselbund gespeichert"
 
-#: olladesk/widgets/calendar_settings.py:164
+#: olladesk/widgets/calendar_settings.py:167
 msgid "⚠ Server e nome utente sono obbligatori."
 msgstr "⚠ Server und Benutzername sind erforderlich."
 
-#: olladesk/widgets/calendar_settings.py:171
+#: olladesk/widgets/calendar_settings.py:174
 msgid "⚠ Un altro account usa già questo server con questo nome utente."
 msgstr "⚠ Ein anderes Konto verwendet diesen Server bereits mit diesem Benutzernamen."
 
-#: olladesk/widgets/calendar_settings.py:181
+#: olladesk/widgets/calendar_settings.py:184
 #: olladesk/widgets/mail_account_dialog.py:206
 msgid "⚠ Scrivi la password."
 msgstr "⚠ Geben Sie das Passwort ein."
 
-#: olladesk/widgets/calendar_settings.py:184
+#: olladesk/widgets/calendar_settings.py:187
 #: olladesk/widgets/mail_account_dialog.py:209
 #, python-brace-format
 msgid "Mi collego a {host}…"
 msgstr "Verbinde mit {host}…"
 
-#: olladesk/widgets/calendar_settings.py:203
+#: olladesk/widgets/calendar_settings.py:213
 msgid "⚠ Accesso riuscito, ma l'account non ha calendari."
 msgstr "⚠ Anmeldung erfolgreich, aber das Konto hat keine Kalender."
 
-#: olladesk/widgets/calendar_settings.py:205
+#: olladesk/widgets/calendar_settings.py:215
 #, python-brace-format
 msgid "{name} (sola lettura)"
 msgstr "{name} (nur lesen)"
 
-#: olladesk/widgets/calendar_settings.py:208
+#: olladesk/widgets/calendar_settings.py:218
 #, python-brace-format
 msgid "✓ Connessione riuscita. Calendari: {names}"
 msgstr "✓ Verbindung erfolgreich. Kalender: {names}"
 
-#: olladesk/widgets/calendar_settings.py:239
+#: olladesk/widgets/calendar_settings.py:249
 msgid "⚠ Portachiavi di sistema non disponibile: la password del calendario si salva solo lì, quindi il calendario non si può attivare. Installa il modulo Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."
 msgstr "⚠ Systemschlüsselbund nicht verfügbar: Das Kalenderpasswort wird nur dort gespeichert, daher lässt sich der Kalender nicht einschalten. Installieren Sie das Python-Modul `keyring` mit einem Schlüsselbund (KWallet, GNOME Keyring)."
 
-#: olladesk/widgets/calendar_settings.py:251
+#: olladesk/widgets/calendar_settings.py:261
 #: olladesk/widgets/settings_dialog.py:425
 msgid "Aggiungi"
 msgstr "Hinzufügen"
 
-#: olladesk/widgets/calendar_settings.py:253
+#: olladesk/widgets/calendar_settings.py:263
 #: olladesk/widgets/settings_dialog.py:427
 msgid "Modifica"
 msgstr "Bearbeiten"
 
-#: olladesk/widgets/calendar_settings.py:255
+#: olladesk/widgets/calendar_settings.py:265
 #: olladesk/widgets/settings_dialog.py:381
 #: olladesk/widgets/settings_dialog.py:429
 msgid "Rimuovi"
 msgstr "Entfernen"
 
-#: olladesk/widgets/calendar_settings.py:257
+#: olladesk/widgets/calendar_settings.py:267
 #: olladesk/widgets/settings_dialog.py:431
 msgid "Predefinito"
 msgstr "Als Standard"
 
-#: olladesk/widgets/calendar_settings.py:258
+#: olladesk/widgets/calendar_settings.py:268
 msgid "Account in cui finiscono gli eventi nuovi. Il modello legge gli appuntamenti di tutti."
 msgstr "Konto, in das neue Termine kommen. Das Modell liest die Termine aller Konten."
 
-#: olladesk/widgets/calendar_settings.py:299
+#: olladesk/widgets/calendar_settings.py:309
 #: olladesk/widgets/chat_area.py:960
 #: olladesk/widgets/settings_dialog.py:479
 msgid "predefinito"
 msgstr "Standard"
 
-#: olladesk/widgets/calendar_settings.py:301
+#: olladesk/widgets/calendar_settings.py:311
 #: olladesk/widgets/settings_dialog.py:481
 msgid "senza password"
 msgstr "ohne Passwort"
 
-#: olladesk/widgets/calendar_settings.py:312
+#: olladesk/widgets/calendar_settings.py:322
 msgid "Nessun account: aggiungine uno per usare 📅."
 msgstr "Keine Konten: Fügen Sie eines hinzu, um 📅 zu verwenden."
 
-#: olladesk/widgets/calendar_settings.py:379
+#: olladesk/widgets/calendar_settings.py:389
 #: olladesk/widgets/settings_dialog.py:614
 msgid "Portachiavi"
 msgstr "Schlüsselbund"
 
-#: olladesk/widgets/calendar_settings.py:380
+#: olladesk/widgets/calendar_settings.py:390
 #: olladesk/widgets/settings_dialog.py:615
 #, python-brace-format
 msgid "La password di questi account è rimasta nel portachiavi: {addresses}. Puoi toglierla dal programma del portachiavi."
@@ -2023,30 +2027,30 @@ msgstr "Konto hinzufügen"
 msgid "Modifica l'account"
 msgstr "Konto bearbeiten"
 
-#: olladesk/widgets/calendar_settings.py:83
+#: olladesk/widgets/calendar_settings.py:84
 msgid "facoltativo"
 msgstr "optional"
 
-#: olladesk/widgets/calendar_settings.py:89
+#: olladesk/widgets/calendar_settings.py:90
 #: olladesk/widgets/mail_account_dialog.py:112
 msgid "Servizio:"
 msgstr "Dienst:"
 
-#: olladesk/widgets/calendar_settings.py:90
+#: olladesk/widgets/calendar_settings.py:91
 #: olladesk/widgets/mail_account_dialog.py:113
 msgid "Nome:"
 msgstr "Name:"
 
-#: olladesk/widgets/calendar_settings.py:91
+#: olladesk/widgets/calendar_settings.py:92
 msgid "Server:"
 msgstr "Server:"
 
-#: olladesk/widgets/calendar_settings.py:92
+#: olladesk/widgets/calendar_settings.py:93
 #: olladesk/widgets/mail_account_dialog.py:115
 msgid "Nome utente:"
 msgstr "Benutzername:"
 
-#: olladesk/widgets/calendar_settings.py:93
+#: olladesk/widgets/calendar_settings.py:94
 #: olladesk/widgets/mail_account_dialog.py:119
 msgid "Password:"
 msgstr "Passwort:"

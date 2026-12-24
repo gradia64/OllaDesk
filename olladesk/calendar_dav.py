@@ -130,6 +130,7 @@ class Stored:
     url: str
     etag: str
     event: Event
+    cut: bool = False       # titolo, luogo o nota sono più lunghi di così
 
 
 def local_zone() -> dt.tzinfo:
@@ -227,7 +228,9 @@ class _Component:
 def _parse(text: str) -> _Component:
     root = _Component()
     stack = [root]
-    for line in re.sub(r"\r?\n[ \t]", "", text).splitlines():
+    # non splitlines: per lui anche U+2028 dentro una nota è un a capo, e il
+    # testo che segue diventerebbe un'altra proprietà
+    for line in re.split(r"\r\n|\n|\r", re.sub(r"\r?\n[ \t]", "", text)):
         p = _property(line)
         if not p:
             continue
@@ -241,6 +244,11 @@ def _parse(text: str) -> _Component:
         else:
             stack[-1].props.append(p)
     return root
+
+
+def note_text(text: str) -> str:
+    """La nota di un evento nuovo, con a capo di un solo tipo."""
+    return clean(re.sub("\r\n|[\r\x85\u2028\u2029]", "\n", text)).strip()
 
 
 def _escape(s: str) -> str:
@@ -431,7 +439,13 @@ def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
     if (set(rule) - _RULE_PARTS or freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or step < 1
             or freq == "YEARLY" and bydays and not months
             or freq == "WEEKLY" and monthdays
-            or freq in ("DAILY", "WEEKLY") and any(n for n, _ in bydays)):
+            or freq in ("DAILY", "WEEKLY") and any(n for n, _ in bydays)
+            # valori che non esistono: senza dirlo l'evento sparirebbe
+            or "COUNT" in rule and int(rule["COUNT"]) < 1
+            or not all(1 <= n <= 12 for n in months)
+            or not all(1 <= abs(n) <= 31 for n in monthdays)
+            or not all(1 <= abs(n) <= 366 for n in setpos)
+            or not all(abs(n) <= 53 for n, _ in bydays)):
         raise CalendarError("unsupported recurrence rule")
     count = int(rule["COUNT"]) if "COUNT" in rule else 0
     until = until_utc = None
@@ -504,9 +518,11 @@ def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
 _BROKEN = (CalendarError, ValueError, KeyError, IndexError, OverflowError, TypeError)
 
 
-def parse_events(text: str, lo: dt.datetime, hi: dt.datetime, local: dt.tzinfo):
+def parse_events(text: str, lo: dt.datetime, hi: dt.datetime, local: dt.tzinfo,
+                 limit: int = MAX_EVENTS, deadline: float | None = None):
     """Gli eventi di un file iCalendar fra `lo` e `hi` (con fuso), ricorrenze
-    comprese → (eventi, titoli di quelli che non si sono potuti leggere)."""
+    comprese → (eventi, titoli di quelli che non si sono potuti leggere).
+    CalendarError oltre `limit` eventi o dopo `deadline` (time.monotonic)."""
     root = _parse(text)
     zones = _Zones(root, local)
     found = [e for cal in root.sub for e in cal.sub if e.name == "VEVENT"]
@@ -529,6 +545,8 @@ def parse_events(text: str, lo: dt.datetime, hi: dt.datetime, local: dt.tzinfo):
             out += _occurrences(e, zones, lo, hi, moved)
         except _BROKEN:
             skipped.append(_title(e))
+        if len(out) > limit or deadline is not None and time.monotonic() > deadline:
+            raise CalendarError("too many events: ask for a shorter period")
     return out, skipped
 
 
@@ -608,7 +626,7 @@ def new_event(title: str, start, end=None, place: str = "", note: str = "",
     descrizione del fuso (VTIMEZONE). Niente ATTENDEE: nessun invito parte."""
     title = " ".join(clean(title).split())
     place = " ".join(clean(place).split())
-    note = clean((note or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+    note = note_text(note or "")
     if not title:
         raise CalendarError("the event needs a title")
     for value, limit, what in ((title, MAX_TITLE, "title"), (place, MAX_PLACE, "place"),
@@ -781,7 +799,9 @@ class _Session:
             "Depth": depth, "Content-Type": "application/xml; charset=utf-8"})
         if status != 207:
             raise CalendarError(f"the calendar server answered {method} with HTTP {status}")
-        if b"<!DOCTYPE" in data or b"<!ENTITY" in data:     # espansioni a catena
+        # espansioni a catena. Uno zero c'è solo in UTF-16 e UTF-32, dove la
+        # ricerca non le vedrebbe: CalDAV è in UTF-8
+        if b"<!DOCTYPE" in data or b"<!ENTITY" in data or b"\0" in data:
             raise CalendarError("the calendar server sent an invalid answer")
         try:
             return ET.fromstring(data), final
@@ -950,9 +970,7 @@ class Calendars:
         out, skipped = [], []
         deadline = time.monotonic() + EXPAND_SECONDS
         for url, text in data:
-            if len(out) > MAX_EVENTS or time.monotonic() > deadline:
-                raise CalendarError("too many events: ask for a shorter period")
-            found, bad = parse_events(text, lo, hi, local)
+            found, bad = parse_events(text, lo, hi, local, MAX_EVENTS - len(out), deadline)
             out += [replace(e, url=url) for e in found]
             skipped += bad
         if unread:
@@ -1013,7 +1031,12 @@ class Calendars:
             here = self._event_url(cal, final, r.findtext(_D + "href") or "")
             if data is None or unquote(here) != unquote(url):
                 continue
-            found = [e for c in _parse(data.text or "").sub for e in c.sub if e.name == "VEVENT"]
+            parts = [e for c in _parse(data.text or "").sub for e in c.sub if e.name != "VTIMEZONE"]
+            found = [e for e in parts if e.name == "VEVENT"]
+            if len(parts) != len(found):        # un'attività (VTODO) sparirebbe con l'evento
+                raise CalendarError("the file of this event also holds something else, such as a "
+                                    "task, that would be deleted with it: it can only be deleted in "
+                                    "the calendar program")
             if len(found) != 1 or any(found[0].get(n) for n in ("RRULE", "RDATE", "RECURRENCE-ID")):
                 raise CalendarError("this event repeats: deleting it would delete every repetition, "
                                     "so it can only be done in the calendar program")
@@ -1027,7 +1050,9 @@ class Calendars:
             etag = (tag.text or "").strip() if tag is not None else ""
             if not strong(etag):        # prima di chiedere una conferma inutile
                 raise CalendarError(NO_VERSION)
-            return Stored(url, etag, replace(events[0], url=url))
+            cut = any(len(found[0].text(name, MAX_BODY)) > limit for name, limit in (
+                ("SUMMARY", TITLE_CHARS), ("LOCATION", PLACE_CHARS), ("DESCRIPTION", NOTE_CHARS)))
+            return Stored(url, etag, replace(events[0], url=url), cut)
         raise CalendarError("this event is no longer in the calendar")
 
     def delete(self, item: Stored):

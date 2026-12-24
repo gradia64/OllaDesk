@@ -31,7 +31,7 @@ import re
 from urllib.parse import unquote
 
 from .calendar_dav import (MAX_DAYS, UTC, Account, AlreadyThere, Calendar, CalendarError,
-                           Calendars, Event, Uncertain, local_zone, new_event)
+                           Calendars, Event, Uncertain, local_zone, new_event, note_text)
 from .i18n import _, language
 from .mail import clean
 from .tools import MAX_RESULT_CHARS, Tool, ToolError
@@ -213,8 +213,9 @@ def event_preview(account: str, title: str, start, end, place: str, note: str,
     return "\n".join(lines)
 
 
-def delete_preview(account: str, e: Event, zone: dt.tzinfo) -> str:
-    """Testo della scheda di una cancellazione: l'evento com'è ora."""
+def delete_preview(account: str, e: Event, zone: dt.tzinfo, cut: bool = False) -> str:
+    """Testo della scheda di una cancellazione: l'evento com'è ora. `cut`: il
+    suo testo è più lungo di quello che si vede."""
     start, end = e.start, e.end
     if e.all_day:
         start = start.date()
@@ -224,6 +225,8 @@ def delete_preview(account: str, e: Event, zone: dt.tzinfo) -> str:
              *_when_lines(start, end, zone)]
     if e.place:
         lines.append(_("Luogo: {place}").format(place=e.place))
+    if cut:
+        lines.append(_("⚠ Il testo è abbreviato: si cancella tutto l'evento."))
     if e.note:
         lines += ["", e.note]
     return "\n".join(lines)
@@ -279,7 +282,9 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
     # salvataggi senza risposta: chi riprova usa lo stesso file, così il
     # server può dire «c'è già» invece di averne due
     unsure: dict[tuple, tuple[str, str]] = {}
-    listed: dict[str, tuple] = {}     # id → (etichetta, account, client, calendario, indirizzo)
+    # id → (etichetta, account, client, calendario, indirizzo); None se due
+    # eventi diversi hanno lo stesso id
+    listed: dict[str, tuple | None] = {}
     clients: list[tuple[str, Calendars]] = []
     broken = [f"{name}: its password is not in the system keyring" for name, _d in missing]
     home: Calendars | None = None       # il client dell'account predefinito
@@ -356,8 +361,12 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
                 continue
             read.append(label)
             rows += [(e, label) for e in got]
-            listed.update({event_id(e.url): (label, account, client, cal, e.url)
-                           for e in got if e.url})
+            for e in got:
+                if e.url:
+                    ref, row = event_id(e.url), (label, account, client, cal, e.url)
+                    old = listed.setdefault(ref, row)
+                    if old is not None and old[-1] != e.url:
+                        listed[ref] = None
             skipped += bad
         if not read:
             raise ToolError("the calendar cannot be read. " + "; ".join(errors))
@@ -412,9 +421,9 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         # come li salva new_event: la scheda mostra proprio quello
         title = " ".join(clean(str(args.get("title") or "")).split())
         place = " ".join(clean(str(args.get("place") or "")).split())
-        note = clean(str(args.get("note") or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+        note = note_text(str(args.get("note") or ""))
         if mail_source is not None and str(args.get("mail_uid") or "").strip():
-            origin = clean(mail_source(args.get("mail_uid"), args.get("mail_folder")))
+            origin = note_text(mail_source(args.get("mail_uid"), args.get("mail_folder")))
             note = f"{note}\n\n{origin}" if note else origin
         try:
             reminder = _reminder(args, start, zone)
@@ -478,6 +487,9 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         if ref not in listed:
             raise ToolError("unknown event id. Call list_events for the day of the event in this "
                             "answer and pass the id it shows for that event.")
+        if listed[ref] is None:
+            raise ToolError("two events share this id, so it is not clear which one: it can only be "
+                            "deleted in the calendar program.")
         label, account, client, cal, url = listed[ref]
         if not cal.writable:
             raise ToolError("that calendar is read-only: nothing was deleted.")
@@ -487,7 +499,7 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
             raise ToolError(f"{e}.") from None
         e = item.event
         if not confirm(Change("event_delete", e.title or "?", Path(), target=label,
-                              diff=delete_preview(account, e, zone))):
+                              diff=delete_preview(account, e, zone, item.cut))):
             raise ToolError("the user did not allow deleting this event: it is still in the "
                             "calendar. Do not try again in this answer unless the user asks.")
         try:
