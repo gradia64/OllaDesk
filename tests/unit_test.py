@@ -6135,5 +6135,306 @@ def test_mail_settings_hardening():
         secrets_store._keyring, QMessageBox.warning = old_ring, old_warn
 
 
+# ----------------------------------------------------- calendario (0.9)
+
+def _cal_refused(fn, *a, text="", **k):
+    from olladesk.calendar_dav import CalendarError
+    try:
+        fn(*a, **k)
+    except CalendarError as e:
+        assert text in str(e), e
+        return str(e)
+    raise AssertionError(f"doveva essere rifiutato: {text}")
+
+
+def test_calendar_server_address():
+    """Basta il nome del server; in chiaro solo verso questo computer."""
+    from olladesk.calendar_dav import Account, server_url
+    assert server_url(" cloud.example.org ") == "https://cloud.example.org/"
+    assert server_url("https://x.org:8443/dav?a=1#b") == "https://x.org:8443/dav"
+    assert server_url("http://127.0.0.1:5232") == "http://127.0.0.1:5232/"
+    _cal_refused(server_url, "http://cloud.example.org", text="https://")
+    _cal_refused(server_url, "ftp://127.0.0.1", text="https://")
+    _cal_refused(server_url, "https://anna:pw@x.org", text="user name or password")
+    for bad in ("", "https://", "https://x.org:porta", "due parole"):
+        _cal_refused(server_url, bad, text="not valid")
+    assert "segreta" not in repr(Account("https://x.org", "anna", "segreta"))
+
+
+def test_calendar_discovery_and_redirects():
+    """Scoperta dei calendari dal solo nome del server, come con Nextcloud, e
+    password mai mandata a un altro host."""
+    from olladesk import calendar_dav as cd
+    from fake_caldav import PASSWORD, USER, FakeCalDav
+    srv, other = FakeCalDav(), FakeCalDav()
+    try:
+        cals = cd.Calendars(cd.Account(srv.url, USER, PASSWORD))
+        got = cals.list()
+        assert [(c.name, c.writable) for c in got] == [
+            ("Città e casa", True), ("festivi", False), ("Semplice", True)], got
+        assert srv.requests[0][1] == "/.well-known/caldav"
+        assert "/" not in [p for _, p, _ in srv.requests]      # lì risponde 401
+        n = len(srv.requests)
+        cals.list()
+        assert len(srv.requests) == n                          # già noti
+        # password sbagliata: errore fisso, mai il testo del server
+        try:
+            cd.Calendars(cd.Account(srv.url, USER, "no")).list()
+        except cd.LoginRefused as e:
+            assert "app-pw" not in str(e)
+        else:
+            raise AssertionError("accettata")
+        # rinvio a un altro server (qui: un'altra porta)
+        srv.redirect = other.url
+        full = cd.Calendars(cd.Account(srv.url + "remote.php/dav/", USER, PASSWORD))
+        assert len(full.list()) == 3                           # indirizzo completo: niente rinvio
+        _cal_refused(cd.Calendars(cd.Account(srv.url + "x/../", USER, PASSWORD))._s._request,
+                     "PROPFIND", srv.url + ".well-known/caldav", "", {}, text="another address")
+        assert not other.requests
+        srv.redirect = "/.well-known/caldav"
+        _cal_refused(cals._s._request, "PROPFIND", srv.url + ".well-known/caldav", "", {},
+                     text="too many times")
+    finally:
+        srv.close()
+        other.close()
+    join = cd._Session._join
+    # Nextcloud dietro un proxy: http:// verso sé stesso resta https
+    assert join("https://x.org/a", "http://x.org/dav/") == "https://x.org/dav/"
+    assert join("https://x.org:8443/a", "http://x.org/dav/") == "https://x.org:8443/dav/"
+    assert join("https://x.org/a", "http://altro.org/") == "http://altro.org/"   # poi rifiutato
+    s = cd._Session(cd.Account("https://x.org", "a", "b"))
+    _cal_refused(s._request, "PROPFIND", "http://altro.org/", "", {}, text="https://")
+    _cal_refused(s._request, "PROPFIND", "https://altro.org/", "", {}, text="another address")
+    _cal_refused(s.read, "DELETE", "https://x.org/", "", "0", text="not allowed")
+
+
+def test_calendar_events_and_recurrences():
+    """Eventi singoli, di un giorno intero, ricorrenti, spostati ed esclusi,
+    fusi di Outlook; quelli illeggibili si dicono."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from olladesk import calendar_dav as cd
+    from fake_caldav import HOME, PASSWORD, USER, FakeCalDav, ics, vevent
+    rome = ZoneInfo("Europe/Rome")
+    outlook = ["BEGIN:VTIMEZONE", "TZID:W. Europe Standard Time",
+               "BEGIN:STANDARD", "DTSTART:16010101T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100",
+               "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10", "END:STANDARD",
+               "BEGIN:DAYLIGHT", "DTSTART:16010101T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200",
+               "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3", "END:DAYLIGHT", "END:VTIMEZONE"]
+    srv = FakeCalDav()
+    box = HOME + "personale/"
+    try:
+        srv.files = {
+            box + "a.ics": ics(
+                *vevent("pal", "SUMMARY:Palestra", "DTSTART;TZID=Europe/Rome:20260901T190000",
+                        "DTEND;TZID=Europe/Rome:20260901T200000", "RRULE:FREQ=WEEKLY;BYDAY=TU,TH",
+                        "EXDATE;TZID=Europe/Rome:20270107T190000"),
+                *vevent("pal", "SUMMARY:Palestra spostata", "RECURRENCE-ID;TZID=Europe/Rome:20270112T190000",
+                        "DTSTART;TZID=Europe/Rome:20270113T080000", "DURATION:PT1H")),
+            box + "b.ics": ics(*vevent("comp", "SUMMARY:Compleanno", "DTSTART;VALUE=DATE:19900125",
+                                       "RRULE:FREQ=YEARLY")),
+            box + "c.ics": ics(*outlook, *vevent(
+                "out", 'SUMMARY;X="a:b;c":Riunione\\, sala\u202e 2', "LOCATION:Via Po\\, 1",
+                "DESCRIPTION:uno\\ndue\\; t", " re", "DTSTART;TZID=W. Europe Standard Time:20270118T100000",
+                "DURATION:PT45M")),
+            box + "d.ics": ics(*vevent("strano", "SUMMARY:Ogni ora", "DTSTART:20270101T100000Z",
+                                       "RRULE:FREQ=HOURLY")),
+            box + "e.ics": ics(*vevent("fuori", "SUMMARY:Marzo", "DTSTART:20270301T100000Z")),
+            box + "f.ics": ics(*vevent("notte", "SUMMARY:Turno", "DTSTART;TZID=Europe/Rome:20261231T220000",
+                                       "DTEND;TZID=Europe/Rome:20270101T060000")),
+            box + "g.ics": ics(*vevent("fuso", "SUMMARY:Marte", "DTSTART;TZID=Marte:20270110T100000")),
+        }
+        cals = cd.Calendars(cd.Account(srv.url, USER, PASSWORD))
+        cal = cals.list()[0]
+        lo, hi = dt.datetime(2027, 1, 1, tzinfo=rome), dt.datetime(2027, 2, 1, tzinfo=rome)
+        found, skipped = cals.events(cal, lo, hi, rome)
+        assert [(e.start.strftime("%d %H:%M"), e.title) for e in found] == [
+            ("31 22:00", "Turno"), ("05 19:00", "Palestra"), ("13 08:00", "Palestra spostata"),
+            ("14 19:00", "Palestra"), ("18 10:00", "Riunione, sala 2"), ("19 19:00", "Palestra"),
+            ("21 19:00", "Palestra"), ("25 00:00", "Compleanno"), ("26 19:00", "Palestra"),
+            ("28 19:00", "Palestra")], found
+        assert sorted(skipped) == ["Marte", "Ogni ora"]
+        meet = next(e for e in found if e.uid == "out")
+        assert (meet.place, meet.note, meet.end - meet.start) == ("Via Po, 1", "uno\ndue; tre", dt.timedelta(minutes=45))
+        assert next(e for e in found if e.uid == "comp").all_day
+        # d'estate lo stesso fuso di Outlook vale due ore
+        srv.files = {box + "c.ics": ics(*outlook, *vevent(
+            "out", "SUMMARY:Estate", "DTSTART;TZID=W. Europe Standard Time:20270712T100000"))}
+        srv.refuse_expand = True            # server senza espansione: si ripiega
+        found, _ = cals.events(cal, dt.datetime(2027, 7, 1, tzinfo=rome), dt.datetime(2027, 8, 1, tzinfo=rome), rome)
+        assert [e.start.isoformat() for e in found] == ["2027-07-12T10:00:00+02:00"]
+        assert set(srv.methods()) == {"PROPFIND", "REPORT"}
+        _cal_refused(cals.events, cal, lo, lo, rome, text="period")
+        _cal_refused(cals.events, cal, lo, lo + dt.timedelta(days=500), rome, text="period")
+        _cal_refused(cals.events, cal, lo.replace(tzinfo=None), hi, rome, text="time zone")
+    finally:
+        srv.close()
+
+
+def test_calendar_recurrence_rules():
+    """Le regole più usate, il cambio dell'ora e quelle che non si sanno fare."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from olladesk.calendar_dav import parse_events, recur
+    from fake_caldav import ics, vevent
+    start = dt.datetime(2027, 1, 29, 9)
+
+    def days(rule, lo=start, hi=dt.datetime(2027, 6, 30)):
+        return [t.strftime("%m-%d") for t in recur(start, rule, lo, hi)]
+    assert days("FREQ=DAILY;INTERVAL=10;COUNT=3") == ["01-29", "02-08", "02-18"]
+    assert days("FREQ=DAILY;COUNT=3", lo=dt.datetime(2027, 1, 31)) == ["01-31"]
+    assert days("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;UNTIL=20270226T090000") == [
+        "01-29", "02-08", "02-12", "02-22", "02-26"]
+    assert days("FREQ=MONTHLY") == ["01-29", "03-29", "04-29", "05-29", "06-29"]     # febbraio no
+    assert days("FREQ=MONTHLY;BYDAY=-1FR") == ["01-29", "02-26", "03-26", "04-30", "05-28", "06-25"]
+    assert days("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=2") == ["01-29", "02-26"]
+    assert days("FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20270331") == ["01-31", "02-28", "03-31"]
+    assert days("FREQ=YEARLY;BYMONTH=2;BYDAY=2TU") == ["02-09"]
+    # da secoli prima: si parte vicino al periodo chiesto
+    old = dt.datetime(1601, 1, 1, 9)
+    assert len(recur(old, "FREQ=DAILY", start, start + dt.timedelta(days=6))) == 7
+    for rule in ("FREQ=HOURLY", "FREQ=DAILY;INTERVAL=0", "FREQ=YEARLY;BYWEEKNO=20", "",
+                 "FREQ=YEARLY;BYDAY=20MO", "FREQ=WEEKLY;BYDAY=2MO"):
+        _cal_refused(recur, start, rule, start, start, text="unsupported")
+    # mai una fine silenziosa: troppi passi è un errore
+    _cal_refused(recur, old, "FREQ=DAILY;COUNT=9999999", start, start, text="too long")
+    # stessa ora locale prima e dopo il cambio, anche con UNTIL in UTC
+    rome = ZoneInfo("Europe/Rome")
+    text = ics(*vevent("x", "SUMMARY:Lezione", "DTSTART;TZID=Europe/Rome:20270322T180000", "DURATION:PT1H",
+                       "RRULE:FREQ=WEEKLY;UNTIL=20270405T160000Z"))
+    got, bad = parse_events(text, dt.datetime(2027, 3, 1, tzinfo=rome), dt.datetime(2027, 5, 1, tzinfo=rome), rome)
+    assert [e.start.isoformat() for e in got] == [
+        "2027-03-22T18:00:00+01:00", "2027-03-29T18:00:00+02:00", "2027-04-05T18:00:00+02:00"] and not bad
+
+
+def test_calendar_new_event():
+    """Scrittura: solo eventi nuovi, mai sopra uno esistente, testo integro."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from olladesk import calendar_dav as cd
+    from fake_caldav import PASSWORD, USER, FakeCalDav
+    rome = ZoneInfo("Europe/Rome")
+    title = "Dentista; dott.ssa Città, 2° piano \\ «prova» " + "è" * 60
+    uid, text = cd.new_event(title + "\r\nATTENDEE:mailto:x@y.it", dt.datetime(2027, 7, 14, 15, 30, tzinfo=rome),
+                             place="Via Po, 1", note="riga 1\r\nEND:VEVENT\nfine;", reminder=60)
+    assert max(len(x.encode()) for x in text.split("\r\n")) <= 75
+    assert "DTSTART:20270714T133000Z" in text and "DTEND:20270714T143000Z" in text and "TRIGGER:-PT60M" in text
+    assert "\r\nATTENDEE" not in text and text.count("\r\nEND:VEVENT") == 1    # niente righe infilate
+    day_uid, day = cd.new_event("Bolletta", dt.date(2027, 1, 30), dt.date(2027, 1, 31), reminder=-540)
+    assert "DTSTART;VALUE=DATE:20270130" in day and "DTEND;VALUE=DATE:20270201" in day and "TRIGGER:PT540M" in day
+    noon = dt.datetime(2027, 1, 1, 12, tzinfo=rome)
+    for args, kw, why in (((" \n", noon), {}, "title"), (("x" * 201, noon), {}, "too long"),
+                          (("x", noon.replace(tzinfo=None)), {}, "time zone"),
+                          (("x", noon, noon), {}, "ends before"), (("x", noon, dt.date(2027, 1, 2)), {}, "both"),
+                          (("x", dt.date(2027, 1, 2), dt.date(2027, 1, 1)), {}, "ends before"),
+                          (("x", noon), {"reminder": 999999}, "reminder"),
+                          (("x", noon), {"note": "n" * 5001}, "too long")):
+        _cal_refused(cd.new_event, *args, text=why, **kw)
+    srv = FakeCalDav()
+    try:
+        cals = cd.Calendars(cd.Account(srv.url, USER, PASSWORD))
+        cal = cals.list()[0]
+        cals.add(cal, uid, text)
+        cals.add(cal, day_uid, day)
+        method, path, head = srv.requests[-1]
+        assert (method, head["If-None-Match"]) == ("PUT", "*") and path.startswith("/remote.php/dav/calendars/anna/personale/")
+        found, _ = cals.events(cal, dt.datetime(2027, 1, 1, tzinfo=rome), dt.datetime(2027, 12, 31, tzinfo=rome), rome)
+        bill, dentist = found
+        assert (bill.start.day, bill.all_day, bill.end - bill.start) == (30, True, dt.timedelta(days=2))
+        assert dentist.title == title + " ATTENDEE:mailto:x@y.it" and dentist.start.hour == 15
+        assert dentist.note == "riga 1\nEND:VEVENT\nfine;"
+        before = dict(srv.files)
+        _cal_refused(cals.add, cal, uid, text.replace("Dentista", "Altro"), text="already")
+        assert srv.files == before
+        srv.put_status = 403
+        _cal_refused(cals.add, cal, "n1@x", text, text="read-only")
+        srv.put_status = 507
+        _cal_refused(cals.add, cal, "n1@x", text, text="HTTP 507")
+        # risposta persa dopo il salvataggio: non si dice né sì né no
+        srv.put_status, srv.drop_put = 0, True
+        _cal_refused(cals.add, cal, "n2@x", text, text="may or may not")
+        assert set(srv.methods()) == {"PROPFIND", "REPORT", "PUT"}
+    finally:
+        srv.close()
+    # mai partito: di certo non salvato
+    _cal_refused(cals.add, cal, "n3@x", text, text="was not saved")
+
+
+def test_calendar_hostile_server_and_stop():
+    """Risposte enormi o costruite apposta, e Stop durante l'handshake TLS."""
+    import datetime as dt
+    import socket
+    import threading
+    import time
+
+    from olladesk import calendar_dav as cd
+    from fake_caldav import PASSWORD, USER, FakeCalDav, ics, vevent
+    utc = dt.timezone.utc
+    lo, hi = dt.datetime(2027, 1, 1, tzinfo=utc), dt.datetime(2027, 2, 1, tzinfo=utc)
+    srv, old = FakeCalDav(), cd.MAX_BODY
+    try:
+        cals = cd.Calendars(cd.Account(srv.url, USER, PASSWORD))
+        cal = cals.list()[0]
+        srv.body = b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'
+        _cal_refused(cals.events, cal, lo, hi, utc, text="invalid answer")
+        srv.body = b"<non chiuso"
+        _cal_refused(cals.events, cal, lo, hi, utc, text="invalid answer")
+        cd.MAX_BODY, srv.body = 1000, b"x" * 2000
+        _cal_refused(cals.events, cal, lo, hi, utc, text="too large")
+    finally:
+        cd.MAX_BODY = old
+        srv.close()
+    t = time.monotonic()
+    evil = ics("SUMMARY;" + "a=b," * 200_000, 'X;A="' + ";:" * 200_000, "BEGIN:VEVENT\r\n" * 20_000,
+               *vevent("x", "SUMMARY:" + "\u200b" * 1000 + "ok" * 5000, "DTSTART:20270110T100000Z",
+                       "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31", "RDATE:20270112T100000Z,rotta"))
+    found, skipped = cd.parse_events(evil, lo, hi, utc)
+    assert not found and len(skipped) == 1 and len(skipped[0]) <= cd.TITLE_CHARS + 1, (found, skipped)
+    assert time.monotonic() - t < 5
+
+    quiet = socket.socket()
+    quiet.bind(("127.0.0.1", 0))
+    quiet.listen(1)
+    cals = cd.Calendars(cd.Account(f"https://127.0.0.1:{quiet.getsockname()[1]}/", "a", "b"))
+    got = {}
+
+    def go():
+        try:
+            cals.list()
+        except cd.CalendarError as e:
+            got["err"] = str(e)
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    conn, _ = quiet.accept()
+    try:
+        time.sleep(0.2)
+        cals.abort()
+        th.join(3)
+        assert not th.is_alive() and got["err"] == "stopped", got
+    finally:
+        conn.close()
+        quiet.close()
+
+
+def test_calendar_local_zone():
+    """Il fuso del PC con le sue regole, non lo scostamento di oggi."""
+    import datetime as dt
+
+    from olladesk.calendar_dav import local_zone
+    old = os.environ.get("TZ")
+    try:
+        os.environ["TZ"] = "Europe/Rome"
+        z = local_zone()
+        assert {dt.datetime(2027, m, 1, tzinfo=z).utcoffset() for m in (1, 7)} == {
+            dt.timedelta(hours=1), dt.timedelta(hours=2)}
+        os.environ["TZ"] = "Non/Esiste"
+        assert dt.datetime(2027, 1, 1, tzinfo=local_zone()).utcoffset() is not None
+    finally:
+        os.environ.pop("TZ") if old is None else os.environ.update(TZ=old)
+
+
 if __name__ == "__main__":
     sys.exit(main())

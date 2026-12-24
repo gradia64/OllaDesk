@@ -375,6 +375,7 @@ olladesk/
   command_tools.py          run_command : commandes du shell avec confirmation, Stop et limite de temps
   mail.py                   messagerie IMAP : lecture (EXAMINE, BODY.PEEK) et brouillons (APPEND), Gmail
   mail_tools.py             outils search_mail, read_mail, read_mail_attachment, list_mail_folders, mark_mail_read et save_mail_draft
+  calendar_dav.py           calendrier CalDAV : lecture des événements et création de nouveaux (bibliothèque standard seulement)
   mail_account.py           compte depuis les paramètres, modèles prêts, erreurs expliquées
   document.py               documents (.pdf, .docx, .odt) à partir du Markdown pour write_document
   spreadsheet.py            feuilles de calcul (.xlsx, .ods) pour write_spreadsheet, bibliothèque standard seule

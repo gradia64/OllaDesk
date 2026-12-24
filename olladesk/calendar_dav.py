@@ -1,0 +1,833 @@
+"""Calendario via CalDAV, per i tool del calendario.
+
+Solo libreria standard. Si leggono gli eventi di un intervallo di date e si
+creano eventi nuovi; quelli che esistono non si modificano né si cancellano:
+- le letture passano da `_Session.read`, che accetta solo PROPFIND e REPORT;
+- l'unica scrittura è il PUT di `Calendars.add`, sempre con
+  ``If-None-Match: *``: se l'evento esiste già il server rifiuta.
+
+La password viaggia solo su HTTPS (in chiaro solo verso questo computer) e
+solo verso il server configurato: un rinvio verso un altro host si rifiuta.
+Un rinvio a ``http://`` dello stesso host (Nextcloud dietro un proxy) resta
+su HTTPS.
+
+Le ricorrenze le espande il server (``expand``); se non lo fa, `recur`.
+Una regola che `recur` non conosce finisce fra gli eventi saltati, col
+titolo: mai un appuntamento perso in silenzio.
+
+Il testo degli eventi può venire da terzi (inviti): chi lo usa lo passa al
+modello come dato non fidato, come per la posta.
+"""
+from __future__ import annotations
+
+import base64
+import calendar
+import datetime as dt
+import http.client
+import os
+import re
+import socket
+import ssl
+import threading
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from urllib.parse import quote, unquote, urljoin, urlsplit
+from zoneinfo import ZoneInfo
+
+from .mail import LOOPBACK, clean
+
+TIMEOUT = 20                  # secondi di silenzio del server, poi si rinuncia
+MAX_REQUEST_SECONDS = 60      # e in tutto per una richiesta
+MAX_BODY = 8_000_000          # byte di una risposta
+MAX_REDIRECTS = 4
+MAX_CALENDARS = 50
+MAX_DAYS = 400                # ampiezza dell'intervallo richiesto
+MAX_EVENTS = 2000             # eventi letti da un calendario
+EXPAND_SECONDS = 10.0         # per interpretare la risposta
+MAX_STEPS = 50_000            # passi di una ricorrenza con COUNT
+TITLE_CHARS = 200
+PLACE_CHARS = 200
+NOTE_CHARS = 2000             # nota di un evento letto
+MAX_TITLE = 200               # di un evento nuovo
+MAX_PLACE = 300
+MAX_NOTE = 5000
+MAX_REMINDER = 4 * 7 * 24 * 60    # minuti prima dell'inizio
+MIN_REMINDER = -24 * 60           # dopo l'inizio: «alle 9 del giorno stesso»
+
+READ_METHODS = frozenset({"PROPFIND", "REPORT"})
+UTC = dt.timezone.utc
+_CAL_NS = "urn:ietf:params:xml:ns:caldav"
+_D, _C = "{DAV:}", "{" + _CAL_NS + "}"
+
+
+class CalendarError(Exception):
+    """Errore del calendario, con un testo in inglese che il modello legge."""
+
+
+class LoginRefused(CalendarError):
+    """Il server ha risposto, ma non accetta questo utente con questa password."""
+
+
+@dataclass(frozen=True)
+class Account:
+    """Un account CalDAV. La password arriva dal portachiavi."""
+
+    url: str
+    username: str
+    password: str = field(repr=False, default="")
+
+
+@dataclass(frozen=True)
+class Calendar:
+    url: str
+    name: str
+    writable: bool
+
+
+@dataclass(frozen=True)
+class Event:
+    """Un evento, con gli orari nel fuso richiesto. Se `all_day`, `end` è la
+    mezzanotte che chiude l'ultimo giorno."""
+
+    start: dt.datetime
+    end: dt.datetime
+    all_day: bool
+    title: str
+    place: str = ""
+    note: str = ""
+    status: str = ""
+    uid: str = ""
+
+
+def local_zone() -> dt.tzinfo:
+    """Il fuso di questo computer, con le sue regole.
+
+    Non lo scostamento di oggi (``astimezone().tzinfo``): un appuntamento
+    dopo il cambio dell'ora sarebbe sbagliato di un'ora."""
+    names = [os.environ.get("TZ", "").lstrip(":")]
+    names.append(os.path.realpath("/etc/localtime").partition("zoneinfo/")[2])
+    for name in names:
+        try:
+            if name:
+                return ZoneInfo(name)
+        except (KeyError, ValueError, OSError):
+            pass
+    try:
+        with open("/etc/localtime", "rb") as f:
+            return ZoneInfo.from_file(f)
+    except (ValueError, OSError):
+        return dt.datetime.now().astimezone().tzinfo
+
+
+def server_url(text: str) -> str:
+    """L'indirizzo scritto dall'utente, completo. Basta il nome del server."""
+    text = (text or "").strip()
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        u = urlsplit(text)
+        host, _ = u.hostname, u.port
+    except ValueError:
+        host = None
+    if not host or re.search(r"\s", text):
+        raise CalendarError("the calendar server address is not valid")
+    if u.username is not None or u.password is not None:
+        raise CalendarError("the calendar server address must not contain a user name or password")
+    _check_scheme(u)
+    return u._replace(path=u.path or "/", query="", fragment="").geturl()
+
+
+def _check_scheme(u):
+    if u.scheme != "https" and not (u.scheme == "http" and u.hostname in LOOPBACK):
+        raise CalendarError("the calendar server address must start with https://")
+
+
+def _origin(u) -> tuple[str, int]:
+    return (u.hostname or "").lower(), u.port or (443 if u.scheme == "https" else 80)
+
+
+# ---------------------------------------------------------------- iCalendar
+
+def _property(line: str):
+    """«NOME;PAR=val;PAR="v:v":valore» → (nome, parametri, valore), o None.
+
+    Un passaggio solo, senza espressioni regolari: il testo è di terzi e una
+    riga costruita apposta non deve bloccare la lettura."""
+    parts, begin, quoted = [], 0, False
+    for i, ch in enumerate(line):
+        if ch == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch in ";:":
+            parts.append(line[begin:i])
+            begin = i + 1
+            if ch == ":":
+                break
+    else:
+        return None
+    params = {}
+    for p in parts[1:]:
+        key, _, value = p.partition("=")
+        params[key.strip().upper()] = value.strip().strip('"')
+    return parts[0].strip().upper(), params, line[begin:]
+
+
+class _Component:
+    def __init__(self, name: str = ""):
+        self.name, self.props, self.sub = name, [], []
+
+    def get(self, name: str):
+        return next((p for p in self.props if p[0] == name), None)
+
+    def all(self, name: str) -> list:
+        return [p for p in self.props if p[0] == name]
+
+    def text(self, name: str, limit: int) -> str:
+        p = self.get(name)
+        if not p:
+            return ""
+        s = clean(re.sub(r"\\(.)", lambda m: "\n" if m[1] in "nN" else m[1], p[2])).strip()
+        return s if len(s) <= limit else s[:limit].rstrip() + "…"
+
+
+def _parse(text: str) -> _Component:
+    root = _Component()
+    stack = [root]
+    for line in re.sub(r"\r?\n[ \t]", "", text).splitlines():
+        p = _property(line)
+        if not p:
+            continue
+        if p[0] == "BEGIN":
+            c = _Component(p[2].strip().upper())
+            stack[-1].sub.append(c)
+            stack.append(c)
+        elif p[0] == "END":
+            if len(stack) > 1:
+                stack.pop()
+        else:
+            stack[-1].props.append(p)
+    return root
+
+
+def _escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _fold(line: str) -> str:
+    """Righe di al più 75 byte, senza spezzare un carattere UTF-8."""
+    out, cur, size = [], "", 0
+    for ch in line:
+        n = len(ch.encode("utf-8"))
+        if size + n > 75:
+            out.append(cur)
+            cur, size = " ", 1
+        cur += ch
+        size += n
+    return "\r\n".join([*out, cur])
+
+
+def _stamp(value: str) -> dt.datetime:
+    return dt.datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+
+
+def _when(p, value: str = ""):
+    """(ora senza fuso, TZID | "UTC" | None, giorno intero)."""
+    v = (value or p[2]).strip()
+    if p[1].get("VALUE", "").upper() == "DATE" or re.fullmatch(r"\d{8}", v):
+        return dt.datetime.strptime(v[:8], "%Y%m%d"), None, True
+    return _stamp(v), ("UTC" if v.split("/")[0].endswith("Z") else p[1].get("TZID")), False
+
+
+_DURATION = re.compile(r"([+-]?)P(?:(\d{1,6})W)?(?:(\d{1,6})D)?"
+                       r"(?:T(?:(\d{1,8})H)?(?:(\d{1,8})M)?(?:(\d{1,9})S)?)?")
+
+
+def _duration(s: str) -> dt.timedelta:
+    m = _DURATION.fullmatch(s.strip())
+    if not m:
+        raise CalendarError("invalid duration")
+    w, d, h, mi, se = (int(x or 0) for x in m.groups()[1:])
+    out = dt.timedelta(weeks=w, days=d, hours=h, minutes=mi, seconds=se)
+    return -out if m[1] == "-" else out
+
+
+def _offset(s: str) -> dt.timedelta:
+    m = re.fullmatch(r"([+-])(\d\d)(\d\d)(\d\d)?", s.strip())
+    if not m:
+        raise CalendarError("invalid time zone offset")
+    d = dt.timedelta(hours=int(m[2]), minutes=int(m[3]), seconds=int(m[4] or 0))
+    return -d if m[1] == "-" else d
+
+
+class _Zones:
+    """Fusi orari di un file. I nomi IANA li risolve zoneinfo; per gli altri
+    («W. Europe Standard Time» di Outlook) si usa la descrizione nel file."""
+
+    def __init__(self, root: _Component, local: dt.tzinfo):
+        self.local = local
+        self.described = {z.get("TZID")[2]: z for cal in root.sub for z in cal.sub
+                          if z.name == "VTIMEZONE" and z.get("TZID")}
+        self.known: dict = {}
+
+    def _named(self, tzid: str):
+        if tzid not in self.known:
+            zone = None
+            # anche «/mozilla.org/20050126_1/Europe/Rome»
+            for name in (tzid, "/".join(tzid.split("/")[-2:])):
+                try:
+                    zone = ZoneInfo(name)
+                    break
+                except (KeyError, ValueError, OSError):
+                    pass
+            self.known[tzid] = zone
+        return self.known[tzid]
+
+    def attach(self, naive: dt.datetime, tzid) -> dt.datetime:
+        if tzid == "UTC":
+            return naive.replace(tzinfo=UTC)
+        if not tzid:
+            return naive.replace(tzinfo=self.local)     # giorno intero o ora «fluttuante»
+        zone = self._named(tzid)
+        if zone is not None:
+            return naive.replace(tzinfo=zone)
+        if tzid in self.described:
+            return naive.replace(tzinfo=dt.timezone(self._described_offset(tzid, naive)))
+        raise CalendarError("unknown time zone")
+
+    def _described_offset(self, tzid: str, naive: dt.datetime) -> dt.timedelta:
+        best = first = None
+        for s in self.described[tzid].sub:
+            if not (s.get("DTSTART") and s.get("TZOFFSETTO")):
+                continue
+            off = _offset(s.get("TZOFFSETTO")[2])
+            first = off if first is None else first
+            begin = _stamp(s.get("DTSTART")[2])
+            times = [begin]
+            if s.get("RRULE"):
+                times = recur(begin, s.get("RRULE")[2], naive - dt.timedelta(days=800), naive)
+            for t in times:
+                if t <= naive and (best is None or t > best[0]):
+                    best = (t, off)
+        if first is None:
+            raise CalendarError("unknown time zone")
+        return best[1] if best else first
+
+
+# --------------------------------------------------------------- ricorrenze
+
+_DAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+_RULE_PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMONTHDAY", "BYMONTH",
+               "BYSETPOS", "WKST"}
+
+
+def _month_days(y: int, m: int, monthdays, bydays, default: int) -> list[int]:
+    last = calendar.monthrange(y, m)[1]
+    days = None
+    if monthdays:
+        days = {n if n > 0 else last + 1 + n for n in monthdays}
+    if bydays:
+        pick = set()
+        first = calendar.weekday(y, m, 1)
+        for n, wd in bydays:
+            same = list(range(1 + (wd - first) % 7, last + 1, 7))
+            if n == 0:
+                pick.update(same)
+            elif abs(n) <= len(same):
+                pick.add(same[n - 1 if n > 0 else n])
+        days = pick if days is None else days & pick
+    if days is None:
+        days = {default}
+    return sorted(d for d in days if 1 <= d <= last)
+
+
+def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
+          zone: dt.tzinfo | None = None) -> list[dt.datetime]:
+    """Le occorrenze della regola fra `lo` e `hi`, estremi compresi.
+
+    Ore senza fuso, quelle dell'evento; `zone` serve a un UNTIL in UTC.
+    CalendarError se la regola usa parti che non conosciamo."""
+    rule = dict(x.split("=", 1) for x in text.upper().replace(" ", "").split(";") if "=" in x)
+    freq = rule.get("FREQ")
+    step = int(rule.get("INTERVAL", 1))
+    numbers = {k: [int(x) for x in rule.get(k, "").split(",") if x]
+               for k in ("BYMONTHDAY", "BYMONTH", "BYSETPOS")}
+    monthdays, months, setpos = numbers["BYMONTHDAY"], set(numbers["BYMONTH"]), numbers["BYSETPOS"]
+    bydays = [(int(x[:-2] or 0), _DAYS[x[-2:]]) for x in rule.get("BYDAY", "").split(",") if x]
+    weekdays = {wd for _, wd in bydays}
+    if (set(rule) - _RULE_PARTS or freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or step < 1
+            or freq == "YEARLY" and bydays and not months
+            or freq == "WEEKLY" and monthdays
+            or freq in ("DAILY", "WEEKLY") and any(n for n, _ in bydays)):
+        raise CalendarError("unsupported recurrence rule")
+    count = int(rule["COUNT"]) if "COUNT" in rule else 0
+    until = None
+    if "UNTIL" in rule:
+        u = rule["UNTIL"]
+        if len(u) == 8:
+            until = dt.datetime.strptime(u, "%Y%m%d") + dt.timedelta(days=1, seconds=-1)
+        else:
+            until = _stamp(u)
+            if u.endswith("Z") and zone:
+                until = until.replace(tzinfo=UTC).astimezone(zone).replace(tzinfo=None)
+    wkst = _DAYS[rule.get("WKST", "MO")]
+    week = start - dt.timedelta(days=(start.weekday() - wkst) % 7)
+
+    i = 0
+    if not count and lo > start:    # senza COUNT si parte vicino a `lo`
+        gap = {"DAILY": (lo - start).days, "WEEKLY": (lo - week).days // 7,
+               "MONTHLY": (lo.year - start.year) * 12 + lo.month - start.month,
+               "YEARLY": lo.year - start.year}[freq]
+        i = max(0, gap // step - 1)
+    out, seen, limit = [], 0, i + MAX_STEPS
+    while True:
+        if i >= limit:
+            raise CalendarError("recurrence rule too long")
+        try:
+            if freq == "DAILY":
+                first = start + dt.timedelta(days=i * step)
+                group = [first] if (
+                    (not months or first.month in months) and (not weekdays or first.weekday() in weekdays)
+                    and (not monthdays or first.day in _month_days(first.year, first.month, monthdays, None, 0))
+                ) else []
+            elif freq == "WEEKLY":
+                first = week + dt.timedelta(weeks=i * step)
+                group = [t for t in (first + dt.timedelta(days=k) for k in range(7))
+                         if t.weekday() in (weekdays or {start.weekday()})
+                         and (not months or t.month in months)]
+            else:
+                if freq == "MONTHLY":
+                    n = start.month - 1 + i * step
+                    pairs = [(start.year + n // 12, n % 12 + 1)]
+                else:
+                    pairs = [(start.year + i * step, m) for m in
+                             sorted(months) or (range(1, 13) if monthdays else [start.month])]
+                first = start.replace(year=pairs[0][0], month=pairs[0][1], day=1)
+                group = [start.replace(year=y, month=m, day=d) for y, m in pairs
+                         if not months or m in months
+                         for d in _month_days(y, m, monthdays, bydays, start.day)]
+        except (OverflowError, ValueError):     # oltre l'anno 9999
+            return out
+        i += 1
+        if setpos:
+            group = sorted({group[p - 1 if p > 0 else p] for p in setpos if p and abs(p) <= len(group)})
+        for t in group:
+            if t < start:
+                continue
+            seen += 1
+            if until and t > until or count and seen > count or t > hi:
+                return out
+            if t >= lo:
+                out.append(t)
+        if first > hi or until and first > until:
+            return out
+
+
+_BROKEN = (CalendarError, ValueError, KeyError, IndexError, OverflowError, TypeError)
+
+
+def parse_events(text: str, lo: dt.datetime, hi: dt.datetime, local: dt.tzinfo):
+    """Gli eventi di un file iCalendar fra `lo` e `hi` (con fuso), ricorrenze
+    comprese → (eventi, titoli di quelli che non si sono potuti leggere)."""
+    root = _parse(text)
+    zones = _Zones(root, local)
+    found = [e for cal in root.sub for e in cal.sub if e.name == "VEVENT"]
+    moved: dict[str, set] = {}      # occorrenze spostate: hanno un VEVENT loro
+    for e in found:
+        try:
+            if e.get("RECURRENCE-ID"):
+                t, tz, _ = _when(e.get("RECURRENCE-ID"))
+                moved.setdefault(e.text("UID", 300), set()).add(zones.attach(t, tz).astimezone(UTC))
+        except _BROKEN:
+            pass
+    out, skipped = [], []
+    for e in found:
+        try:
+            out += _occurrences(e, zones, lo, hi, moved)
+        except _BROKEN:
+            skipped.append(" ".join(e.text("SUMMARY", TITLE_CHARS).split()) or "(no title)")
+    return out, skipped
+
+
+def _occurrences(e: _Component, zones: _Zones, lo, hi, moved) -> list[Event]:
+    if not e.get("DTSTART"):
+        raise CalendarError("event without a start")
+    naive, tz, all_day = _when(e.get("DTSTART"))
+    begin = zones.attach(naive, tz)
+    if e.get("DTEND"):
+        end, end_tz, _ = _when(e.get("DTEND"))
+        length = end - naive if end_tz == tz else zones.attach(end, end_tz) - begin
+    elif e.get("DURATION"):
+        length = _duration(e.get("DURATION")[2])
+    else:
+        length = dt.timedelta(days=1 if all_day else 0)
+    length = max(length, dt.timedelta(0))
+    uid = e.text("UID", 300)
+    starts, skip = [naive], set()
+    if not e.get("RECURRENCE-ID"):
+        if e.get("RRULE"):
+            a = lo.astimezone(begin.tzinfo).replace(tzinfo=None) - length - dt.timedelta(days=1)
+            b = hi.astimezone(begin.tzinfo).replace(tzinfo=None) + dt.timedelta(days=1)
+            starts = [t for p in e.all("RRULE") for t in recur(naive, p[2], a, b, begin.tzinfo)]
+            skip |= moved.get(uid, set())
+        for p in e.all("RDATE"):
+            for v in p[2].split(","):
+                t, other, _ = _when(p, v)
+                starts.append(t if other == tz else
+                              zones.attach(t, other).astimezone(begin.tzinfo).replace(tzinfo=None))
+        for p in e.all("EXDATE"):
+            for v in p[2].split(","):
+                t, other, _ = _when(p, v)
+                skip.add(zones.attach(t, other).astimezone(UTC))
+    out = []
+    for t in sorted(set(starts)):
+        s, f = zones.attach(t, tz), zones.attach(t + length, tz)
+        if s.astimezone(UTC) in skip or not (s < hi and (f > lo or s >= lo)):
+            continue
+        out.append(Event(
+            start=s.astimezone(zones.local), end=f.astimezone(zones.local), all_day=all_day,
+            title=" ".join(e.text("SUMMARY", TITLE_CHARS).split()),
+            place=" ".join(e.text("LOCATION", PLACE_CHARS).split()),
+            note=e.text("DESCRIPTION", NOTE_CHARS), status=e.text("STATUS", 20).upper(), uid=uid))
+    return out
+
+
+def new_event(title: str, start, end=None, place: str = "", note: str = "",
+              reminder: int | None = None) -> tuple[str, str]:
+    """Un evento nuovo → (uid, iCalendar).
+
+    `start` una data = giorno intero, e `end` è l'ultimo giorno compreso.
+    Con un orario serve il fuso, e senza `end` dura un'ora. `reminder`:
+    minuti prima dell'inizio (negativi = dopo).
+
+    Gli orari si scrivono in UTC: un evento singolo non ha bisogno della
+    descrizione del fuso (VTIMEZONE). Niente ATTENDEE: nessun invito parte."""
+    title = " ".join(clean(title).split())
+    place = " ".join(clean(place).split())
+    note = clean((note or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+    if not title:
+        raise CalendarError("the event needs a title")
+    for value, limit, what in ((title, MAX_TITLE, "title"), (place, MAX_PLACE, "place"),
+                               (note, MAX_NOTE, "note")):
+        if len(value) > limit:
+            raise CalendarError(f"the {what} is too long (max {limit} characters)")
+    all_day = not isinstance(start, dt.datetime)
+    if end is not None and isinstance(end, dt.datetime) == all_day:
+        raise CalendarError("start and end must be both dates or both times")
+    if all_day:
+        last = end or start
+        if last < start:
+            raise CalendarError("the event ends before it starts")
+        # in iCalendar la fine di un giorno intero è esclusa
+        times = [f"DTSTART;VALUE=DATE:{start:%Y%m%d}",
+                 f"DTEND;VALUE=DATE:{last + dt.timedelta(days=1):%Y%m%d}"]
+    else:
+        if start.tzinfo is None or end is not None and end.tzinfo is None:
+            raise CalendarError("the time zone is missing")
+        start = start.astimezone(UTC)
+        end = end.astimezone(UTC) if end else start + dt.timedelta(hours=1)
+        if end <= start:
+            raise CalendarError("the event ends before it starts")
+        times = [f"DTSTART:{start:%Y%m%dT%H%M%SZ}", f"DTEND:{end:%Y%m%dT%H%M%SZ}"]
+    uid = f"{uuid.uuid4()}@olladesk"
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//OllaDesk//OllaDesk//EN", "BEGIN:VEVENT",
+             f"UID:{uid}", f"DTSTAMP:{dt.datetime.now(UTC):%Y%m%dT%H%M%SZ}", *times,
+             "SUMMARY:" + _escape(title)]
+    if place:
+        lines.append("LOCATION:" + _escape(place))
+    if note:
+        lines.append("DESCRIPTION:" + _escape(note))
+    if reminder is not None:
+        if not MIN_REMINDER <= reminder <= MAX_REMINDER:
+            raise CalendarError("the reminder is too far from the event")
+        lines += ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + _escape(title),
+                  f"TRIGGER:{'-' if reminder >= 0 else ''}PT{abs(reminder)}M", "END:VALARM"]
+    lines += ["END:VEVENT", "END:VCALENDAR"]
+    return uid, "\r\n".join(map(_fold, lines)) + "\r\n"
+
+
+# ------------------------------------------------------------------- CalDAV
+
+class _Session:
+    """Richieste HTTP verso il solo server dell'account."""
+
+    def __init__(self, account: Account):
+        self.url = server_url(account.url)
+        self._origin = _origin(urlsplit(self.url))
+        token = f"{account.username}:{account.password}".encode("utf-8")
+        self._auth = "Basic " + base64.b64encode(token).decode("ascii")
+        self._lock = threading.Lock()
+        self._sock = None
+        self._stopped = False
+        self.sent = False       # la richiesta è partita: l'esito può essere ignoto
+
+    def abort(self):
+        """Interrompe la richiesta in corso, da un altro thread (Stop)."""
+        with self._lock:
+            self._stopped = True
+            self._shut()
+
+    def _shut(self):
+        if self._sock is not None:
+            try:
+                # direttamente sul socket: SSLSocket.shutdown toglierebbe lo
+                # strato TLS mentre l'altro thread lo sta usando
+                socket.socket.shutdown(self._sock, socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def _register(self, sock):
+        with self._lock:
+            self._sock = sock
+            if self._stopped and sock is not None:
+                self._shut()
+
+    def _connect(self, u):
+        host, port = _origin(u)
+        sock = socket.create_connection((host, port), timeout=TIMEOUT)
+        self._register(sock)
+        if u.scheme == "https":
+            # handshake a parte: così Stop trova già il socket e lo chiude
+            sock = ssl.create_default_context().wrap_socket(
+                sock, server_hostname=host, do_handshake_on_connect=False)
+            self._register(sock)
+            sock.do_handshake()
+        conn = http.client.HTTPConnection(host, port)
+        conn.default_port = 443 if u.scheme == "https" else 80      # per l'intestazione Host
+        conn.sock = sock
+        return conn
+
+    def _once(self, method: str, u, body: bytes, headers: dict):
+        late = threading.Event()
+
+        def expire():
+            late.set()
+            with self._lock:
+                self._shut()
+        timer = threading.Timer(MAX_REQUEST_SECONDS, expire)
+        timer.daemon = True
+        timer.start()
+        conn = None
+        path = quote(unquote(u.path or "/"), safe="/@:+~!$&'()*,;=")
+        try:
+            if self._stopped:
+                raise OSError
+            conn = self._connect(u)
+            self.sent = True
+            conn.request(method, path, body, {"Authorization": self._auth,
+                                              "User-Agent": "OllaDesk", **headers})
+            r = conn.getresponse()
+            data = r.read(MAX_BODY + 1)
+            if late.is_set() or self._stopped:      # chiuso a metà: dati monchi
+                raise OSError
+            return r.status, r.getheader("Location") or "", data
+        except ssl.SSLCertVerificationError as e:
+            raise CalendarError("the certificate of the calendar server is not valid") from e
+        except (OSError, http.client.HTTPException, UnicodeError) as e:
+            if self._stopped:
+                raise CalendarError("stopped") from e
+            if late.is_set() or isinstance(e, TimeoutError):
+                raise CalendarError("the calendar server did not answer in time") from e
+            raise CalendarError("could not connect to the calendar server") from e
+        finally:
+            timer.cancel()
+            sock, _ = self._sock, self._register(None)
+            for c in (conn, sock):
+                if c is not None:
+                    c.close()
+
+    def _request(self, method: str, url: str, body: str, headers: dict):
+        for _ in range(MAX_REDIRECTS + 1):
+            u = urlsplit(url)
+            _check_scheme(u)
+            if _origin(u) != self._origin:
+                raise CalendarError(f"the calendar server points to another address ({clean(u.netloc)[:100]}): "
+                                    "the password was not sent there")
+            status, location, data = self._once(method, u, body.encode("utf-8"), headers)
+            if status in (301, 302, 307, 308) and location:
+                url = self._join(url, location)
+                continue
+            if status == 401:
+                raise LoginRefused("the calendar server refused the user name or password")
+            if len(data) > MAX_BODY:
+                raise CalendarError("the answer of the calendar server is too large")
+            return status, data, url
+        raise CalendarError("the calendar server redirects too many times")
+
+    @staticmethod
+    def _join(url: str, target: str) -> str:
+        """`target` rispetto a `url`. Da HTTPS non si scende a HTTP: Nextcloud
+        dietro un proxy scrive http:// nei rinvii verso sé stesso."""
+        try:
+            old, new = urlsplit(url), urlsplit(urljoin(url, target.strip()))
+            _ = new.port
+        except ValueError as e:
+            raise CalendarError("the calendar server sent an invalid address") from e
+        if old.scheme == "https" and new.scheme == "http" and new.hostname == old.hostname:
+            new = new._replace(scheme="https", netloc=old.netloc)
+        return new.geturl()
+
+    def read(self, method: str, url: str, body: str, depth: str):
+        """Una lettura → (XML, indirizzo finale)."""
+        if method not in READ_METHODS:
+            raise CalendarError(f"method not allowed: {method}")
+        status, data, final = self._request(method, url, body, {
+            "Depth": depth, "Content-Type": "application/xml; charset=utf-8"})
+        if status != 207:
+            raise CalendarError(f"the calendar server answered {method} with HTTP {status}")
+        if b"<!DOCTYPE" in data or b"<!ENTITY" in data:     # espansioni a catena
+            raise CalendarError("the calendar server sent an invalid answer")
+        try:
+            return ET.fromstring(data), final
+        except (ET.ParseError, ValueError, LookupError) as e:
+            raise CalendarError("the calendar server sent an invalid answer") from e
+
+    def create(self, url: str, body: str) -> int:
+        """L'unica scrittura: un file che non esiste ancora."""
+        self.sent = False
+        return self._request("PUT", url, body, {
+            "Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*"})[0]
+
+
+def _propfind(*names: str) -> str:
+    return (f'<d:propfind xmlns:d="DAV:" xmlns:c="{_CAL_NS}"><d:prop>'
+            + "".join(f"<{n}/>" for n in names) + "</d:prop></d:propfind>")
+
+
+def _props(response) -> dict:
+    """Le proprietà trovate di una risposta. Quelle mancanti arrivano vuote in
+    un blocco a parte con stato 404, e non contano."""
+    out = {}
+    for ps in response.iter(_D + "propstat"):
+        if " 200" in (ps.findtext(_D + "status") or " 200"):
+            for prop in ps.findall(_D + "prop"):
+                out.update({p.tag: p for p in prop})
+    return out
+
+
+class Calendars:
+    """I calendari di un account."""
+
+    def __init__(self, account: Account):
+        self._s = _Session(account)
+        self._found: list[Calendar] | None = None
+
+    def abort(self):
+        self._s.abort()
+
+    def _href(self, url: str, name: str) -> str:
+        root, final = self._s.read("PROPFIND", url, _propfind(name), "0")
+        prefix, tag = name.split(":")
+        for r in root.iter(_D + "response"):
+            p = _props(r).get((_D if prefix == "d" else _C) + tag)
+            href = p.findtext(_D + "href") if p is not None else None
+            if href:
+                return self._s._join(final, href)
+        return ""
+
+    def list(self) -> list[Calendar]:
+        """I calendari che contengono eventi (non le liste di attività)."""
+        if self._found is not None:
+            return self._found
+        base = self._s.url
+        tries = [base, urljoin(base, "/.well-known/caldav")]
+        if urlsplit(base).path == "/":
+            # solo il nome del server: prima l'indirizzo standard. Nextcloud
+            # risponde 401 su «/» anche con una password per app giusta
+            tries.reverse()
+        principal, error = "", None
+        for url in tries:
+            try:
+                principal = self._href(url, "d:current-user-principal")
+            except LoginRefused:
+                raise
+            except CalendarError as e:
+                if self._s._stopped:
+                    raise
+                error = error or e
+            if principal:
+                break
+        if not principal:
+            raise error or CalendarError("no CalDAV calendar at this address")
+        home = self._href(principal, "c:calendar-home-set") or principal
+        root, final = self._s.read("PROPFIND", home, _propfind(
+            "d:resourcetype", "d:displayname", "c:supported-calendar-component-set",
+            "d:current-user-privilege-set"), "1")
+        out = []
+        for r in root.iter(_D + "response"):
+            props = _props(r)
+            kind, href = props.get(_D + "resourcetype"), r.findtext(_D + "href")
+            if kind is None or kind.find(_C + "calendar") is None or not href:
+                continue
+            comps = props.get(_C + "supported-calendar-component-set")
+            names = [c.get("name", "").upper() for c in comps] if comps is not None else []
+            if names and "VEVENT" not in names:
+                continue
+            rights = props.get(_D + "current-user-privilege-set")
+            tags = {p.tag for p in rights.iter()} if rights is not None else {_D + "write"}
+            url = self._s._join(final, href)
+            name = props.get(_D + "displayname")
+            name = " ".join(clean((name.text if name is not None else "") or "").split())
+            out.append(Calendar(url, name[:100] or clean(unquote(url.rstrip("/").rsplit("/", 1)[-1])),
+                                bool(tags & {_D + "write", _D + "bind", _D + "all"})))
+        self._found = out[:MAX_CALENDARS]
+        return self._found
+
+    def events(self, cal: Calendar, lo: dt.datetime, hi: dt.datetime,
+               local: dt.tzinfo | None = None) -> tuple[list[Event], list[str]]:
+        """Gli eventi fra `lo` e `hi` (con fuso), in ordine → (eventi, titoli
+        di quelli che non si sono potuti leggere)."""
+        if lo.tzinfo is None or hi.tzinfo is None:
+            raise CalendarError("the time zone is missing")
+        if not dt.timedelta(0) < hi - lo <= dt.timedelta(days=MAX_DAYS):
+            raise CalendarError(f"the period must be between 1 and {MAX_DAYS} days")
+        local = local or local_zone()
+        try:
+            root = self._query(cal, lo, hi, expand=True)
+        except LoginRefused:
+            raise
+        except CalendarError:
+            if self._s._stopped:
+                raise
+            root = self._query(cal, lo, hi, expand=False)     # server senza `expand`
+        out, skipped = [], []
+        deadline = time.monotonic() + EXPAND_SECONDS
+        for node in root.iter(_C + "calendar-data"):
+            if len(out) > MAX_EVENTS or time.monotonic() > deadline:
+                raise CalendarError("too many events: ask for a shorter period")
+            found, bad = parse_events(node.text or "", lo, hi, local)
+            out += found
+            skipped += bad
+        return sorted(out, key=lambda e: (e.start, e.title)), skipped
+
+    def _query(self, cal: Calendar, lo, hi, expand: bool):
+        a, b = (f"{t.astimezone(UTC):%Y%m%dT%H%M%SZ}" for t in (lo, hi))
+        data = f'<c:calendar-data><c:expand start="{a}" end="{b}"/></c:calendar-data>' if expand \
+            else "<c:calendar-data/>"
+        body = (f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{_CAL_NS}"><d:prop>{data}</d:prop>'
+                '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'
+                f'<c:time-range start="{a}" end="{b}"/>'
+                "</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>")
+        return self._s.read("REPORT", cal.url, body, "1")[0]
+
+    def add(self, cal: Calendar, uid: str, text: str):
+        """Salva un evento di `new_event`. Da chiamare solo dopo la conferma
+        dell'utente. Non sovrascrive mai un evento esistente."""
+        url = cal.url.rstrip("/") + "/" + quote(uid.split("@")[0], safe="") + ".ics"
+        try:
+            status = self._s.create(url, text)
+        except LoginRefused:
+            raise
+        except CalendarError as e:
+            if not self._s.sent:
+                raise CalendarError(f"{e}. The event was not saved") from e
+            raise CalendarError(f"{e}. The event may or may not have been saved: "
+                                "the user should check the calendar") from e
+        if status == 412:
+            raise CalendarError("this event is already in the calendar")
+        if status == 403:
+            raise CalendarError("the calendar is read-only: the event was not saved")
+        if status not in (200, 201, 204):
+            raise CalendarError(f"the event was not saved: the server answered HTTP {status}")
