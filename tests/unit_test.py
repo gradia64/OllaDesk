@@ -6038,6 +6038,17 @@ def test_mail_server_limits():
     mail.html_to_text("<" * 200_000)
     mail.html_to_text("<script" * 60_000)
     assert time.monotonic() - t0 < 3
+    mail.html_to_text("<!--" * 60_000)
+    # commenti: via per intero, comprese le condizioni per Outlook
+    for src, want in (
+            ("<!-- <b>nascosto</b> --><p>Ciao</p>", "Ciao"),
+            ("<!--[if gte mso 9]><xml><o:PixelsPerInch>96</o:PixelsPerInch></xml><![endif]-->Ciao", "Ciao"),
+            ("<!--[if mso]><table><tr><td><![endif]--><p>Ciao</p><!--[if mso]></td><![endif]-->", "Ciao"),
+            ("<!--[if !mso]><!--><p>Ciao</p><!--<![endif]-->", "Ciao"),
+            ("a<!-->b<!--->c", "a b c"),
+            ("<style><!-- p{} --></style>Ciao<!-- fine", "Ciao fine"),
+            ("<script>var a = '<!--';</script>Ciao", "Ciao")):
+        assert mail.html_to_text(src) == want, (src, mail.html_to_text(src))
     assert mail.html_to_text("a<style>x</style><b>b</b><script>c</script >d") == "a b d"
 
 

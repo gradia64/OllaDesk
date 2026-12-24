@@ -178,20 +178,27 @@ def message_date(msg) -> dt.datetime | None:
 
 
 def _drop_blocks(s: str) -> str:
-    """Toglie script, style e head col contenuto. Un solo passaggio: una mail
+    """Toglie script, style, head e commenti col contenuto. I commenti vanno
+    tolti interi e non come tag: «<!-- <b>x</b> -->» lascerebbe nel testo «<!--»
+    e parole che chi apre la mail non vede (le condizioni per Outlook,
+    «<!--[if mso]>…<![endif]-->», sono in quasi tutte le newsletter). Un solo passaggio: una mail
     con migliaia di «<script» mai chiusi non deve bloccare la lettura."""
     out, pos, unclosed = [], 0, set()
-    for m in re.finditer(r"(?i)<(script|style|head)\b", s):
+    for m in re.finditer(r"(?i)<(!--|(?:script|style|head)\b)", s):
         tag = m.group(1).lower()
         if m.start() < pos or tag in unclosed:
             continue
-        end = re.compile(rf"(?i)</{tag}\s{{0,20}}>").search(s, m.end())
+        if tag == "!--":        # «<!-->» è un commento vuoto, già chiuso
+            end = re.compile(r"--!?>").search(s, m.start() + 2)
+        else:
+            end = re.compile(rf"(?i)</{tag}\s{{0,20}}>").search(s, m.end())
         if end is None:
             unclosed.add(tag)
             continue
         out += [s[pos:m.start()], " "]
         pos = end.end()
-    return "".join(out) + s[pos:]
+    # un commento mai chiuso (mail tagliata a metà): via il segno, resta il testo
+    return "".join(out) + s[pos:].replace("<!--", " ")
 
 
 def html_to_text(s: str) -> str:
