@@ -99,9 +99,38 @@ HELP_SECTIONS = (
         "• una cartella intera, con i file di testo, codice, PDF e documenti che contiene.\n"
         "I file si leggono al momento dell'invio; un documento molto grande viene allegato in parte, con un avviso.")),
     (N_("Ricerca web"), N_(
-        "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. "
-        "Il servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in "
+        "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. Con "
+        "gli strumenti accesi è il modello a decidere che cosa cercare e quali pagine leggere. Il"
+        " servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in "
         "Impostazioni → Ricerca web; le fonti compaiono sotto la risposta.")),
+    (N_("Strumenti: file e comandi"), N_(
+        "La chiave inglese nell'input compare con i modelli che usano gli strumenti. Per ogni "
+        "conversazione sceglie che cosa può fare il modello con le cartelle e i file allegati:\n"
+        "• «Solo lettura»: elencare, leggere e cercare nei file;\n"
+        "• «Scrivere file»: anche creare e modificare file di testo, fogli di calcolo e "
+        "documenti;\n"
+        "• «Accesso completo»: anche spostare, rinominare, mettere nel cestino ed eseguire "
+        "comandi.\n"
+        "Modifiche e comandi aspettano la tua conferma nella conversazione. «Annulla le "
+        "modifiche» sotto la risposta rimette a posto i file, ma non gli effetti di un comando.")),
+    (N_("Posta"), N_(
+        "Aggiungi un account in Impostazioni → Posta, poi accendi la busta nell'input: vale per "
+        "quella conversazione e serve un modello che usa gli strumenti.\n"
+        "• Il modello cerca e legge le mail e gli allegati di testo, PDF e documenti. Per "
+        "esempio: «Cosa devo pagare questa settimana?»\n"
+        "• Con la tua conferma salva una bozza di risposta o segna una mail come letta. Non "
+        "invia, non sposta e non cancella nulla: la bozza la mandi tu dal tuo programma di posta.\n"
+        "• Con più account, la freccia accanto alla busta sceglie la casella.")),
+    (N_("Calendario"), N_(
+        "Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in "
+        "Impostazioni → Calendario, poi accendi il calendario nell'input, come per la posta.\n"
+        "• Chiedi gli impegni di un periodo: «Che impegni ho sabato?»\n"
+        "• Con la tua conferma il modello aggiunge un evento, con il promemoria se lo chiedi, o "
+        "ne cancella uno. La cancellazione non si può annullare da OllaDesk.\n"
+        "• Con la busta e il calendario accesi insieme può segnare una scadenza trovata in una "
+        "mail.\n"
+        "• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si "
+        "ripetono e quelli con invitati si cancellano dal programma del calendario.")),
     (N_("Ragionamento"), N_(
         "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano "
         "(badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, "
@@ -113,15 +142,22 @@ HELP_SECTIONS = (
     (N_("Companion web: OllaDesk dal telefono"), N_(
         "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla "
         "stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le "
-        "conversazioni sono le stesse del PC.")),
+        "conversazioni sono le stesse del PC. Modifiche ai file, comandi, bozze ed eventi si "
+        "confermano solo dal PC.")),
     (N_("Modelli e parametri"), N_(
         "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, "
         "finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale "
         "si scrivono il prompt di sistema e quanti messaggi precedenti inviare.")),
     (N_("Se qualcosa non va"), N_(
-        "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
-        "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del "
-        "modello o riduci allegati e messaggi inviati.\n"
+        "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del "
+        "server.\n"
+        "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del"
+        " modello o riduci allegati e messaggi inviati.\n"
+        "• Mancano la chiave inglese, la busta o il calendario: scegli un modello che usa gli "
+        "strumenti (badge con la chiave inglese accanto al modello); per posta e calendario serve"
+        " anche un account nelle Impostazioni.\n"
+        "• Posta o calendario rifiutano la password: con la verifica in due passaggi serve una "
+        "password per app, che si crea nelle impostazioni di quel servizio.\n"
         "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema».")),
 )
 

@@ -2160,6 +2160,9 @@ def test_about_info_and_help():
     assert all(url.startswith("https://github.com/gradia64/OllaDesk") for _l, url in about.LINKS)
     assert about.HELP_SECTIONS and all(t and body for t, body in about.HELP_SECTIONS)
     assert ("F1", "Questo aiuto") in about.SHORTCUTS
+    # le funzioni con un pulsante nell'input hanno la loro sezione
+    assert {"Ricerca web", "Strumenti: file e comandi", "Posta", "Calendario",
+            "Ragionamento"} <= {t for t, _body in about.HELP_SECTIONS}
     assert about.install_label("rpm") == "pacchetto .rpm" and about.install_label("deb") == "pacchetto .deb"
 
 

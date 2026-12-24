@@ -126,49 +126,49 @@ msgstr "Anderer CalDAV-Server"
 msgid "Indirizzo del server CalDAV: di solito basta il nome, altrimenti quello completo delle istruzioni del tuo servizio. OllaDesk usa solo connessioni cifrate."
 msgstr "Adresse des CalDAV-Servers: Meist genügt der Name, sonst die vollständige Adresse aus der Anleitung Ihres Dienstes. OllaDesk verwendet nur verschlüsselte Verbindungen."
 
-#: olladesk/calendar_tools.py:181
+#: olladesk/calendar_tools.py:183
 #, python-brace-format
 msgid "Quando: {start} – {end}"
 msgstr "Wann: {start} – {end}"
 
-#: olladesk/calendar_tools.py:182
+#: olladesk/calendar_tools.py:184
 #, python-brace-format
 msgid "Fuso orario: {zone}"
 msgstr "Zeitzone: {zone}"
 
-#: olladesk/calendar_tools.py:184
+#: olladesk/calendar_tools.py:186
 #, python-brace-format
 msgid "Quando: {days} (tutto il giorno)"
 msgstr "Wann: {days} (ganztägig)"
 
-#: olladesk/calendar_tools.py:191
-#: olladesk/calendar_tools.py:209
+#: olladesk/calendar_tools.py:193
+#: olladesk/calendar_tools.py:211
 #, python-brace-format
 msgid "Account: {name}"
 msgstr "Konto: {name}"
 
-#: olladesk/calendar_tools.py:191
-#: olladesk/calendar_tools.py:210
+#: olladesk/calendar_tools.py:193
+#: olladesk/calendar_tools.py:212
 #, python-brace-format
 msgid "Titolo: {title}"
 msgstr "Titel: {title}"
 
-#: olladesk/calendar_tools.py:194
+#: olladesk/calendar_tools.py:196
 msgid "⚠ Questa data è già passata."
 msgstr "⚠ Dieses Datum liegt bereits in der Vergangenheit."
 
-#: olladesk/calendar_tools.py:196
-#: olladesk/calendar_tools.py:213
+#: olladesk/calendar_tools.py:198
+#: olladesk/calendar_tools.py:215
 #, python-brace-format
 msgid "Luogo: {place}"
 msgstr "Ort: {place}"
 
-#: olladesk/calendar_tools.py:197
+#: olladesk/calendar_tools.py:199
 #, python-brace-format
 msgid "Promemoria: {when}"
 msgstr "Erinnerung: {when}"
 
-#: olladesk/calendar_tools.py:199
+#: olladesk/calendar_tools.py:201
 msgid "Promemoria: nessuno"
 msgstr "Erinnerung: keine"
 
@@ -1635,8 +1635,8 @@ msgid "{main} non ha risposto ({error}): risultati da {spare}, il provider di ri
 msgstr "{main} hat nicht geantwortet ({error}): Ergebnisse von {spare}, dem Ersatzanbieter."
 
 #: olladesk/widgets/about.py:101
-msgid "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. Il servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in Impostazioni → Ricerca web; le fonti compaiono sotto la risposta."
-msgstr "Der Globus im Eingabefeld hängt der nächsten Nachricht die Ergebnisse einer Online-Suche an. Der Dienst (DuckDuckGo, Ollama Cloud oder eine eigene SearXNG-Instanz) wird in Einstellungen → Websuche gewählt; die Quellen erscheinen unter der Antwort."
+msgid "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. Con gli strumenti accesi è il modello a decidere che cosa cercare e quali pagine leggere. Il servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in Impostazioni → Ricerca web; le fonti compaiono sotto la risposta."
+msgstr "Der Globus im Eingabefeld hängt der nächsten Nachricht die Ergebnisse einer Online-Suche an. Bei eingeschalteten Werkzeugen entscheidet das Modell selbst, wonach es sucht und welche Seiten es liest. Der Dienst (DuckDuckGo, Ollama Cloud oder eine eigene SearXNG-Instanz) wird in Einstellungen → Websuche gewählt; die Quellen erscheinen unter der Antwort."
 
 #: olladesk/widgets/about.py:101
 #: olladesk/widgets/settings_dialog.py:312
@@ -1645,19 +1645,77 @@ msgstr "Der Globus im Eingabefeld hängt der nächsten Nachricht die Ergebnisse 
 msgid "Ricerca web"
 msgstr "Websuche"
 
-#: olladesk/widgets/about.py:105
+#: olladesk/widgets/about.py:106
+msgid ""
+"La chiave inglese nell'input compare con i modelli che usano gli strumenti. Per ogni conversazione sceglie che cosa può fare il modello con le cartelle e i file allegati:\n"
+"• «Solo lettura»: elencare, leggere e cercare nei file;\n"
+"• «Scrivere file»: anche creare e modificare file di testo, fogli di calcolo e documenti;\n"
+"• «Accesso completo»: anche spostare, rinominare, mettere nel cestino ed eseguire comandi.\n"
+"Modifiche e comandi aspettano la tua conferma nella conversazione. «Annulla le modifiche» sotto la risposta rimette a posto i file, ma non gli effetti di un comando."
+msgstr ""
+"Der Schraubenschlüssel im Eingabefeld erscheint bei Modellen, die Werkzeuge verwenden. Er legt für jede Unterhaltung fest, was das Modell mit den angehängten Ordnern und Dateien tun darf:\n"
+"• «Nur lesen»: Dateien auflisten, lesen und durchsuchen;\n"
+"• «Dateien schreiben»: außerdem Textdateien, Tabellen und Dokumente anlegen und ändern;\n"
+"• «Vollzugriff»: außerdem verschieben, umbenennen, in den Papierkorb legen und Befehle ausführen.\n"
+"Änderungen und Befehle warten in der Unterhaltung auf Ihre Bestätigung. «Änderungen rückgängig machen» unter der Antwort stellt die Dateien wieder her, nicht aber die Folgen eines Befehls."
+
+#: olladesk/widgets/about.py:106
+msgid "Strumenti: file e comandi"
+msgstr "Werkzeuge: Dateien und Befehle"
+
+#: olladesk/widgets/about.py:116
+msgid ""
+"Aggiungi un account in Impostazioni → Posta, poi accendi la busta nell'input: vale per quella conversazione e serve un modello che usa gli strumenti.\n"
+"• Il modello cerca e legge le mail e gli allegati di testo, PDF e documenti. Per esempio: «Cosa devo pagare questa settimana?»\n"
+"• Con la tua conferma salva una bozza di risposta o segna una mail come letta. Non invia, non sposta e non cancella nulla: la bozza la mandi tu dal tuo programma di posta.\n"
+"• Con più account, la freccia accanto alla busta sceglie la casella."
+msgstr ""
+"Fügen Sie in Einstellungen → E-Mail ein Konto hinzu und schalten Sie dann den Umschlag im Eingabefeld ein: Er gilt für diese Unterhaltung und braucht ein Modell, das Werkzeuge verwendet.\n"
+"• Das Modell sucht und liest E-Mails und deren Anhänge (Text, PDF, Dokumente). Zum Beispiel: «Was muss ich diese Woche bezahlen?»\n"
+"• Mit Ihrer Bestätigung speichert es einen Antwortentwurf oder markiert eine E-Mail als gelesen. Es sendet, verschiebt und löscht nichts: Den Entwurf senden Sie selbst aus Ihrem E-Mail-Programm.\n"
+"• Bei mehreren Konten wählt der Pfeil neben dem Umschlag das Postfach."
+
+#: olladesk/widgets/about.py:116
+#: olladesk/widgets/settings_dialog.py:405
+#: olladesk/widgets/settings_dialog.py:104
+#: olladesk/web/app.js:728
+msgid "Posta"
+msgstr "E-Mail"
+
+#: olladesk/widgets/about.py:124
+msgid ""
+"Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in Impostazioni → Calendario, poi accendi il calendario nell'input, come per la posta.\n"
+"• Chiedi gli impegni di un periodo: «Che impegni ho sabato?»\n"
+"• Con la tua conferma il modello aggiunge un evento, con il promemoria se lo chiedi, o ne cancella uno. La cancellazione non si può annullare da OllaDesk.\n"
+"• Con la busta e il calendario accesi insieme può segnare una scadenza trovata in una mail.\n"
+"• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si ripetono e quelli con invitati si cancellano dal programma del calendario."
+msgstr ""
+"Fügen Sie in Einstellungen → Kalender ein CalDAV-Konto hinzu (Nextcloud, Disroot, Fastmail, Radicale oder ein anderes) und schalten Sie dann den Kalender im Eingabefeld ein, wie bei der E-Mail.\n"
+"• Fragen Sie nach Ihren Terminen: «Was habe ich am Samstag vor?»\n"
+"• Mit Ihrer Bestätigung trägt das Modell einen Termin ein, auf Wunsch mit Erinnerung, oder löscht einen. OllaDesk kann das Löschen nicht rückgängig machen.\n"
+"• Wenn Umschlag und Kalender beide eingeschaltet sind, kann es eine Frist aus einer E-Mail eintragen.\n"
+"• Es ändert keine vorhandenen Termine und lädt niemanden ein; wiederkehrende Termine und Termine mit Eingeladenen löschen Sie im Kalenderprogramm."
+
+#: olladesk/widgets/about.py:124
+#: olladesk/widgets/settings_dialog.py:462
+#: olladesk/widgets/settings_dialog.py:105
+#: olladesk/web/app.js:734
+msgid "Calendario"
+msgstr "Kalender"
+
+#: olladesk/widgets/about.py:134
 msgid "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude."
 msgstr "Das Gehirn im Eingabefeld schaltet das Reasoning der Modelle ein oder aus, die es unterstützen (Gehirn-Abzeichen neben dem Modell). Das Nachdenken erscheint über der Antwort, in einem auf- und zuklappbaren Block."
 
-#: olladesk/widgets/about.py:105
+#: olladesk/widgets/about.py:134
 msgid "Ragionamento"
 msgstr "Reasoning"
 
-#: olladesk/widgets/about.py:109
+#: olladesk/widgets/about.py:138
 msgid "Risposte e codice"
 msgstr "Antworten und Code"
 
-#: olladesk/widgets/about.py:109
+#: olladesk/widgets/about.py:138
 msgid ""
 "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
 "• Il pulsante di copia del messaggio compare passando con il mouse.\n"
@@ -1667,82 +1725,86 @@ msgstr ""
 "• Die Kopier-Schaltfläche der Nachricht erscheint beim Überfahren mit der Maus.\n"
 "• Die Senden-Schaltfläche wird während der Antwort zu einem Quadrat: drücke sie, um abzubrechen."
 
-#: olladesk/widgets/about.py:113
+#: olladesk/widgets/about.py:142
 msgid "Companion web: OllaDesk dal telefono"
 msgstr "Web-Companion: OllaDesk vom Telefon"
 
-#: olladesk/widgets/about.py:113
-msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC."
-msgstr "«Companion» in der Seitenleiste (Strg+D) startet eine Webseite für das Telefon im selben Netzwerk. Das Telefon koppelt sich mit einem 6-stelligen Code oder dem QR-Code; die Unterhaltungen sind dieselben wie am PC."
+#: olladesk/widgets/about.py:142
+msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
+msgstr "«Companion» in der Seitenleiste (Strg+D) startet eine Webseite für das Telefon im selben Netzwerk. Das Telefon koppelt sich mit einem 6-stelligen Code oder dem QR-Code; die Unterhaltungen sind dieselben wie am PC. Dateiänderungen, Befehle, Entwürfe und Termine werden nur am PC bestätigt."
 
-#: olladesk/widgets/about.py:117
+#: olladesk/widgets/about.py:147
 msgid "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale si scrivono il prompt di sistema e quanti messaggi precedenti inviare."
 msgstr "In Einstellungen → Modellparameter hat jedes Modell eigene Parameter (Temperatur, Kontextfenster…): nur die angehakten werden gesendet. In Einstellungen → Allgemein legst du den Systemprompt fest und wie viele vorherige Nachrichten gesendet werden."
 
-#: olladesk/widgets/about.py:117
+#: olladesk/widgets/about.py:147
 msgid "Modelli e parametri"
 msgstr "Modelle und Parameter"
 
-#: olladesk/widgets/about.py:121
+#: olladesk/widgets/about.py:151
 msgid "Se qualcosa non va"
 msgstr "Wenn etwas nicht klappt"
 
-#: olladesk/widgets/about.py:121
+#: olladesk/widgets/about.py:151
 msgid ""
 "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
 "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del modello o riduci allegati e messaggi inviati.\n"
+"• Mancano la chiave inglese, la busta o il calendario: scegli un modello che usa gli strumenti (badge con la chiave inglese accanto al modello); per posta e calendario serve anche un account nelle Impostazioni.\n"
+"• Posta o calendario rifiutano la password: con la verifica in due passaggi serve una password per app, che si crea nelle impostazioni di quel servizio.\n"
 "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema»."
 msgstr ""
-"• «offline» oben: prüfe, ob Ollama läuft (ollama serve) und die Serveradresse.\n"
-"• Das Modell vergisst den Anfang der Unterhaltung: erhöhe «num_ctx» in den Modellparametern oder sende weniger Anhänge und Nachrichten.\n"
+"• «offline» oben: Prüfen Sie, ob Ollama läuft (ollama serve), und die Serveradresse.\n"
+"• Das Modell vergisst den Anfang der Unterhaltung: Erhöhen Sie «num_ctx» in den Modellparametern oder senden Sie weniger Anhänge und Nachrichten.\n"
+"• Schraubenschlüssel, Umschlag oder Kalender fehlen: Wählen Sie ein Modell, das Werkzeuge verwendet (Badge mit dem Schraubenschlüssel neben dem Modell); E-Mail und Kalender brauchen außerdem ein Konto in den Einstellungen.\n"
+"• E-Mail oder Kalender lehnen das Passwort ab: Mit Zwei-Faktor-Anmeldung brauchen Sie ein App-Passwort, das Sie in den Einstellungen dieses Dienstes anlegen.\n"
 "• Für eine Fehlermeldung: Einstellungen → Info → «Systeminformationen kopieren»."
 
-#: olladesk/widgets/about.py:130
+#: olladesk/widgets/about.py:166
 #: olladesk/web/app.js:788
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr "Neue Unterhaltung"
 
-#: olladesk/widgets/about.py:131
+#: olladesk/widgets/about.py:167
 msgid "Cerca tra le conversazioni"
 msgstr "Unterhaltungen durchsuchen"
 
-#: olladesk/widgets/about.py:132
+#: olladesk/widgets/about.py:168
 msgid "Mostra o nasconde la barra laterale"
 msgstr "Seitenleiste ein- oder ausblenden"
 
-#: olladesk/widgets/about.py:133
+#: olladesk/widgets/about.py:169
 msgid "Gestione dei modelli"
 msgstr "Modellverwaltung"
 
-#: olladesk/widgets/about.py:134
+#: olladesk/widgets/about.py:170
 #: olladesk/widgets/companion_dialog.py:92
 msgid "Companion web"
 msgstr "Web-Companion"
 
-#: olladesk/widgets/about.py:135
+#: olladesk/widgets/about.py:171
 #: olladesk/widgets/settings_dialog.py:953
 #: olladesk/widgets/sidebar.py:164
 msgid "Impostazioni"
 msgstr "Einstellungen"
 
-#: olladesk/widgets/about.py:136
+#: olladesk/widgets/about.py:172
 msgid "Questo aiuto"
 msgstr "Diese Hilfe"
 
-#: olladesk/widgets/about.py:137
+#: olladesk/widgets/about.py:173
 msgid "Ctrl+Invio"
 msgstr "Strg+Eingabe"
 
-#: olladesk/widgets/about.py:137
+#: olladesk/widgets/about.py:173
 msgid "Invia sempre, anche con «Invio rapido» spento"
 msgstr "Immer senden, auch wenn «Schnell senden» aus ist"
 
-#: olladesk/widgets/about.py:138
+#: olladesk/widgets/about.py:174
 msgid "A capo nel messaggio"
 msgstr "Zeilenumbruch in der Nachricht"
 
-#: olladesk/widgets/about.py:138
+#: olladesk/widgets/about.py:174
 msgid "Shift+Invio"
 msgstr "Umschalt+Eingabe"
 
@@ -3396,12 +3458,6 @@ msgstr "SearXNG — URL:"
 msgid "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. OllaDesk non invia, non sposta e non cancella le mail; segna come letta una mail o salva una bozza solo dopo la tua conferma."
 msgstr "Mit ✉ in einem Chat kann das Modell Ihre E-Mails durchsuchen und lesen. OllaDesk sendet, verschiebt und löscht keine E-Mails; eine E-Mail wird nur nach Ihrer Bestätigung als gelesen markiert, und auch Entwürfe werden erst danach gespeichert."
 
-#: olladesk/widgets/settings_dialog.py:405
-#: olladesk/widgets/settings_dialog.py:104
-#: olladesk/web/app.js:728
-msgid "Posta"
-msgstr "E-Mail"
-
 #: olladesk/widgets/settings_dialog.py:432
 msgid "Casella usata dalle chat con ✉ acceso"
 msgstr "Postfach für Chats mit eingeschaltetem ✉"
@@ -3409,12 +3465,6 @@ msgstr "Postfach für Chats mit eingeschaltetem ✉"
 #: olladesk/widgets/settings_dialog.py:451
 msgid "⚠ Portachiavi di sistema non disponibile: la password della posta si salva solo lì, quindi la posta non si può attivare. Installa il modulo Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."
 msgstr "⚠ Systemschlüsselbund nicht verfügbar: Das E-Mail-Passwort wird nur dort gespeichert, daher lässt sich E-Mail nicht einschalten. Installieren Sie das Python-Modul `keyring` mit einem Schlüsselbund (KWallet, GNOME Keyring)."
-
-#: olladesk/widgets/settings_dialog.py:462
-#: olladesk/widgets/settings_dialog.py:105
-#: olladesk/web/app.js:734
-msgid "Calendario"
-msgstr "Kalender"
 
 #: olladesk/widgets/settings_dialog.py:462
 msgid "Con 📅 attivo in una chat il modello può leggere i tuoi appuntamenti e, solo dopo la tua conferma, crearne di nuovi o cancellarne uno. OllaDesk non modifica gli eventi che ci sono già."

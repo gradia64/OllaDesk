@@ -126,49 +126,49 @@ msgstr "Autre serveur CalDAV"
 msgid "Indirizzo del server CalDAV: di solito basta il nome, altrimenti quello completo delle istruzioni del tuo servizio. OllaDesk usa solo connessioni cifrate."
 msgstr "Adresse du serveur CalDAV : en général le nom suffit, sinon l'adresse complète indiquée par votre service. OllaDesk n'utilise que des connexions chiffrées."
 
-#: olladesk/calendar_tools.py:181
+#: olladesk/calendar_tools.py:183
 #, python-brace-format
 msgid "Quando: {start} – {end}"
 msgstr "Quand : {start} – {end}"
 
-#: olladesk/calendar_tools.py:182
+#: olladesk/calendar_tools.py:184
 #, python-brace-format
 msgid "Fuso orario: {zone}"
 msgstr "Fuseau horaire : {zone}"
 
-#: olladesk/calendar_tools.py:184
+#: olladesk/calendar_tools.py:186
 #, python-brace-format
 msgid "Quando: {days} (tutto il giorno)"
 msgstr "Quand : {days} (toute la journée)"
 
-#: olladesk/calendar_tools.py:191
-#: olladesk/calendar_tools.py:209
+#: olladesk/calendar_tools.py:193
+#: olladesk/calendar_tools.py:211
 #, python-brace-format
 msgid "Account: {name}"
 msgstr "Compte : {name}"
 
-#: olladesk/calendar_tools.py:191
-#: olladesk/calendar_tools.py:210
+#: olladesk/calendar_tools.py:193
+#: olladesk/calendar_tools.py:212
 #, python-brace-format
 msgid "Titolo: {title}"
 msgstr "Titre : {title}"
 
-#: olladesk/calendar_tools.py:194
+#: olladesk/calendar_tools.py:196
 msgid "⚠ Questa data è già passata."
 msgstr "⚠ Cette date est déjà passée."
 
-#: olladesk/calendar_tools.py:196
-#: olladesk/calendar_tools.py:213
+#: olladesk/calendar_tools.py:198
+#: olladesk/calendar_tools.py:215
 #, python-brace-format
 msgid "Luogo: {place}"
 msgstr "Lieu : {place}"
 
-#: olladesk/calendar_tools.py:197
+#: olladesk/calendar_tools.py:199
 #, python-brace-format
 msgid "Promemoria: {when}"
 msgstr "Rappel : {when}"
 
-#: olladesk/calendar_tools.py:199
+#: olladesk/calendar_tools.py:201
 msgid "Promemoria: nessuno"
 msgstr "Rappel : aucun"
 
@@ -1635,8 +1635,8 @@ msgid "{main} non ha risposto ({error}): risultati da {spare}, il provider di ri
 msgstr "{main} n'a pas répondu ({error}) : résultats de {spare}, le fournisseur de secours."
 
 #: olladesk/widgets/about.py:101
-msgid "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. Il servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in Impostazioni → Ricerca web; le fonti compaiono sotto la risposta."
-msgstr "Le globe dans la saisie joint au prochain message les résultats d'une recherche en ligne. Le service (DuckDuckGo, Ollama Cloud ou votre instance SearXNG) se choisit dans Paramètres → Recherche web ; les sources apparaissent sous la réponse."
+msgid "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. Con gli strumenti accesi è il modello a decidere che cosa cercare e quali pagine leggere. Il servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in Impostazioni → Ricerca web; le fonti compaiono sotto la risposta."
+msgstr "Le globe dans la saisie joint au prochain message les résultats d'une recherche en ligne. Avec les outils activés, c'est le modèle qui décide quoi chercher et quelles pages lire. Le service (DuckDuckGo, Ollama Cloud ou votre instance SearXNG) se choisit dans Paramètres → Recherche web ; les sources apparaissent sous la réponse."
 
 #: olladesk/widgets/about.py:101
 #: olladesk/widgets/settings_dialog.py:312
@@ -1645,19 +1645,77 @@ msgstr "Le globe dans la saisie joint au prochain message les résultats d'une r
 msgid "Ricerca web"
 msgstr "Recherche web"
 
-#: olladesk/widgets/about.py:105
+#: olladesk/widgets/about.py:106
+msgid ""
+"La chiave inglese nell'input compare con i modelli che usano gli strumenti. Per ogni conversazione sceglie che cosa può fare il modello con le cartelle e i file allegati:\n"
+"• «Solo lettura»: elencare, leggere e cercare nei file;\n"
+"• «Scrivere file»: anche creare e modificare file di testo, fogli di calcolo e documenti;\n"
+"• «Accesso completo»: anche spostare, rinominare, mettere nel cestino ed eseguire comandi.\n"
+"Modifiche e comandi aspettano la tua conferma nella conversazione. «Annulla le modifiche» sotto la risposta rimette a posto i file, ma non gli effetti di un comando."
+msgstr ""
+"La clé dans la saisie apparaît avec les modèles qui utilisent les outils. Pour chaque conversation, elle définit ce que le modèle peut faire avec les dossiers et fichiers joints :\n"
+"• « Lecture seule » : lister, lire et chercher dans les fichiers ;\n"
+"• « Écrire des fichiers » : aussi créer et modifier des fichiers texte, des feuilles de calcul et des documents ;\n"
+"• « Accès complet » : aussi déplacer, renommer, mettre à la corbeille et exécuter des commandes.\n"
+"Les modifications et les commandes attendent votre confirmation dans la conversation. « Annuler les modifications » sous la réponse rétablit les fichiers, mais pas les effets d'une commande."
+
+#: olladesk/widgets/about.py:106
+msgid "Strumenti: file e comandi"
+msgstr "Outils : fichiers et commandes"
+
+#: olladesk/widgets/about.py:116
+msgid ""
+"Aggiungi un account in Impostazioni → Posta, poi accendi la busta nell'input: vale per quella conversazione e serve un modello che usa gli strumenti.\n"
+"• Il modello cerca e legge le mail e gli allegati di testo, PDF e documenti. Per esempio: «Cosa devo pagare questa settimana?»\n"
+"• Con la tua conferma salva una bozza di risposta o segna una mail come letta. Non invia, non sposta e non cancella nulla: la bozza la mandi tu dal tuo programma di posta.\n"
+"• Con più account, la freccia accanto alla busta sceglie la casella."
+msgstr ""
+"Ajoutez un compte dans Paramètres → Messagerie, puis activez l'enveloppe dans la saisie : elle vaut pour cette conversation et demande un modèle qui utilise les outils.\n"
+"• Le modèle cherche et lit les e-mails et leurs pièces jointes texte, PDF et documents. Par exemple : « Que dois-je payer cette semaine ? »\n"
+"• Avec votre confirmation, il enregistre un brouillon de réponse ou marque un e-mail comme lu. Il n'envoie, ne déplace et ne supprime rien : vous envoyez le brouillon depuis votre logiciel de messagerie.\n"
+"• Avec plusieurs comptes, la flèche à côté de l'enveloppe choisit la boîte."
+
+#: olladesk/widgets/about.py:116
+#: olladesk/widgets/settings_dialog.py:405
+#: olladesk/widgets/settings_dialog.py:104
+#: olladesk/web/app.js:728
+msgid "Posta"
+msgstr "Messagerie"
+
+#: olladesk/widgets/about.py:124
+msgid ""
+"Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in Impostazioni → Calendario, poi accendi il calendario nell'input, come per la posta.\n"
+"• Chiedi gli impegni di un periodo: «Che impegni ho sabato?»\n"
+"• Con la tua conferma il modello aggiunge un evento, con il promemoria se lo chiedi, o ne cancella uno. La cancellazione non si può annullare da OllaDesk.\n"
+"• Con la busta e il calendario accesi insieme può segnare una scadenza trovata in una mail.\n"
+"• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si ripetono e quelli con invitati si cancellano dal programma del calendario."
+msgstr ""
+"Ajoutez un compte CalDAV (Nextcloud, Disroot, Fastmail, Radicale ou un autre) dans Paramètres → Calendrier, puis activez le calendrier dans la saisie, comme pour la messagerie.\n"
+"• Demandez vos rendez-vous : « Qu'est-ce que j'ai samedi ? »\n"
+"• Avec votre confirmation, le modèle ajoute un événement, avec un rappel si vous le demandez, ou en supprime un. OllaDesk ne peut pas annuler la suppression.\n"
+"• Avec l'enveloppe et le calendrier activés ensemble, il peut noter une échéance trouvée dans un e-mail.\n"
+"• Il ne modifie pas les événements existants et n'invite personne ; les événements répétés et ceux qui ont des invités se suppriment dans le logiciel de calendrier."
+
+#: olladesk/widgets/about.py:124
+#: olladesk/widgets/settings_dialog.py:462
+#: olladesk/widgets/settings_dialog.py:105
+#: olladesk/web/app.js:734
+msgid "Calendario"
+msgstr "Calendrier"
+
+#: olladesk/widgets/about.py:134
 msgid "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude."
 msgstr "Le cerveau dans la saisie active ou désactive le raisonnement des modèles qui le prennent en charge (badge en forme de cerveau à côté du modèle). La réflexion apparaît au-dessus de la réponse, dans un bloc qui s'ouvre et se ferme."
 
-#: olladesk/widgets/about.py:105
+#: olladesk/widgets/about.py:134
 msgid "Ragionamento"
 msgstr "Raisonnement"
 
-#: olladesk/widgets/about.py:109
+#: olladesk/widgets/about.py:138
 msgid "Risposte e codice"
 msgstr "Réponses et code"
 
-#: olladesk/widgets/about.py:109
+#: olladesk/widgets/about.py:138
 msgid ""
 "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
 "• Il pulsante di copia del messaggio compare passando con il mouse.\n"
@@ -1667,82 +1725,86 @@ msgstr ""
 "• Le bouton de copie du message apparaît au survol.\n"
 "• Le bouton d'envoi devient un carré pendant la réponse : appuyez dessus pour l'interrompre."
 
-#: olladesk/widgets/about.py:113
+#: olladesk/widgets/about.py:142
 msgid "Companion web: OllaDesk dal telefono"
 msgstr "Companion web : OllaDesk depuis le téléphone"
 
-#: olladesk/widgets/about.py:113
-msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC."
-msgstr "« Companion » dans la barre latérale (Ctrl+D) lance une page web pour le téléphone, sur le même réseau. Le téléphone s'associe avec un code à 6 chiffres ou le QR code ; les conversations sont les mêmes que sur le PC."
+#: olladesk/widgets/about.py:142
+msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
+msgstr "« Companion » dans la barre latérale (Ctrl+D) lance une page web pour le téléphone, sur le même réseau. Le téléphone s'associe avec un code à 6 chiffres ou le QR code ; les conversations sont les mêmes que sur le PC. Les modifications de fichiers, commandes, brouillons et événements se confirment seulement sur le PC."
 
-#: olladesk/widgets/about.py:117
+#: olladesk/widgets/about.py:147
 msgid "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale si scrivono il prompt di sistema e quanti messaggi precedenti inviare."
 msgstr "Dans Paramètres → Paramètres des modèles, chaque modèle a ses propres paramètres (température, fenêtre de contexte…) : seuls ceux cochés sont envoyés. Dans Paramètres → Général se définissent le prompt système et le nombre de messages précédents à envoyer."
 
-#: olladesk/widgets/about.py:117
+#: olladesk/widgets/about.py:147
 msgid "Modelli e parametri"
 msgstr "Modèles et paramètres"
 
-#: olladesk/widgets/about.py:121
+#: olladesk/widgets/about.py:151
 msgid "Se qualcosa non va"
 msgstr "Si quelque chose ne va pas"
 
-#: olladesk/widgets/about.py:121
+#: olladesk/widgets/about.py:151
 msgid ""
 "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
 "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del modello o riduci allegati e messaggi inviati.\n"
+"• Mancano la chiave inglese, la busta o il calendario: scegli un modello che usa gli strumenti (badge con la chiave inglese accanto al modello); per posta e calendario serve anche un account nelle Impostazioni.\n"
+"• Posta o calendario rifiutano la password: con la verifica in due passaggi serve una password per app, che si crea nelle impostazioni di quel servizio.\n"
 "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema»."
 msgstr ""
 "• « hors ligne » en haut : vérifiez qu'Ollama est lancé (ollama serve) et l'adresse du serveur.\n"
 "• Le modèle oublie le début de la conversation : augmentez « num_ctx » dans les paramètres du modèle ou réduisez les pièces jointes et les messages envoyés.\n"
+"• La clé, l'enveloppe ou le calendrier n'apparaît pas : choisissez un modèle qui utilise les outils (badge avec la clé à côté du modèle) ; la messagerie et le calendrier demandent aussi un compte dans les Paramètres.\n"
+"• La messagerie ou le calendrier refuse le mot de passe : avec la validation en deux étapes, il faut un mot de passe d'application, à créer dans les paramètres de ce service.\n"
 "• Pour un signalement : Paramètres → Info → « Copier les informations système »."
 
-#: olladesk/widgets/about.py:130
+#: olladesk/widgets/about.py:166
 #: olladesk/web/app.js:788
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr "Nouvelle conversation"
 
-#: olladesk/widgets/about.py:131
+#: olladesk/widgets/about.py:167
 msgid "Cerca tra le conversazioni"
 msgstr "Rechercher dans les conversations"
 
-#: olladesk/widgets/about.py:132
+#: olladesk/widgets/about.py:168
 msgid "Mostra o nasconde la barra laterale"
 msgstr "Afficher ou masquer la barre latérale"
 
-#: olladesk/widgets/about.py:133
+#: olladesk/widgets/about.py:169
 msgid "Gestione dei modelli"
 msgstr "Gestion des modèles"
 
-#: olladesk/widgets/about.py:134
+#: olladesk/widgets/about.py:170
 #: olladesk/widgets/companion_dialog.py:92
 msgid "Companion web"
 msgstr "Companion web"
 
-#: olladesk/widgets/about.py:135
+#: olladesk/widgets/about.py:171
 #: olladesk/widgets/settings_dialog.py:953
 #: olladesk/widgets/sidebar.py:164
 msgid "Impostazioni"
 msgstr "Paramètres"
 
-#: olladesk/widgets/about.py:136
+#: olladesk/widgets/about.py:172
 msgid "Questo aiuto"
 msgstr "Cette aide"
 
-#: olladesk/widgets/about.py:137
+#: olladesk/widgets/about.py:173
 msgid "Ctrl+Invio"
 msgstr "Ctrl+Entrée"
 
-#: olladesk/widgets/about.py:137
+#: olladesk/widgets/about.py:173
 msgid "Invia sempre, anche con «Invio rapido» spento"
 msgstr "Envoyer toujours, même avec « Envoi rapide » désactivé"
 
-#: olladesk/widgets/about.py:138
+#: olladesk/widgets/about.py:174
 msgid "A capo nel messaggio"
 msgstr "Retour à la ligne dans le message"
 
-#: olladesk/widgets/about.py:138
+#: olladesk/widgets/about.py:174
 msgid "Shift+Invio"
 msgstr "Maj+Entrée"
 
@@ -3396,12 +3458,6 @@ msgstr "SearXNG — URL :"
 msgid "Con ✉ attivo in una chat il modello può cercare e leggere le tue mail. OllaDesk non invia, non sposta e non cancella le mail; segna come letta una mail o salva una bozza solo dopo la tua conferma."
 msgstr "Avec ✉ activé dans une discussion, le modèle peut chercher et lire vos e-mails. OllaDesk n'envoie, ne déplace et ne supprime aucun e-mail ; il marque un e-mail comme lu ou enregistre un brouillon seulement après votre confirmation."
 
-#: olladesk/widgets/settings_dialog.py:405
-#: olladesk/widgets/settings_dialog.py:104
-#: olladesk/web/app.js:728
-msgid "Posta"
-msgstr "Messagerie"
-
 #: olladesk/widgets/settings_dialog.py:432
 msgid "Casella usata dalle chat con ✉ acceso"
 msgstr "Boîte utilisée par les discussions avec ✉ activé"
@@ -3409,12 +3465,6 @@ msgstr "Boîte utilisée par les discussions avec ✉ activé"
 #: olladesk/widgets/settings_dialog.py:451
 msgid "⚠ Portachiavi di sistema non disponibile: la password della posta si salva solo lì, quindi la posta non si può attivare. Installa il modulo Python `keyring` con un portachiavi (KWallet, GNOME Keyring)."
 msgstr "⚠ Trousseau système indisponible : le mot de passe de messagerie n'est enregistré que là, la messagerie ne peut donc pas être activée. Installez le module Python `keyring` avec un trousseau (KWallet, GNOME Keyring)."
-
-#: olladesk/widgets/settings_dialog.py:462
-#: olladesk/widgets/settings_dialog.py:105
-#: olladesk/web/app.js:734
-msgid "Calendario"
-msgstr "Calendrier"
 
 #: olladesk/widgets/settings_dialog.py:462
 msgid "Con 📅 attivo in una chat il modello può leggere i tuoi appuntamenti e, solo dopo la tua conferma, crearne di nuovi o cancellarne uno. OllaDesk non modifica gli eventi che ci sono già."
