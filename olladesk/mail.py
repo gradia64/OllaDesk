@@ -177,16 +177,46 @@ def message_date(msg) -> dt.datetime | None:
     return d
 
 
+_TAG_STOP = re.compile(r"""=\s{0,20}(["'])|>""")
+
+
+def _tag_end(s: str, i: int) -> int:
+    """La posizione dopo il «>» che chiude un tag, 0 se non c'è. Quelli fra
+    le virgolette di un attributo non contano."""
+    while m := _TAG_STOP.search(s, i):
+        if m.group() == ">":
+            return m.end()
+        i = s.find(m.group(1), m.end()) + 1
+        if not i:
+            break
+    return 0
+
+
 def _drop_blocks(s: str) -> str:
     """Toglie script, style, head e commenti col contenuto. I commenti vanno
     tolti interi e non come tag: «<!-- <b>x</b> -->» lascerebbe nel testo «<!--»
     e parole che chi apre la mail non vede (le condizioni per Outlook,
-    «<!--[if mso]>…<![endif]-->», sono in quasi tutte le newsletter). Un solo passaggio: una mail
-    con migliaia di «<script» mai chiusi non deve bloccare la lettura."""
+    «<!--[if mso]>…<![endif]-->», sono in quasi tutte le newsletter). Un «<!--»
+    dentro un attributo invece non apre niente: `title="<!--"` nasconderebbe
+    il testo che segue. Un solo passaggio: una mail con migliaia di «<script»
+    mai chiusi non deve bloccare la lettura."""
     out, pos, unclosed = [], 0, set()
-    for m in re.finditer(r"(?i)<(!--|(?:script|style|head)\b)", s):
+    for m in re.finditer(r"(?i)<(!--|(?:script|style|head)\b|/?[a-z])", s):
         tag = m.group(1).lower()
         if m.start() < pos or tag in unclosed:
+            continue
+        if tag not in ("!--", "script", "style", "head"):
+            if "tag" in unclosed:
+                continue
+            stop = _tag_end(s, m.end())
+            if not stop:            # mai chiuso: da qui in poi si guarda solo «<!--»
+                unclosed.add("tag")
+            elif "<" in s[m.end():stop] or ">" in s[m.end():stop - 1]:
+                out += [s[pos:m.start()], "<", re.sub("[<>]", "", s[m.start():stop]), ">"]
+                pos = stop
+            else:
+                out.append(s[pos:stop])
+                pos = stop
             continue
         if tag == "!--":        # «<!-->» è un commento vuoto, già chiuso
             end = re.compile(r"--!?>").search(s, m.start() + 2)
@@ -195,7 +225,8 @@ def _drop_blocks(s: str) -> str:
         if end is None:
             unclosed.add(tag)
             continue
-        out += [s[pos:m.start()], " "]
+        # un commento non separa: «1<!-- x -->00 €» si legge «100 €»
+        out += [s[pos:m.start()], "" if tag == "!--" else " "]
         pos = end.end()
     # un commento mai chiuso (mail tagliata a metà): via il segno, resta il testo
     return "".join(out) + s[pos:].replace("<!--", " ")

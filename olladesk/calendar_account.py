@@ -159,12 +159,18 @@ def account_from_entry(e: dict | None, password: str | None = None) -> Account |
     return Account(c["url"], c["username"], password) if password else None
 
 
-def usable(s: dict) -> list[tuple[str, Account]]:
+def usable(s: dict) -> tuple[list[tuple[str, Account]], list[tuple[str, bool]]]:
     """Gli account con la password nel portachiavi, (nome, Account), il
-    predefinito per primo."""
+    predefinito per primo; e quelli senza, (nome, è il predefinito)."""
     first = default_entry(s)
-    order = sorted(entries(s), key=lambda e: e["id"] != first["id"]) if first else []
-    return [(e["name"], a) for e in order if (a := account_from_entry(e)) is not None]
+    ready, missing = [], []
+    for e in sorted(entries(s), key=lambda e: e["id"] != first["id"]) if first else []:
+        account = account_from_entry(e)
+        if account is None:
+            missing.append((e["name"], e["id"] == first["id"]))
+        else:
+            ready.append((e["name"], account))
+    return ready, missing
 
 
 def configured(s: dict) -> bool:

@@ -28,9 +28,10 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import re
+from urllib.parse import unquote
 
-from .calendar_dav import (MAX_DAYS, UTC, Account, Calendar, CalendarError, Calendars, Event,
-                           local_zone, new_event)
+from .calendar_dav import (MAX_DAYS, UTC, Account, AlreadyThere, Calendar, CalendarError,
+                           Calendars, Event, Uncertain, local_zone, new_event)
 from .i18n import _, language
 from .mail import clean
 from .tools import MAX_RESULT_CHARS, Tool, ToolError
@@ -136,18 +137,26 @@ def _parse_moment(value: object, what: str, zone: dt.tzinfo):
     return t.astimezone(UTC).astimezone(zone)
 
 
+def clock_text(t: dt.datetime) -> str:
+    """L'ora; con lo scostamento se quella notte capita due volte (le 2:30 di
+    fine ottobre)."""
+    twice = t.replace(fold=0).utcoffset() != t.replace(fold=1).utcoffset()
+    offset = f"{t:%z}"
+    return f"{t:%H:%M}" + (f" (UTC{offset[:3]}:{offset[3:5]})" if twice else "")
+
+
 def when_text(e: Event) -> str:
     """Quando, per il modello: giorno della settimana, data, ore."""
     if e.all_day:
         last = max(e.start.date(), (e.end - dt.timedelta(days=1)).date())
         span = _day(e.start.date()) + (f" to {_day(last)}" if last > e.start.date() else "")
         return span + " (all day)"
-    begin = f"{_day(e.start.date())} {e.start:%H:%M}"
-    if e.end == e.start:
+    begin = f"{_day(e.start.date())} {clock_text(e.start)}"
+    if e.end.astimezone(UTC) == e.start.astimezone(UTC):
         return begin
     if e.end.date() == e.start.date():
-        return f"{begin}-{e.end:%H:%M}"
-    return f"{begin} to {_day(e.end.date())} {e.end:%H:%M}"
+        return f"{begin}-{clock_text(e.end)}"
+    return f"{begin} to {_day(e.end.date())} {clock_text(e.end)}"
 
 
 def event_id(url: str) -> str:
@@ -177,7 +186,7 @@ def _long_date(d: dt.date) -> str:
 
 def _when_lines(start, end, zone: dt.tzinfo) -> list[str]:
     if isinstance(start, dt.datetime):
-        begin, finish = f"{_long_date(start)}, {start:%H:%M}", f"{end:%H:%M}"
+        begin, finish = f"{_long_date(start)}, {clock_text(start)}", clock_text(end)
         if end.date() != start.date():
             finish = f"{_long_date(end)}, {finish}"
         return [_("Quando: {start} – {end}").format(start=begin, end=finish),
@@ -192,12 +201,12 @@ def event_preview(account: str, title: str, start, end, place: str, note: str,
     l'ultimo giorno compreso (giorno intero) o l'ora di fine."""
     lines = [_("Account: {name}").format(name=account), _("Titolo: {title}").format(title=title),
              *_when_lines(start, end, zone)]
-    if end < (now if isinstance(end, dt.datetime) else now.date()):
+    if end.astimezone(UTC) < now.astimezone(UTC) if isinstance(end, dt.datetime) else end < now.date():
         lines.append(_("⚠ Questa data è già passata."))
     if place:
         lines.append(_("Luogo: {place}").format(place=place))
     lines.append(_("Promemoria: {when}").format(
-        when=f"{_long_date(remind_at)}, {remind_at:%H:%M}") if remind_at
+        when=f"{_long_date(remind_at)}, {clock_text(remind_at)}") if remind_at
         else _("Promemoria: nessuno"))
     if note:
         lines += ["", note]
@@ -206,11 +215,13 @@ def event_preview(account: str, title: str, start, end, place: str, note: str,
 
 def delete_preview(account: str, e: Event, zone: dt.tzinfo) -> str:
     """Testo della scheda di una cancellazione: l'evento com'è ora."""
-    end = (e.end - dt.timedelta(days=1)).date() if e.all_day else e.end
-    start = e.start.date() if e.all_day else e.start
+    start, end = e.start, e.end
+    if e.all_day:
+        start = start.date()
+        end = max(start, (end - dt.timedelta(days=1)).date())
     lines = [_("Account: {name}").format(name=account),
              _("Titolo: {title}").format(title=e.title or "?"),
-             *_when_lines(start, max(end, start), zone)]
+             *_when_lines(start, end, zone)]
     if e.place:
         lines.append(_("Luogo: {place}").format(place=e.place))
     if e.note:
@@ -231,9 +242,11 @@ def _number(args: dict, key: str, top: int) -> int | None:
     return n
 
 
-def _reminder(args: dict, start) -> int | None:
+def _reminder(args: dict, start, zone: dt.tzinfo) -> int | None:
     """Minuti prima dell'inizio. Un giorno intero comincia a mezzanotte: il
-    promemoria va alle 9 del giorno indicato, non nel cuore della notte."""
+    promemoria va alle 9 del giorno indicato, non nel cuore della notte. I
+    minuti si contano fra i due istanti: col cambio dell'ora in mezzo non
+    sono sempre gli stessi."""
     days = _number(args, "reminder_days", 28)
     minutes = _number(args, "reminder_minutes", 28 * 24 * 60)
     if isinstance(start, dt.datetime):
@@ -241,14 +254,19 @@ def _reminder(args: dict, start) -> int | None:
         return minutes if minutes is not None else None if days is None else days * 24 * 60
     if days is None and minutes is not None:
         days = -(-minutes // (24 * 60))
-    return None if days is None else days * 24 * 60 - ALL_DAY_HOUR * 60
+    if days is None:
+        return None
+    midnight = dt.datetime.combine(start, dt.time(), zone)
+    at = dt.datetime.combine(start - dt.timedelta(days=days), dt.time(ALL_DAY_HOUR), zone)
+    return round((midnight.astimezone(UTC) - at.astimezone(UTC)).total_seconds() / 60)
 
 
 def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None = None,
                confirm=None, zone: dt.tzinfo | None = None, now=None,
-               mail_source=None) -> list[Tool]:
+               mail_source=None, missing: list[tuple[str, bool]] = ()) -> list[Tool]:
     """I tool del calendario. `accounts`: (nome, account), il predefinito per
-    primo. `confirm` (write_tools.ApprovalGate.ask) aggiunge `add_event` e
+    primo. `missing`: gli account senza password, (nome, è il predefinito):
+    il modello deve sapere che non li ha letti. `confirm` (write_tools.ApprovalGate.ask) aggiunge `add_event` e
     `delete_event`; senza, il calendario resta in sola lettura. `mail_source` (uid, cartella →
     riga con oggetto, mittente e data) c'è con la posta accesa: la nota
     dell'evento dice da quale mail viene, e lo scrive OllaDesk, non il
@@ -257,13 +275,19 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
     log = read_log if read_log is not None else []
     clock = now or (lambda: dt.datetime.now(zone))
     used = [0]
-    saved: set[tuple] = set()
+    saved: dict[tuple, str] = {}      # evento → indirizzo del suo file
+    # salvataggi senza risposta: chi riprova usa lo stesso file, così il
+    # server può dire «c'è già» invece di averne due
+    unsure: dict[tuple, tuple[str, str]] = {}
     listed: dict[str, tuple] = {}     # id → (etichetta, account, client, calendario, indirizzo)
     clients: list[tuple[str, Calendars]] = []
-    broken: list[str] = []
-    for name, account in accounts:
+    broken = [f"{name}: its password is not in the system keyring" for name, _d in missing]
+    home: Calendars | None = None       # il client dell'account predefinito
+    for i, (name, account) in enumerate(accounts):
         try:
             clients.append((name, Calendars(account)))
+            if i == 0 and not any(default for _n, default in missing):
+                home = clients[0][1]
         except CalendarError as e:      # indirizzo non valido
             broken.append(f"{name}: {e}")
 
@@ -283,6 +307,7 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         for name, client in clients:
             try:
                 found += [(name, client, c) for c in client.list()]
+                errors += [f"{name}: {m}" for m in client.missing]
             except CalendarError as e:
                 errors.append(f"{name}: {e}")
         if not found:
@@ -336,7 +361,7 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
             skipped += bad
         if not read:
             raise ToolError("the calendar cannot be read. " + "; ".join(errors))
-        rows.sort(key=lambda r: (r[0].start, r[0].title))
+        rows.sort(key=lambda r: (r[0].start.astimezone(UTC), r[0].title))
         total = len(rows)
         words = clean(str(args.get("query") or "")).lower().split()
         if words:
@@ -347,8 +372,8 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         if errors:
             head += " NOT read, tell the user: " + "; ".join(errors) + "."
         if skipped:
-            head += (" Events with a repetition that could not be read, tell the user to check "
-                     "them: " + ", ".join(skipped[:20]) + ".")
+            head += (" Events that could not be read, tell the user to check them in the "
+                     "calendar: " + ", ".join(skipped[:20]) + ".")
         if words and len(rows) < total:
             head += (f" {len(rows)} of {total} events contain \"{' '.join(words)}\"; call again "
                      "without query to see the others.")
@@ -362,7 +387,8 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
             shown += 1
             log.extend((e.title, e.place, e.note))
         if not rows:
-            lines.append("No events." if not words or not total else "No matching events.")
+            lines.append("No matching events." if words and total else "No events in what was read: "
+                         "do not say that the days are free." if errors or skipped else "No events.")
         elif shown < len(rows):
             lines.append(f"{len(rows) - shown} more events are NOT shown: ask for a shorter period.")
         log.extend(skipped)
@@ -380,7 +406,9 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         end = _parse_moment(args.get("end"), "end", zone)
         timed = isinstance(start, dt.datetime)
         if end is None:
-            end = start + dt.timedelta(hours=1) if timed else start
+            # in UTC: nella notte del cambio dell'ora un'ora dopo l'una e mezza
+            # sono le tre e mezza
+            end = (start.astimezone(UTC) + dt.timedelta(hours=1)).astimezone(zone) if timed else start
         # come li salva new_event: la scheda mostra proprio quello
         title = " ".join(clean(str(args.get("title") or "")).split())
         place = " ".join(clean(str(args.get("place") or "")).split())
@@ -389,7 +417,7 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
             origin = clean(mail_source(args.get("mail_uid"), args.get("mail_folder")))
             note = f"{note}\n\n{origin}" if note else origin
         try:
-            reminder = _reminder(args, start)
+            reminder = _reminder(args, start, zone)
             uid, text = new_event(title, start, end, place, note, reminder)
             midnight = start if timed else dt.datetime.combine(start, dt.time(), zone)
             # prima si toglie il promemoria in UTC, come fa il calendario
@@ -404,11 +432,11 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         rows = choose(found, wanted)
         # il primo dell'account predefinito: se quello non risponde non si
         # ripiega in silenzio su un altro
-        home = clients[0][0] if clients else ""
         if not wanted.strip():
-            rows = [r for r in rows if r[1][0] == home]
+            rows = [r for r in rows if r[1][1] is home]
             if not rows:
                 raise ToolError("the default calendar account cannot be read, nothing was saved. "
+                                "Tell the user, and use another calendar only if they name it. "
                                 + "; ".join(errors))
         writable = [r for r in rows if r[1][2].writable]
         if not writable:
@@ -417,6 +445,7 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         key = (cal.url, title.lower(), start, end)
         if key in saved:
             raise ToolError("this event was already saved in this answer: do not add it again.")
+        uid, text = unsure.get(key, (uid, text))
         if not confirm(Change("event", title, Path(), target=label, diff=event_preview(
                 account, title, start, end, place, note, remind_at, zone, clock()))):
             raise ToolError("the user did not allow adding this event: nothing was saved. Do not "
@@ -424,14 +453,20 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         # da qui l'evento può essere salvato anche se il server non risponde
         try:
             client.add(cal, uid, text)
+        except Uncertain as e:
+            unsure[key] = uid, text
+            raise ToolError(f"{e}. Tell the user it is not certain. Before trying again call "
+                            "list_events for that day: if the event is there, it was saved.") from None
+        except AlreadyThere as e:
+            if key not in unsure:
+                raise ToolError(str(e)) from None       # altrimenti l'ha salvato il primo tentativo
         except CalendarError as e:
-            if "may or may not" in str(e):
-                saved.add(key)
             raise ToolError(str(e)) from None
-        saved.add(key)
+        unsure.pop(key, None)
+        saved[key] = client.new_url(cal, uid)
         shown = Event(start, end, False, title) if timed else Event(
             midnight, midnight + dt.timedelta(days=(end - start).days + 1), True, title)
-        reminds = f", reminder {_day(remind_at.date())} {remind_at:%H:%M}" if remind_at else ", no reminder"
+        reminds = f", reminder {_day(remind_at.date())} {clock_text(remind_at)}" if remind_at else ", no reminder"
         return f"Event saved in the calendar {label}: {when_text(shown)}, {title}{reminds}."
 
     def delete(args: dict) -> str:
@@ -460,7 +495,8 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         except CalendarError as err:
             raise ToolError(f"{err}.") from None
         del listed[ref]
-        saved.clear()                   # lo stesso evento si può rimettere
+        for key in [k for k, u in saved.items() if unquote(u) == unquote(item.url)]:
+            del saved[key]              # lo stesso evento si può rimettere
         return f"Event deleted from the calendar {label}:\n" + untrusted(
             f"{when_text(e)}, {e.title or '(no title)'}")
 

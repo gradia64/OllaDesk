@@ -362,6 +362,8 @@ def chat_snapshot(engine, hub, chat_id: str) -> dict | None:
     snap = copy.deepcopy(c) if c is not None else {"id": chat_id, "messages": []}
     snap["seq"] = hub.seq()
     snap["state"] = engine.phase() if active else None
+    if not engine.calendar_available():     # account tolto: 📅 resta nella chat ma non vale
+        snap.pop("calendar", None)
     snap["mailbox"] = engine.mailbox_name(snap) if snap.get("mail") else ""
     return snap
 

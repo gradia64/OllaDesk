@@ -68,6 +68,7 @@ class CalendarAccountDialog(QDialog):
         self._others = others
         self._password_for = password_for
         self._worker: CalendarCheckWorker | None = None
+        self._checked: CalendarCheckWorker | None = None    # la prova di questi campi
 
         lay = QVBoxLayout(self)
         form = QFormLayout()
@@ -124,6 +125,8 @@ class CalendarAccountDialog(QDialog):
         self.preset_combo.currentIndexChanged.connect(lambda _i: self._preset_changed(True))
         self.url_edit.textChanged.connect(lambda _t: self._password_hint())
         self.user_edit.textChanged.connect(lambda _t: self._password_hint())
+        for field in (self.url_edit, self.user_edit, self.password_edit):
+            field.textChanged.connect(lambda _t: self._forget_check())
         self._preset_changed(not entry)
         self._password_hint()
 
@@ -184,13 +187,20 @@ class CalendarAccountDialog(QDialog):
         self.status.setText(_("Mi collego a {host}…").format(
             host=calendar_account.server_name(acc.url)))
         w = CalendarCheckWorker(acc, self)
-        w.ok.connect(self._on_checked)
-        w.failed.connect(lambda err: self.status.setText("⚠ " + err))
+        self._checked = w
+        w.ok.connect(lambda cals: self._on_checked(cals) if self._checked is w else None)
+        w.failed.connect(lambda err: self.status.setText("⚠ " + err) if self._checked is w else None)
         w.finished.connect(lambda: self.test_btn.setEnabled(True))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._clear_worker(w))
         self._worker = w
         w.start()
+
+    def _forget_check(self) -> None:
+        """I campi sono cambiati: l'esito della prova, anche se deve ancora
+        arrivare, riguarda i dati di prima."""
+        self._checked = None
+        self.status.clear()
 
     def _clear_worker(self, w):
         def clear() -> None:

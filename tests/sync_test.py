@@ -512,6 +512,9 @@ win._open_chat(cid8)
 secrets_store._keyring = real_ring
 win.settings.update(calendar_accounts=[], calendar_default="")
 engine.set_settings(win.settings)
+engine.set_chat_calendar(cid9, True)            # la scelta resta, ma senza account non vale
+assert h.get_json(f"/api/chats/{cid9}", TOKEN)[1]["calendar_on"] is False
+engine.set_chat_calendar(cid9, False)
 cald.close()
 print("8c. calendario nella finestra OK")
 # chiusura dell'app con una richiesta aperta (sotto): vale come rifiuto

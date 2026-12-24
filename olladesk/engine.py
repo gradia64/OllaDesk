@@ -388,7 +388,8 @@ class ChatEngine(QObject):
             self._turn_mail = self._mail_entry(chat)
             account = mail_account.account_from_entry(self._turn_mail)
         # tutti gli account, il predefinito per primo (vedi calendar_tools)
-        calendars = calendar_account.usable(self.settings) if self._calendar_on else []
+        calendars, no_password = (calendar_account.usable(self.settings) if self._calendar_on
+                                  else ([], []))
         if writable or account is not None or calendars:
             # conferma delle scritture dei file, della posta e degli eventi
             self._gate = write_tools.ApprovalGate(self._change_asked.emit)
@@ -406,7 +407,7 @@ class ChatEngine(QObject):
             extra += mail
         if calendars:
             extra += calendar_tools.make_tools(
-                calendars, read_log, confirm=self._gate.ask,
+                calendars, read_log, confirm=self._gate.ask, missing=no_password,
                 mail_source=self._mail_box.source if self._mail_box is not None else None)
         if writable:
             self._journal.close()
@@ -750,7 +751,7 @@ class ChatEngine(QObject):
             # confermato ma mai partito: lo Stop è arrivato prima dell'avvio
             return c["name"] != "run_command" or self._runner.launched > c.get("launched", 0)
 
-        if not any(under_way(c) or (c.get("done") and not c.get("error")
+        if not any(under_way(c) or (c.get("done") and _acted(c)
                                     and c.get("name") in acting) for c in rnd["calls"]):
             return
         for c in rnd["calls"]:
@@ -777,7 +778,7 @@ class ChatEngine(QObject):
     def keeps_answer(self) -> bool:
         """La risposta in corso ha già agito (comando partito, bozza salvata,
         evento aggiunto, mail segnata come letta): si salva anche se fermata senza testo."""
-        return any(c.get("name") in tools.ACTION_TOOL_NAMES and not c.get("error")
+        return any(c.get("name") in tools.ACTION_TOOL_NAMES and _acted(c)
                    for rnd in self._rounds for c in rnd["calls"])
 
     def _on_change_asked(self, req) -> None:
@@ -1952,6 +1953,12 @@ def _set_mail(chat: dict, on) -> None:
         chat["mail"] = True
     else:
         chat.pop("mail", None)
+
+
+def _acted(c: dict) -> bool:
+    """La chiamata ha fatto qualcosa, o forse sì: un salvataggio rimasto senza
+    risposta deve restare nella chat, con l'avviso di controllare."""
+    return not c.get("error") or "may or may not have been" in str(c.get("result") or "")
 
 
 def _set_calendar(chat: dict, on) -> None:

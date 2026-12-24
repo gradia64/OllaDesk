@@ -6041,14 +6041,18 @@ def test_mail_server_limits():
     mail.html_to_text("<" * 200_000)
     mail.html_to_text("<script" * 60_000)
     assert time.monotonic() - t0 < 3
-    mail.html_to_text("<!--" * 60_000)
+    for piece in ("<!--", "<a =\"", "<a =\"\"", "<a b='>\"", "<p "):
+        mail.html_to_text(piece * 60_000)
+    assert time.monotonic() - t0 < 6
     # commenti: via per intero, comprese le condizioni per Outlook
     for src, want in (
             ("<!-- <b>nascosto</b> --><p>Ciao</p>", "Ciao"),
             ("<!--[if gte mso 9]><xml><o:PixelsPerInch>96</o:PixelsPerInch></xml><![endif]-->Ciao", "Ciao"),
             ("<!--[if mso]><table><tr><td><![endif]--><p>Ciao</p><!--[if mso]></td><![endif]-->", "Ciao"),
             ("<!--[if !mso]><!--><p>Ciao</p><!--<![endif]-->", "Ciao"),
-            ("a<!-->b<!--->c", "a b c"),
+            ("a<!-->b<!--->c", "abc"), ("1<!-- x -->00 €", "100 €"),
+            ('<p title="<!--">Scadenza venerdì</p><!-- fine -->', "Scadenza venerdì"),
+            ("<a title = 'a > b' href=x>Ciao</a>", "Ciao"),
             ("<style><!-- p{} --></style>Ciao<!-- fine", "Ciao fine"),
             ("<script>var a = '<!--';</script>Ciao", "Ciao")):
         assert mail.html_to_text(src) == want, (src, mail.html_to_text(src))
@@ -6538,7 +6542,7 @@ def test_calendar_tools_read():
         out, _err = call("list_events", query="dentista")
         assert "No matching events." in out and "0 of 3" in out
         out, _err = call("list_events", start="2027-03-01")
-        assert "No events." in out
+        assert "No events in what was read" in out
         out, _err = call("list_events", calendar="festivi (casa)")
         assert "Ferie" in out and "Cena" not in out
         out, err = call("list_events", calendar="Palestra")
@@ -6648,10 +6652,10 @@ def test_calendar_tools_add():
         # minuti dati a un giorno intero: il giorno prima, non le 23
         call(title="Bollo", start="2027-01-16", reminder_minutes=60)
         assert "venerdì 15 gennaio 2027, 09:00" in asked[-1].diff
-        # l'ora legale che comincia nella notte non sposta il promemoria mostrato
+        # la notte del cambio dell'ora non sposta il promemoria dalle 9
         call(title="Cambio", start="2027-03-28", reminder_days=0)
-        assert "TRIGGER:PT540M" in list(srv.files.values())[-1]
-        assert "28 marzo 2027, 10:00" in asked[-1].diff          # 9 ore dopo la mezzanotte
+        assert "TRIGGER:PT480M" in list(srv.files.values())[-1]
+        assert "28 marzo 2027, 09:00" in asked[-1].diff
         # più giorni, notte, data passata
         call(title="Ferie", start="2027-08-02", end="2027-08-06")
         assert "lunedì 2 agosto 2027 – venerdì 6 agosto 2027 (tutto il giorno)" in asked[-1].diff
@@ -6687,13 +6691,14 @@ def test_calendar_tools_add():
         out, err = call(title="Prova", start="2027-01-08 15:30")
         assert err and "default calendar account cannot be read" in out and len(asked) == n, out
 
-        # risposta persa dopo il PUT: può essere salvato, non si riprova
+        # risposta persa dopo il PUT: chi riprova trova lo stesso file, mai un doppione
         _reg, call = make([casa])
         srv.drop_put = True
         out, err = call(title="Perso", start="2027-01-08 15:30")
         assert err and "may or may not" in out
+        n = len(srv.files)
         out, err = call(title="Perso", start="2027-01-08 15:30")
-        assert err and "already saved" in out
+        assert not err and "Event saved" in out and len(srv.files) == n
         assert set(srv.methods()) == {"PROPFIND", "PUT"}
 
         view = write_tools.Request(1, asked[1]).view()
@@ -6930,6 +6935,215 @@ def test_calendar_accounts_and_errors():
     assert "192.168.1.9" in ca.remote_ollama_note("http://192.168.1.9:11434")
 
 
+def test_calendar_clock_changes():
+    """Nelle notti del cambio dell'ora contano gli istanti, non l'orologio; e
+    ciò che non si sa calcolare finisce fra gli eventi non letti."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from fake_caldav import ics, vevent
+    from olladesk import calendar_dav as cd
+
+    rome = ZoneInfo("Europe/Rome")
+
+    def zone(day: str, std: str) -> list[str]:
+        return ["BEGIN:VTIMEZONE", "TZID:Ufficio",
+                "BEGIN:DAYLIGHT", "DTSTART:20250330T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", day,
+                "END:DAYLIGHT", "BEGIN:STANDARD", "DTSTART:20251026T030000", "TZOFFSETFROM:+0200",
+                "TZOFFSETTO:+0100", std, "END:STANDARD", "END:VTIMEZONE"]
+
+    rules = zone("RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3", "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10")
+    dates = zone("RDATE:20260329T020000,20270328T020000", "RDATE:20261025T030000")
+
+    def read(*events, extra=()):
+        got, bad = cd.parse_events(ics(*extra, *events), dt.datetime(2026, 1, 1, tzinfo=rome),
+                                   dt.datetime(2027, 1, 1, tzinfo=rome), rome)
+        return [f"{e.start:%m-%d %H:%M%z}/{e.end:%H:%M%z}" for e in got], bad
+
+    def times(*props, tz="Europe/Rome", extra=()):
+        start, *rest = props
+        got, bad = read(*vevent("u", f"DTSTART;TZID={tz}:{start}", *rest), extra=extra)
+        assert not bad, bad
+        return got
+
+    march = ["03-29 01:30+0100/04:30+0200"]
+    assert times("20260329T013000", "DURATION:PT2H") == march
+    assert times("20260329T013000", "DTEND:20260329T023000Z") == march
+    # un giorno sul calendario, 24 ore in tempo vero
+    assert times("20260328T120000", "DURATION:P1D") == ["03-28 12:00+0100/12:00+0200"]
+    assert times("20260328T120000", "DURATION:PT24H") == ["03-28 12:00+0100/13:00+0200"]
+    assert times("20260328T013000", "DTEND;TZID=Europe/Rome:20260328T043000", "RRULE:FREQ=DAILY;COUNT=2") == [
+        "03-28 01:30+0100/04:30+0100", "03-29 01:30+0100/05:30+0200"]
+    # le 2:30 del 29 marzo non esistono e non contano; quelle di ottobre due volte
+    for tz, extra in (("Europe/Rome", ()), ("Ufficio", rules)):
+        got = times("20260328T023000", "DURATION:PT30M", "RRULE:FREQ=DAILY;COUNT=3", tz=tz, extra=extra)
+        assert [g[:5] for g in got] == ["03-28", "03-30", "03-31"], got
+        got = times("20261024T024500", "DURATION:PT5M", "RRULE:FREQ=DAILY;UNTIL=20261025T011500Z", tz=tz, extra=extra)
+        assert [g[:16] for g in got] == ["10-24 02:45+0200", "10-25 02:45+0200"], got
+        got = times("20260328T090000", "DURATION:PT1H", "RRULE:FREQ=DAILY;UNTIL=20260329T070000Z", tz=tz, extra=extra)
+        assert [g[:11] for g in got] == ["03-28 09:00", "03-29 09:00"], got
+    assert times("20260610T090000", "DURATION:PT1H", tz="Ufficio", extra=dates) == ["06-10 09:00+0200/10:00+0200"]
+    # il fuso descritto nel file coincide con quello vero, ora per ora
+    described = cd._DescribedZone("Ufficio", cd._parse(ics(*rules)).sub[0].sub[0])
+    for day in (dt.datetime(2026, 3, 28), dt.datetime(2026, 7, 1), dt.datetime(2026, 10, 24)):
+        for n in range(0, 72 * 4):
+            t = day + dt.timedelta(minutes=15 * n)
+            for fold in (0, 1):
+                a, b = (t.replace(tzinfo=z, fold=fold) for z in (described, rome))
+                assert a.utcoffset() == b.utcoffset(), (t, fold)
+            u = t.replace(tzinfo=cd.UTC)
+            a, b = u.astimezone(described), u.astimezone(rome)
+            assert (a.replace(tzinfo=None), a.fold) == (b.replace(tzinfo=None), b.fold), u
+
+    # occorrenza spostata di una serie fatta di sole date
+    first = vevent("u", "DTSTART:20260601T090000Z", "DURATION:PT1H", "SUMMARY:Serie", "RDATE:20260602T090000Z")
+    moved = vevent("u", "RECURRENCE-ID:20260602T090000Z", "DTSTART:20260602T100000Z", "DURATION:PT1H")
+    assert [g[:11] for g in read(*first, *moved)[0]] == ["06-01 11:00", "06-02 12:00"]
+    # «da qui in poi» e periodi con una durata propria: detti, non indovinati
+    onward = vevent("u", "RECURRENCE-ID;RANGE=THISANDFUTURE:20260602T090000Z", "SUMMARY:Serie",
+                    "DTSTART:20260602T100000Z", "DURATION:PT1H")
+    assert read(*first, *onward) == ([], ["Serie"])
+    assert read(*vevent("p", "DTSTART:20260601T090000Z", "DURATION:PT1H", "SUMMARY:Periodi",
+                        "RDATE;VALUE=PERIOD:20260602T090000Z/PT3H")) == ([], ["Periodi"])
+
+
+def test_calendar_unclear_answers():
+    """Risposte incomplete o senza esito: il modello lo sa, e un secondo
+    tentativo non crea un doppione."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from fake_caldav import HOME, PASSWORD, USER, FakeCalDav, etag, ics, vevent
+    from olladesk import calendar_account as ca, calendar_tools as ct, secrets_store, tools
+    from olladesk.calendar_dav import Account, Calendars
+
+    rome, box = ZoneInfo("Europe/Rome"), HOME + "personale/"
+    srv, asked = FakeCalDav(), []
+
+    def make(accounts=None, **k):
+        reg = tools.ToolRegistry(ct.make_tools(
+            accounts or [("Casa", Account(srv.url, USER, PASSWORD))], zone=rome,
+            confirm=lambda c: asked.append(c) or True,
+            now=lambda: dt.datetime(2026, 1, 2, 10, tzinfo=rome), **k))
+        return lambda name, **a: tools.run_call(reg, {"name": name, "arguments": a})
+
+    def one(out):
+        return re.search(r"id: (\w+)", out)[1]
+
+    def multi(*items):
+        return ('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+                + "".join(f"<d:response><d:href>{box}{n}</d:href>{x}</d:response>" for n, x in items)
+                + "</d:multistatus>").encode()
+
+    denied = ("<d:propstat><d:prop><c:calendar-data/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status>"
+              "</d:propstat>")
+    good = ("<d:propstat><d:prop><c:calendar-data>" + ics(*vevent("g", "DTSTART:20260501T080000Z", "SUMMARY:Letto"))
+            + "</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>")
+    try:
+        # notte del cambio dell'ora: la scheda, il file e il risultato concordano
+        call = make()
+        out, _e = call("add_event", title="Turno", start="2026-03-29 01:30")
+        assert "01:30-03:30" in out and "01:30 – 03:30" in asked[-1].diff
+        assert "DTEND:20260329T013000Z" in list(srv.files.values())[-1]
+        out, _e = call("add_event", title="Turno", start="2026-10-25 02:30")
+        assert "02:30 (UTC+02:00) – 02:30 (UTC+01:00)" in asked[-1].diff
+        assert "DTEND:20261025T013000Z" in list(srv.files.values())[-1]
+        call("add_event", title="Bollo", start="2026-10-25", reminder_days=0)
+        assert "25 ottobre 2026, 09:00" in asked[-1].diff and "TRIGGER:PT600M" in list(srv.files.values())[-1]
+        srv.files = {box + "o.ics": ics(*vevent("o", "DTSTART:20261025T005000Z", "DTEND:20261025T011000Z"))}
+        out, _e = call("list_events", start="2026-10-25", end="2026-10-25")
+        assert "02:50 (UTC+02:00)-02:10 (UTC+01:00)" in out
+        call("delete_event", id=one(out))
+        assert "02:50 (UTC+02:00) – 02:10 (UTC+01:00)" in asked[-1].diff and not srv.files
+
+        # letture negate, in tutto o in parte
+        srv.body = multi(("x.ics", denied))
+        out, err = make()("list_events", start="2026-05-01", calendar="Città")
+        assert err and "did not let OllaDesk read" in out
+        srv.body = multi(("x.ics", denied), ("g.ics", good))
+        out, err = make()("list_events", start="2026-05-01", calendar="Città")
+        assert not err and "Letto" in out and "(1 events that the server did not send)" in out
+        srv.body = multi(("x.ics", "<d:status>HTTP/1.1 404 Not Found</d:status>"))
+        out, err = make()("list_events", start="2026-05-01", calendar="Città")
+        assert not err and "No events." in out and "tell the user" not in out
+        srv.body = b""
+
+        # risposta persa: dice che non si sa, e chi riprova non fa un doppione
+        srv.files = {box + "b.ics": ics(*vevent("b", "DTSTART:20260601T080000Z", "SUMMARY:Altro"))}
+        call = make()
+        other = one(call("list_events", start="2026-06-01", end="2026-06-01")[0])
+        srv.drop_put = True
+        out, err = call("add_event", title="A", start="2026-06-01")
+        assert err and "may or may not have been saved" in out and "list_events" in out
+        srv.drop_put = False
+        assert not call("delete_event", id=other)[1]
+        out, err = call("add_event", title="A", start="2026-06-01")
+        assert not err and "Event saved" in out and len(srv.files) == 1
+        out, err = call("add_event", title="A", start="2026-06-01")
+        assert err and "already saved" in out
+        # tolto quello, si può rimettere
+        out = call("list_events", start="2026-06-01", end="2026-06-01")[0]
+        assert not call("delete_event", id=one(out))[1] and not srv.files
+        assert not call("add_event", title="A", start="2026-06-01")[1] and len(srv.files) == 1
+
+        # preso in carico: non è né sì né no
+        call = make()
+        ref = one(call("list_events", start="2026-06-01", end="2026-06-01")[0])
+        for status in (202, 504):
+            srv.delete_status = srv.put_status = status
+            assert "may or may not have been deleted" in call("delete_event", id=ref)[0]
+            assert "may or may not have been saved" in call("add_event", title="Z", start="2026-07-01")[0]
+        srv.delete_status = srv.put_status = 0
+        # senza una versione certa non si chiede nemmeno la conferma
+        n = len(asked)
+        for tag in ("", 'W/"1"'):
+            srv.etag = lambda t, tag=tag: tag
+            out, err = call("delete_event", id=ref)
+            assert err and "which version" in out and "may or may not" not in out
+        assert len(asked) == n and srv.requests[-1][0] == "REPORT" and len(srv.files) == 1
+        srv.etag = etag
+
+        # il predefinito senza password: detto, e niente finisce altrove da solo
+        ring, orig = _FakeKeyring(), secrets_store._keyring
+        secrets_store._keyring = lambda: ring
+        try:
+            conf = {"calendar_default": "c1", "calendar_accounts": [
+                {"id": "c1", "name": "Uno", "url": "https://uno.example/", "username": "x"},
+                {"id": "c2", "name": "Uno", "url": srv.url, "username": USER}]}
+            secrets_store.save_calendar_password(ca.password_key(conf["calendar_accounts"][1]), PASSWORD)
+            ready, missing = ca.usable(conf)
+        finally:
+            secrets_store._keyring = orig
+        assert [n for n, _a in ready] == ["Uno"] and missing == [("Uno", True)]
+        call = make(ready, missing=missing)
+        out, err = call("list_events", start="2026-05-01")
+        assert not err and "NOT read, tell the user: Uno: its password" in out and "days are free" in out
+        n, files = len(asked), dict(srv.files)
+        out, err = call("add_event", title="C", start="2026-05-01")
+        assert err and "nothing was saved" in out and len(asked) == n and srv.files == files
+        assert not call("add_event", title="C", start="2026-05-01", calendar="Città")[1]
+        assert not make(ready, missing=[("Due", False)])("add_event", title="D", start="2026-05-01")[1]
+
+        # più raccolte di calendari: tutte, e quella che non risponde si dice
+        cals = Calendars(Account(srv.url, USER, PASSWORD))
+        real = cals._hrefs
+        cals._hrefs = lambda url, name: real(url, name) + (
+            [srv.url + "manca/", *real(url, name)] if "home" in name else [])
+        read = cals._s.read
+        seen = []
+
+        def fake_read(method, url, body, depth):
+            seen.append(url)
+            if url.endswith("/manca/"):
+                raise ct.CalendarError("HTTP 500")
+            return read(method, url, body, depth)
+        cals._s.read = fake_read
+        assert [c.name for c in cals.list()] == ["Città e casa", "festivi", "Semplice"]
+        assert srv.url + "manca/" in seen and "HTTP 500" in cals.missing[0]
+    finally:
+        srv.close()
+
+
 def test_settings_calendar_page():
     """C3: pagina «Calendario», prova della connessione nel worker, password
     nel portachiavi solo con «Salva» e mai per un altro server."""
@@ -6988,6 +7202,16 @@ def test_settings_calendar_page():
                 got = test(d)
                 assert got == "✓ Connessione riuscita. Calendari: Città e casa, festivi (sola lettura), Semplice", got
                 assert set(srv.methods()) == {"PROPFIND"} and ring.store == {}
+                # campi cambiati durante la prova: l'esito riguarda quelli di prima
+                d.test_connection()
+                d.user_edit.setText("altro")
+                end = time.time() + 10
+                while d._worker is not None and time.time() < end:
+                    app.processEvents()
+                    time.sleep(0.01)
+                app.processEvents()
+                assert d.status.text() == "" and d.test_btn.isEnabled()
+                d.user_edit.setText(USER)
                 page.apply_dialog(d)
                 d.deleteLater()
                 assert texts(page) == [f"{USER} · {host}  · predefinito"]

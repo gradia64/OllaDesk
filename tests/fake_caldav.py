@@ -45,6 +45,7 @@ class FakeCalDav:
         self.drop_delete = False                # cancella e chiude senza rispondere
         self.delete_status = 0
         self.drop_put = False                   # salva e chiude senza rispondere
+        self.etag = etag                        # versione dichiarata di un file
         self.body = b""                         # risposta forzata al REPORT
         self.privileges = "<d:privilege><d:read/></d:privilege><d:privilege><d:write/></d:privilege>"
         fake = self
@@ -126,7 +127,7 @@ class FakeCalDav:
             if self.body:
                 return send(207, self.body)
             wanted = re.findall(r"<d:href>(.*?)</d:href>", body) if "multiget" in body else None
-            return multi(*(response(p, f"<d:getetag>{etag(t)}</d:getetag><c:calendar-data>{escape(t)}</c:calendar-data>")
+            return multi(*(response(p, f"<d:getetag>{self.etag(t)}</d:getetag><c:calendar-data>{escape(t)}</c:calendar-data>")
                            for p, t in list(self.files.items()) if p.startswith(h.path)
                            and (wanted is None or p in map(unquote, wanted))))
         if h.command == "PUT":

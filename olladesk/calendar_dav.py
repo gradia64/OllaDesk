@@ -26,6 +26,7 @@ modello come dato non fidato, come per la posta.
 from __future__ import annotations
 
 import base64
+import bisect
 import calendar
 import datetime as dt
 import http.client
@@ -49,6 +50,7 @@ MAX_REQUEST_SECONDS = 60      # e in tutto per una richiesta
 MAX_BODY = 8_000_000          # byte di una risposta
 MAX_REDIRECTS = 4
 MAX_CALENDARS = 50
+MAX_HOMES = 10                # raccolte di calendari di un account
 MAX_DAYS = 400                # ampiezza dell'intervallo richiesto
 MAX_EVENTS = 2000             # eventi letti da un calendario
 EXPAND_SECONDS = 10.0         # per interpretare la risposta
@@ -62,6 +64,11 @@ MAX_NOTE = 5000
 MAX_REMINDER = 4 * 7 * 24 * 60    # minuti prima dell'inizio
 MIN_REMINDER = -24 * 60           # dopo l'inizio: «alle 9 del giorno stesso»
 
+# presa in carico, o un proxy che non ha sentito la fine: l'esito non si sa
+UNSURE_STATUS = frozenset({202, 502, 504})
+MAYBE_SAVED = "The event may or may not have been saved: the user should check the calendar"
+MAYBE_DELETED = "The event may or may not have been deleted: the user should check the calendar"
+
 READ_METHODS = frozenset({"PROPFIND", "REPORT"})
 UTC = dt.timezone.utc
 _CAL_NS = "urn:ietf:params:xml:ns:caldav"
@@ -70,6 +77,14 @@ _D, _C = "{DAV:}", "{" + _CAL_NS + "}"
 
 class CalendarError(Exception):
     """Errore del calendario, con un testo in inglese che il modello legge."""
+
+
+class Uncertain(CalendarError):
+    """La richiesta è partita, ma non si sa se il server l'ha eseguita."""
+
+
+class AlreadyThere(CalendarError):
+    """Un file con lo stesso nome c'è già: niente è stato scritto."""
 
 
 class LoginRefused(CalendarError):
@@ -261,13 +276,16 @@ _DURATION = re.compile(r"([+-]?)P(?:(\d{1,6})W)?(?:(\d{1,6})D)?"
                        r"(?:T(?:(\d{1,8})H)?(?:(\d{1,8})M)?(?:(\d{1,9})S)?)?")
 
 
-def _duration(s: str) -> dt.timedelta:
+def _duration(s: str) -> tuple[dt.timedelta, dt.timedelta]:
+    """(settimane e giorni, ore minuti e secondi). RFC 5545: i primi contano
+    sul calendario, gli altri sono tempo esatto, e nella notte del cambio
+    dell'ora fa differenza."""
     m = _DURATION.fullmatch(s.strip())
     if not m:
         raise CalendarError("invalid duration")
     w, d, h, mi, se = (int(x or 0) for x in m.groups()[1:])
-    out = dt.timedelta(weeks=w, days=d, hours=h, minutes=mi, seconds=se)
-    return -out if m[1] == "-" else out
+    days, rest = dt.timedelta(weeks=w, days=d), dt.timedelta(hours=h, minutes=mi, seconds=se)
+    return (-days, -rest) if m[1] == "-" else (days, rest)
 
 
 def _offset(s: str) -> dt.timedelta:
@@ -278,6 +296,62 @@ def _offset(s: str) -> dt.timedelta:
     return -d if m[1] == "-" else d
 
 
+def _exists(t: dt.datetime) -> bool:
+    """False per un'ora che il cambio dell'ora salta (le 2:30 di fine marzo)."""
+    back = t.astimezone(UTC).astimezone(t.tzinfo)
+    return back.replace(tzinfo=None) == t.replace(tzinfo=None)
+
+
+class _DescribedZone(dt.tzinfo):
+    """Un fuso descritto nel file (VTIMEZONE), con i suoi cambi dell'ora."""
+
+    LAST_YEAR = 2100        # dopo vale l'ultimo cambio
+
+    def __init__(self, tzid: str, z: _Component):
+        self._name = tzid
+        steps = []
+        for o in z.sub:
+            if not (o.get("DTSTART") and o.get("TZOFFSETTO")):
+                continue
+            to = _offset(o.get("TZOFFSETTO")[2])
+            before = _offset((o.get("TZOFFSETFROM") or o.get("TZOFFSETTO"))[2])
+            begin = _stamp(o.get("DTSTART")[2])
+            times = {begin}
+            for p in o.all("RRULE"):
+                times.update(recur(begin, p[2], begin, dt.datetime(self.LAST_YEAR, 12, 31),
+                                   dt.timezone(before)))
+            for p in o.all("RDATE"):
+                times.update(_stamp(v) for v in p[2].split(","))
+            steps += [(t - before, before, to) for t in times]
+        if not steps:
+            raise CalendarError("unknown time zone")
+        steps.sort()
+        self._first = steps[0][1]           # prima del primo cambio
+        self._after = [to for _at, _before, to in steps]
+        self._utc = [at for at, _before, _to in steps]
+        # l'ora locale da cui vale ogni cambio, per fold=0 e fold=1 (PEP 495)
+        self._wall = ([at + max(b, to) for at, b, to in steps],
+                      [at + min(b, to) for at, b, to in steps])
+
+    def _pick(self, times: list, t: dt.datetime) -> dt.timedelta:
+        i = bisect.bisect_right(times, t.replace(tzinfo=None, fold=0))
+        return self._after[i - 1] if i else self._first
+
+    def utcoffset(self, t):
+        return None if t is None else self._pick(self._wall[t.fold], t)
+
+    def dst(self, t):
+        return None
+
+    def tzname(self, t):
+        return self._name
+
+    def fromutc(self, t):
+        off = self._pick(self._utc, t)
+        out = (t + off).replace(fold=0)
+        return out if self.utcoffset(out) == off else out.replace(fold=1)
+
+
 class _Zones:
     """Fusi orari di un file. I nomi IANA li risolve zoneinfo; per gli altri
     («W. Europe Standard Time» di Outlook) si usa la descrizione nel file."""
@@ -286,50 +360,30 @@ class _Zones:
         self.local = local
         self.described = {z.get("TZID")[2]: z for cal in root.sub for z in cal.sub
                           if z.name == "VTIMEZONE" and z.get("TZID")}
-        self.known: dict = {}
+        self.known: dict = {}       # None: fuso che non si può interpretare
 
     def _named(self, tzid: str):
-        if tzid not in self.known:
-            zone = None
-            # anche «/mozilla.org/20050126_1/Europe/Rome»
-            for name in (tzid, "/".join(tzid.split("/")[-2:])):
-                try:
-                    zone = ZoneInfo(name)
-                    break
-                except (KeyError, ValueError, OSError):
-                    pass
-            self.known[tzid] = zone
-        return self.known[tzid]
+        # anche «/mozilla.org/20050126_1/Europe/Rome»
+        for name in (tzid, "/".join(tzid.split("/")[-2:])):
+            try:
+                return ZoneInfo(name)
+            except (KeyError, ValueError, OSError):
+                pass
+        try:
+            return _DescribedZone(tzid, self.described[tzid])
+        except _BROKEN:
+            return None
 
     def attach(self, naive: dt.datetime, tzid) -> dt.datetime:
         if tzid == "UTC":
             return naive.replace(tzinfo=UTC)
         if not tzid:
             return naive.replace(tzinfo=self.local)     # giorno intero o ora «fluttuante»
-        zone = self._named(tzid)
-        if zone is not None:
-            return naive.replace(tzinfo=zone)
-        if tzid in self.described:
-            return naive.replace(tzinfo=dt.timezone(self._described_offset(tzid, naive)))
-        raise CalendarError("unknown time zone")
-
-    def _described_offset(self, tzid: str, naive: dt.datetime) -> dt.timedelta:
-        best = first = None
-        for s in self.described[tzid].sub:
-            if not (s.get("DTSTART") and s.get("TZOFFSETTO")):
-                continue
-            off = _offset(s.get("TZOFFSETTO")[2])
-            first = off if first is None else first
-            begin = _stamp(s.get("DTSTART")[2])
-            times = [begin]
-            if s.get("RRULE"):
-                times = recur(begin, s.get("RRULE")[2], naive - dt.timedelta(days=800), naive)
-            for t in times:
-                if t <= naive and (best is None or t > best[0]):
-                    best = (t, off)
-        if first is None:
+        if tzid not in self.known:
+            self.known[tzid] = self._named(tzid)
+        if self.known[tzid] is None:
             raise CalendarError("unknown time zone")
-        return best[1] if best else first
+        return naive.replace(tzinfo=self.known[tzid])
 
 
 # --------------------------------------------------------------- ricorrenze
@@ -360,10 +414,11 @@ def _month_days(y: int, m: int, monthdays, bydays, default: int) -> list[int]:
 
 
 def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
-          zone: dt.tzinfo | None = None) -> list[dt.datetime]:
+          zone: dt.tzinfo | None = None, all_day: bool = False) -> list[dt.datetime]:
     """Le occorrenze della regola fra `lo` e `hi`, estremi compresi.
 
-    Ore senza fuso, quelle dell'evento; `zone` serve a un UNTIL in UTC.
+    Ore senza fuso, quelle dell'evento; `zone` serve a un UNTIL in UTC e a
+    saltare le ore che quel giorno non esistono (non contano per COUNT).
     CalendarError se la regola usa parti che non conosciamo."""
     rule = dict(x.split("=", 1) for x in text.upper().replace(" ", "").split(";") if "=" in x)
     freq = rule.get("FREQ")
@@ -379,7 +434,7 @@ def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
             or freq in ("DAILY", "WEEKLY") and any(n for n, _ in bydays)):
         raise CalendarError("unsupported recurrence rule")
     count = int(rule["COUNT"]) if "COUNT" in rule else 0
-    until = None
+    until = until_utc = None
     if "UNTIL" in rule:
         u = rule["UNTIL"]
         if len(u) == 8:
@@ -387,7 +442,10 @@ def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
         else:
             until = _stamp(u)
             if u.endswith("Z") and zone:
-                until = until.replace(tzinfo=UTC).astimezone(zone).replace(tzinfo=None)
+                # si confrontano gli istanti: le 2:45 di fine ottobre sono due.
+                # `until` resta solo per fermare il giro, con margine
+                until_utc = until.replace(tzinfo=UTC)
+                until += dt.timedelta(days=2)
     wkst = _DAYS[rule.get("WKST", "MO")]
     week = start - dt.timedelta(days=(start.weekday() - wkst) % 7)
 
@@ -430,9 +488,11 @@ def recur(start: dt.datetime, text: str, lo: dt.datetime, hi: dt.datetime,
         if setpos:
             group = sorted({group[p - 1 if p > 0 else p] for p in setpos if p and abs(p) <= len(group)})
         for t in group:
-            if t < start:
+            if t < start or t != start and zone and not all_day and not _exists(t.replace(tzinfo=zone)):
                 continue
             seen += 1
+            if until_utc and t.replace(tzinfo=zone).astimezone(UTC) > until_utc:
+                return out
             if until and t > until or count and seen > count or t > hi:
                 return out
             if t >= lo:
@@ -451,20 +511,29 @@ def parse_events(text: str, lo: dt.datetime, hi: dt.datetime, local: dt.tzinfo):
     zones = _Zones(root, local)
     found = [e for cal in root.sub for e in cal.sub if e.name == "VEVENT"]
     moved: dict[str, set] = {}      # occorrenze spostate: hanno un VEVENT loro
+    onward: dict[str, str] = {}     # serie cambiate «da qui in poi»: non si calcolano
     for e in found:
         try:
             if e.get("RECURRENCE-ID"):
+                if e.get("RECURRENCE-ID")[1].get("RANGE"):
+                    onward[e.text("UID", 300)] = _title(e)
                 t, tz, _ = _when(e.get("RECURRENCE-ID"))
                 moved.setdefault(e.text("UID", 300), set()).add(zones.attach(t, tz).astimezone(UTC))
         except _BROKEN:
             pass
-    out, skipped = [], []
+    out, skipped = [], list(onward.values())
     for e in found:
+        if e.text("UID", 300) in onward:
+            continue
         try:
             out += _occurrences(e, zones, lo, hi, moved)
         except _BROKEN:
-            skipped.append(" ".join(e.text("SUMMARY", TITLE_CHARS).split()) or "(no title)")
+            skipped.append(_title(e))
     return out, skipped
+
+
+def _title(e: _Component) -> str:
+    return " ".join(e.text("SUMMARY", TITLE_CHARS).split()) or "(no title)"
 
 
 def _occurrences(e: _Component, zones: _Zones, lo, hi, moved) -> list[Event]:
@@ -472,24 +541,35 @@ def _occurrences(e: _Component, zones: _Zones, lo, hi, moved) -> list[Event]:
         raise CalendarError("event without a start")
     naive, tz, all_day = _when(e.get("DTSTART"))
     begin = zones.attach(naive, tz)
+    # la durata: `days` sul calendario, `exact` in tempo vero (RFC 5545, 3.8.5.3)
+    days = exact = dt.timedelta(0)
     if e.get("DTEND"):
         end, end_tz, _ = _when(e.get("DTEND"))
-        length = end - naive if end_tz == tz else zones.attach(end, end_tz) - begin
+        if all_day:
+            days = end - naive
+        else:
+            exact = zones.attach(end, end_tz).astimezone(UTC) - begin.astimezone(UTC)
     elif e.get("DURATION"):
-        length = _duration(e.get("DURATION")[2])
-    else:
-        length = dt.timedelta(days=1 if all_day else 0)
-    length = max(length, dt.timedelta(0))
+        days, exact = _duration(e.get("DURATION")[2])
+        if all_day:
+            days, exact = days + exact, dt.timedelta(0)
+    elif all_day:
+        days = dt.timedelta(days=1)
+    if days + exact < dt.timedelta(0):
+        days = exact = dt.timedelta(0)
     uid = e.text("UID", 300)
     starts, skip = [naive], set()
     if not e.get("RECURRENCE-ID"):
         if e.get("RRULE"):
-            a = lo.astimezone(begin.tzinfo).replace(tzinfo=None) - length - dt.timedelta(days=1)
+            a = lo.astimezone(begin.tzinfo).replace(tzinfo=None) - days - exact - dt.timedelta(days=1)
             b = hi.astimezone(begin.tzinfo).replace(tzinfo=None) + dt.timedelta(days=1)
-            starts = [t for p in e.all("RRULE") for t in recur(naive, p[2], a, b, begin.tzinfo)]
+            starts = [t for p in e.all("RRULE") for t in recur(naive, p[2], a, b, begin.tzinfo, all_day)]
+        if e.get("RRULE") or e.get("RDATE"):
             skip |= moved.get(uid, set())
         for p in e.all("RDATE"):
             for v in p[2].split(","):
+                if "/" in v:        # PERIOD: una durata sua, che qui non si calcola
+                    raise CalendarError("unsupported repetition")
                 t, other, _ = _when(p, v)
                 starts.append(t if other == tz else
                               zones.attach(t, other).astimezone(begin.tzinfo).replace(tzinfo=None))
@@ -499,11 +579,17 @@ def _occurrences(e: _Component, zones: _Zones, lo, hi, moved) -> list[Event]:
                 skip.add(zones.attach(t, other).astimezone(UTC))
     out = []
     for t in sorted(set(starts)):
-        s, f = zones.attach(t, tz), zones.attach(t + length, tz)
-        if s.astimezone(UTC) in skip or not (s < hi and (f > lo or s >= lo)):
+        s = zones.attach(t, tz)
+        f = zones.attach(t + days, tz) if days else s
+        # confronti e somme sugli istanti: fra due ore dello stesso fuso Python
+        # ignora il cambio dell'ora
+        su, fu = s.astimezone(UTC), f.astimezone(UTC) + exact
+        if su in skip or not (su < hi.astimezone(UTC) and (fu > lo.astimezone(UTC)
+                                                           or su >= lo.astimezone(UTC))):
             continue
         out.append(Event(
-            start=s.astimezone(zones.local), end=f.astimezone(zones.local), all_day=all_day,
+            start=s if all_day else su.astimezone(zones.local),
+            end=f if all_day else fu.astimezone(zones.local), all_day=all_day,
             title=" ".join(e.text("SUMMARY", TITLE_CHARS).split()),
             place=" ".join(e.text("LOCATION", PLACE_CHARS).split()),
             note=e.text("DESCRIPTION", NOTE_CHARS), status=e.text("STATUS", 20).upper(), uid=uid))
@@ -710,10 +796,19 @@ class _Session:
 
     def remove(self, url: str, etag: str) -> int:
         """Cancella un file, solo se è ancora nella versione `etag`."""
-        if not etag:
-            raise CalendarError("the calendar server did not say which version of the event it has")
         self.sent = False
+        if not strong(etag):
+            raise CalendarError(NO_VERSION)
         return self._request("DELETE", url, "", {"If-Match": etag})[0]
+
+
+NO_VERSION = ("the calendar server does not say exactly which version of the event it has, so it "
+              "can only be deleted in the calendar program")
+
+
+def strong(etag: str) -> bool:
+    """Con un ETag debole («W/…») ``If-Match`` fallisce sempre."""
+    return bool(etag) and not etag.startswith("W/")
 
 
 def _propfind(*names: str) -> str:
@@ -738,19 +833,21 @@ class Calendars:
     def __init__(self, account: Account):
         self._s = _Session(account)
         self._found: list[Calendar] | None = None
+        self.missing: list[str] = []    # raccolte che `list` non ha potuto leggere
 
     def abort(self):
         self._s.abort()
 
-    def _href(self, url: str, name: str) -> str:
+    def _hrefs(self, url: str, name: str) -> list[str]:
+        """Gli indirizzi di una proprietà: calendar-home-set può averne tanti."""
         root, final = self._s.read("PROPFIND", url, _propfind(name), "0")
         prefix, tag = name.split(":")
         for r in root.iter(_D + "response"):
             p = _props(r).get((_D if prefix == "d" else _C) + tag)
-            href = p.findtext(_D + "href") if p is not None else None
-            if href:
-                return self._s._join(final, href)
-        return ""
+            found = [h.text for h in p.iter(_D + "href") if h.text] if p is not None else []
+            if found:
+                return list(dict.fromkeys(self._s._join(final, h) for h in found))
+        return []
 
     def list(self) -> list[Calendar]:
         """I calendari che contengono eventi (non le liste di attività)."""
@@ -762,10 +859,10 @@ class Calendars:
             # solo il nome del server: prima l'indirizzo standard. Nextcloud
             # risponde 401 su «/» anche con una password per app giusta
             tries.reverse()
-        principal, error = "", None
+        principal, error = [], None
         for url in tries:
             try:
-                principal = self._href(url, "d:current-user-principal")
+                principal = self._hrefs(url, "d:current-user-principal")
             except LoginRefused:
                 raise
             except CalendarError as e:
@@ -776,7 +873,30 @@ class Calendars:
                 break
         if not principal:
             raise error or CalendarError("no CalDAV calendar at this address")
-        home = self._href(principal, "c:calendar-home-set") or principal
+        homes = self._hrefs(principal[0], "c:calendar-home-set") or principal[:1]
+        out: dict[str, Calendar] = {}
+        errors, read = [], 0
+        for home in homes[:MAX_HOMES]:
+            try:
+                for c in self._home(home):
+                    out.setdefault(c.url, c)
+                read += 1
+            except LoginRefused:
+                raise
+            except CalendarError as e:
+                if self._s._stopped:
+                    raise
+                errors.append(e)
+        if not read:
+            raise errors[0]
+        self.missing = [f"some calendars could not be read ({e})" for e in errors]
+        if len(homes) > MAX_HOMES or len(out) > MAX_CALENDARS:
+            self.missing.append("too many calendars: some were left out")
+        self._found = list(out.values())[:MAX_CALENDARS]
+        return self._found
+
+    def _home(self, home: str) -> list[Calendar]:
+        """I calendari di una raccolta."""
         root, final = self._s.read("PROPFIND", home, _propfind(
             "d:resourcetype", "d:displayname", "c:supported-calendar-component-set",
             "d:current-user-privilege-set"), "1")
@@ -797,8 +917,7 @@ class Calendars:
             name = " ".join(clean((name.text if name is not None else "") or "").split())
             out.append(Calendar(url, name[:100] or clean(unquote(url.rstrip("/").rsplit("/", 1)[-1])),
                                 bool(tags & {_D + "write", _D + "bind", _D + "all"})))
-        self._found = out[:MAX_CALENDARS]
-        return self._found
+        return out
 
     def events(self, cal: Calendar, lo: dt.datetime, hi: dt.datetime,
                local: dt.tzinfo | None = None) -> tuple[list[Event], list[str]]:
@@ -810,26 +929,39 @@ class Calendars:
             raise CalendarError(f"the period must be between 1 and {MAX_DAYS} days")
         local = local or local_zone()
         try:
-            root, final = self._query(cal, lo, hi, expand=True)
+            data, unread = self._query(cal, lo, hi, expand=True)
         except LoginRefused:
             raise
         except CalendarError:
             if self._s._stopped:
                 raise
-            root, final = self._query(cal, lo, hi, expand=False)     # server senza `expand`
+            data, unread = self._query(cal, lo, hi, expand=False)    # server senza `expand`
+        else:
+            if unread:      # forse è `expand` che il server non sa fare
+                try:
+                    again = self._query(cal, lo, hi, expand=False)
+                    if again[1] < unread:
+                        data, unread = again
+                except CalendarError:
+                    if self._s._stopped:
+                        raise
+        if unread and not data:
+            raise CalendarError("the calendar server did not let OllaDesk read the events")
         out, skipped = [], []
         deadline = time.monotonic() + EXPAND_SECONDS
-        for r in root.iter(_D + "response"):
-            url = self._event_url(cal, final, r.findtext(_D + "href") or "")
-            for node in r.iter(_C + "calendar-data"):
-                if len(out) > MAX_EVENTS or time.monotonic() > deadline:
-                    raise CalendarError("too many events: ask for a shorter period")
-                found, bad = parse_events(node.text or "", lo, hi, local)
-                out += [replace(e, url=url) for e in found]
-                skipped += bad
-        return sorted(out, key=lambda e: (e.start, e.title)), skipped
+        for url, text in data:
+            if len(out) > MAX_EVENTS or time.monotonic() > deadline:
+                raise CalendarError("too many events: ask for a shorter period")
+            found, bad = parse_events(text, lo, hi, local)
+            out += [replace(e, url=url) for e in found]
+            skipped += bad
+        if unread:
+            skipped.append(f"({unread} events that the server did not send)")
+        return sorted(out, key=lambda e: (e.start.astimezone(UTC), e.title)), skipped
 
-    def _query(self, cal: Calendar, lo, hi, expand: bool):
+    def _query(self, cal: Calendar, lo, hi, expand: bool) -> tuple[list[tuple[str, str]], int]:
+        """(indirizzo, testo) dei file ricevuti, e quanti il server non ha
+        dato: un evento negato non deve sembrare un giorno libero."""
         a, b = (f"{t.astimezone(UTC):%Y%m%dT%H%M%SZ}" for t in (lo, hi))
         data = f'<c:calendar-data><c:expand start="{a}" end="{b}"/></c:calendar-data>' if expand \
             else "<c:calendar-data/>"
@@ -837,7 +969,19 @@ class Calendars:
                 '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'
                 f'<c:time-range start="{a}" end="{b}"/>'
                 "</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>")
-        return self._s.read("REPORT", cal.url, body, "1")
+        root, final = self._s.read("REPORT", cal.url, body, "1")
+        out, unread = [], 0
+        for r in root.iter(_D + "response"):
+            url = self._event_url(cal, final, r.findtext(_D + "href") or "")
+            node = _props(r).get(_C + "calendar-data")
+            status = r.findtext(_D + "status") or ""        # della risorsa intera
+            if node is not None and (node.text or "").strip():
+                out.append((url, node.text))
+            elif " 404" in status or not url and " 507" not in status:
+                pass        # sparito nel frattempo, o il calendario stesso
+            else:           # 507: l'elenco è tagliato
+                unread += 1
+        return out, unread
 
     def _event_url(self, cal: Calendar, base: str, href: str) -> str:
         """L'indirizzo del file di un evento, "" se non è un file dentro
@@ -881,6 +1025,8 @@ class Calendars:
             if len(events) != 1:
                 raise CalendarError("this event cannot be read, so it was not deleted")
             etag = (tag.text or "").strip() if tag is not None else ""
+            if not strong(etag):        # prima di chiedere una conferma inutile
+                raise CalendarError(NO_VERSION)
             return Stored(url, etag, replace(events[0], url=url))
         raise CalendarError("this event is no longer in the calendar")
 
@@ -894,21 +1040,26 @@ class Calendars:
         except CalendarError as e:
             if not self._s.sent:
                 raise CalendarError(f"{e}. The event was not deleted") from e
-            raise CalendarError(f"{e}. The event may or may not have been deleted: "
-                                "the user should check the calendar") from e
+            raise Uncertain(f"{e}. {MAYBE_DELETED}") from e
         if status == 412:
             raise CalendarError("the event was changed in the meantime, so it was not deleted")
         if status in (404, 410):
             raise CalendarError("this event is no longer in the calendar")
         if status == 403:
             raise CalendarError("the calendar is read-only: the event was not deleted")
-        if status not in (200, 202, 204):
+        if status in UNSURE_STATUS:
+            raise Uncertain(f"the server answered HTTP {status}. {MAYBE_DELETED}")
+        if status not in (200, 204):
             raise CalendarError(f"the event was not deleted: the server answered HTTP {status}")
+
+    @staticmethod
+    def new_url(cal: Calendar, uid: str) -> str:
+        return cal.url.rstrip("/") + "/" + quote(uid.split("@")[0], safe="") + ".ics"
 
     def add(self, cal: Calendar, uid: str, text: str):
         """Salva un evento di `new_event`. Da chiamare solo dopo la conferma
         dell'utente. Non sovrascrive mai un evento esistente."""
-        url = cal.url.rstrip("/") + "/" + quote(uid.split("@")[0], safe="") + ".ics"
+        url = self.new_url(cal, uid)
         try:
             status = self._s.create(url, text)
         except LoginRefused:
@@ -916,10 +1067,11 @@ class Calendars:
         except CalendarError as e:
             if not self._s.sent:
                 raise CalendarError(f"{e}. The event was not saved") from e
-            raise CalendarError(f"{e}. The event may or may not have been saved: "
-                                "the user should check the calendar") from e
+            raise Uncertain(f"{e}. {MAYBE_SAVED}") from e
+        if status in UNSURE_STATUS:
+            raise Uncertain(f"the server answered HTTP {status}. {MAYBE_SAVED}")
         if status == 412:
-            raise CalendarError("this event is already in the calendar")
+            raise AlreadyThere("this event is already in the calendar")
         if status == 403:
             raise CalendarError("the calendar is read-only: the event was not saved")
         if status not in (200, 201, 204):

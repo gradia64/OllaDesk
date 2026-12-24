@@ -1451,6 +1451,8 @@ def _decide(_cid, view):
     views.append(view)
     if decision[0]:
         engine.resolve_change(view["id"], decision[0])
+    if len(decision) > 1:
+        decision.pop(0)
 
 
 engine.change_requested.connect(_decide)
@@ -1525,6 +1527,20 @@ try:
     engine.stop()
     assert wait_until(lambda: not engine.busy())
     assert cald.methods().count("PUT") == 1
+
+    # Stop dopo un salvataggio senza risposta: la chat tiene l'avviso
+    decision[:], cald.drop_put = [write_tools.APPLY, ""], True     # la seconda scheda aspetta
+    fake.write_rounds = [[new_event_call], [{"name": "add_event", "arguments": {
+        "title": "Seconda", "start": "2027-02-01"}}]]
+    n_views, n_msgs = len(views), len(config.load_chat(cc)["messages"])
+    engine.send(cc, "modifica e perdi la risposta", "finto")
+    assert wait_until(lambda: len(views) == n_views + 2)
+    assert cald.methods().count("PUT") == 2
+    engine.stop()
+    assert wait_until(lambda: not engine.busy())
+    kept = config.load_chat(cc)["messages"]
+    assert len(kept) == n_msgs + 2 and "may or may not have been saved" in str(kept[-1]["tool_rounds"]), kept[-1]
+    cald.drop_put = False
 
     # il testo degli eventi non esce verso la ricerca web
     engine._calendar_on = True
