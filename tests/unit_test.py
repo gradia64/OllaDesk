@@ -6694,6 +6694,49 @@ def test_calendar_tools_add():
         srv.close()
 
 
+def test_calendar_event_from_mail():
+    """C6: con ✉ acceso add_event prende un uid e la nota dell'evento dice da
+    quale mail viene; la riga la scrive OllaDesk e la mail non cambia."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from fake_caldav import PASSWORD, USER, FakeCalDav
+    from olladesk import calendar_tools as ct, tools
+    from olladesk.calendar_dav import Account
+
+    imap, srv, asked = _mail_server(), FakeCalDav(), []
+    _reg, box, mail_call = _mail_tools(imap)
+    acc = [("Casa", Account(srv.url, USER, PASSWORD))]
+    k = {"zone": ZoneInfo("Europe/Rome"), "confirm": lambda ch: asked.append(ch) or True,
+         "now": lambda: dt.datetime(2026, 12, 15, 10, tzinfo=ZoneInfo("Europe/Rome"))}
+    try:
+        reg = tools.ToolRegistry(ct.make_tools(acc, mail_source=box.source, **k))
+        assert "mail_uid" in reg.get("add_event").parameters["properties"]
+        plain = ct.make_tools(acc, **k)
+        assert "mail_uid" not in plain[1].parameters["properties"]
+
+        def add(**a):
+            return tools.run_call(reg, {"name": "add_event", "arguments": a})
+        mail_call("search_mail", query="Cena")
+        out, err = add(title="Cena", start="2026-12-19 20:30", note="Torino", mail_uid="1001")
+        assert not err, out
+        assert asked[-1].diff.endswith(
+            "\n\nTorino\n\nDalla mail «Cena di Natale» di Marco <marco@example.org>, 2026-12-14 10:00"), asked[-1].diff
+        assert "Dalla mail «Cena di Natale»" in "".join(srv.files.values()).replace("\r\n ", "")
+        out, err = add(title="Senza nota", start="2026-12-19", mail_uid=1001)
+        assert not err and "\n\nDalla mail" in asked[-1].diff
+        out, err = add(title="A mano", start="2026-12-20", mail_uid="")
+        assert not err and "Dalla mail" not in asked[-1].diff
+        n = len(asked)
+        out, err = add(title="Inventata", start="2026-12-19", mail_uid="999")
+        assert err and "no message with uid 999" in out and len(asked) == n
+        assert imap.written() == [] and "\\Seen" not in imap.messages[0].flags
+    finally:
+        box.close()
+        imap.close()
+        srv.close()
+
+
 def test_calendar_tools_delete():
     """delete_event: solo un evento appena elencato, riletto per la scheda e
     cancellato con la versione vista; mai ripetizioni, inviti o il calendario."""

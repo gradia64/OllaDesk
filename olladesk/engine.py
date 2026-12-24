@@ -405,7 +405,9 @@ class ChatEngine(QObject):
                 moved=self._mail_moved)
             extra += mail
         if calendars:
-            extra += calendar_tools.make_tools(calendars, read_log, confirm=self._gate.ask)
+            extra += calendar_tools.make_tools(
+                calendars, read_log, confirm=self._gate.ask,
+                mail_source=self._mail_box.source if self._mail_box is not None else None)
         if writable:
             self._journal.close()
             self._journal.discard()   # copie di una risposta mai salvata
@@ -1374,6 +1376,8 @@ class ChatEngine(QObject):
                     self._persist(chat)
             if calendar_tool:
                 _add_system_note(messages, calendar_tools.calendar_note(datetime.date.today()))
+                if mail_tool:
+                    _add_system_note(messages, calendar_tools.MAIL_NOTE)
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
                                              payload.get("tools"))

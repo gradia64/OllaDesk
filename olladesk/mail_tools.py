@@ -541,6 +541,18 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         log.extend(names)
         return untrusted("Folders: " + ", ".join(names))
 
+    def source(uid: object, folder: object = "") -> str:
+        """Riga che dice da quale mail viene un evento del calendario (C6)."""
+        uid, folder = folder_of({"uid": uid, "folder": folder})
+        try:
+            info = box.describe(uid, folder)
+        except MailError as e:
+            raise ToolError(str(e)) from None
+        return _("Dalla mail «{subject}» di {sender}, {date}").format(
+            subject=shorten(info["subject"], 200), sender=shorten(info["from"], 200),
+            date=info["date"])
+    box.source = source
+
     tools = [
         Tool(
             name="search_mail",

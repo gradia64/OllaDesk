@@ -1481,6 +1481,34 @@ try:
     saved = config.load_chat(cc)
     assert saved["calendar"] is True and "tools" not in saved and "mail" not in saved
 
+    assert calendar_tools.MAIL_NOTE not in system           # solo con ✉ acceso
+
+    # C6: con ✉ e 📅 insieme la nota sulle mail e il riferimento nell'evento
+    imap2, orig_open = _mail_server(), mail._Session._open
+    mail._Session._open = lambda self: imaplib.IMAP4("127.0.0.1", imap2.port, timeout=5)
+    settings0 = engine.settings
+    try:
+        secrets_store.save_mail_password(FakeImap.USER, FakeImap.PASSWORD)
+        engine.set_settings({**engine.settings, "mail_default": "m1", "mail_accounts": [
+            {"id": "m1", "preset": "gmail", "address": FakeImap.USER, "host": "imap.gmail.com",
+             "port": 993}]})
+        fake.write_rounds = [[{"name": "search_mail", "arguments": {"query": "cena"}}],
+                             [{"name": "add_event", "arguments": {
+                                 "title": "Cena", "start": f"{day} 20:30", "mail_uid": "1001"}}]]
+        n0 = len(payloads)
+        cm = engine.send(None, "modifica dalla posta", "finto", calendar=True, mail=True)
+        assert wait_until(lambda: not engine.busy())
+        assert calendar_tools.MAIL_NOTE in payloads[n0]["messages"][0]["content"]
+        assert "Event saved" in payloads[n0 + 2]["messages"][-1]["content"]
+        assert "Dalla mail «Cena di Natale» di Marco" in views[-1]["diff"]
+        engine.delete_chat(cm)
+        cald.files.popitem()
+        cald.requests.pop()
+    finally:
+        engine.set_settings(settings0)
+        mail._Session._open = orig_open
+        imap2.close()
+
     # rifiutato: niente nel calendario, e il modello lo sa
     decision[0], fake.write_rounds = write_tools.REJECT, [[new_event_call]]
     n0 = len(payloads)

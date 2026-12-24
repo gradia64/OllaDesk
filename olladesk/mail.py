@@ -690,6 +690,8 @@ class Mailbox:
 
     def __init__(self, account: Account, connect=None):
         self._s = _Session(account, connect)
+        # uid, cartella → da quale mail viene un evento (mail_tools.make_tools)
+        self.source = None
 
     @property
     def gmail(self) -> bool:

@@ -126,49 +126,49 @@ msgstr "Anderer CalDAV-Server"
 msgid "Indirizzo del server CalDAV: di solito basta il nome, altrimenti quello completo delle istruzioni del tuo servizio. OllaDesk usa solo connessioni cifrate."
 msgstr "Adresse des CalDAV-Servers: Meist genügt der Name, sonst die vollständige Adresse aus der Anleitung Ihres Dienstes. OllaDesk verwendet nur verschlüsselte Verbindungen."
 
-#: olladesk/calendar_tools.py:169
+#: olladesk/calendar_tools.py:181
 #, python-brace-format
 msgid "Quando: {start} – {end}"
 msgstr "Wann: {start} – {end}"
 
-#: olladesk/calendar_tools.py:170
+#: olladesk/calendar_tools.py:182
 #, python-brace-format
 msgid "Fuso orario: {zone}"
 msgstr "Zeitzone: {zone}"
 
-#: olladesk/calendar_tools.py:172
+#: olladesk/calendar_tools.py:184
 #, python-brace-format
 msgid "Quando: {days} (tutto il giorno)"
 msgstr "Wann: {days} (ganztägig)"
 
-#: olladesk/calendar_tools.py:179
-#: olladesk/calendar_tools.py:197
+#: olladesk/calendar_tools.py:191
+#: olladesk/calendar_tools.py:209
 #, python-brace-format
 msgid "Account: {name}"
 msgstr "Konto: {name}"
 
-#: olladesk/calendar_tools.py:179
-#: olladesk/calendar_tools.py:198
+#: olladesk/calendar_tools.py:191
+#: olladesk/calendar_tools.py:210
 #, python-brace-format
 msgid "Titolo: {title}"
 msgstr "Titel: {title}"
 
-#: olladesk/calendar_tools.py:182
+#: olladesk/calendar_tools.py:194
 msgid "⚠ Questa data è già passata."
 msgstr "⚠ Dieses Datum liegt bereits in der Vergangenheit."
 
-#: olladesk/calendar_tools.py:184
-#: olladesk/calendar_tools.py:201
+#: olladesk/calendar_tools.py:196
+#: olladesk/calendar_tools.py:213
 #, python-brace-format
 msgid "Luogo: {place}"
 msgstr "Ort: {place}"
 
-#: olladesk/calendar_tools.py:185
+#: olladesk/calendar_tools.py:197
 #, python-brace-format
 msgid "Promemoria: {when}"
 msgstr "Erinnerung: {when}"
 
-#: olladesk/calendar_tools.py:187
+#: olladesk/calendar_tools.py:199
 msgid "Promemoria: nessuno"
 msgstr "Erinnerung: keine"
 
@@ -240,7 +240,7 @@ msgid "nessuno scaricamento in corso"
 msgstr "kein Download aktiv"
 
 #: olladesk/companion.py:439
-#: olladesk/engine.py:592
+#: olladesk/engine.py:594
 msgid "modello non installato"
 msgstr "Modell nicht installiert"
 
@@ -338,7 +338,7 @@ msgid "«archived» deve essere true o false"
 msgstr "„archived“ muss true oder false sein"
 
 #: olladesk/config.py:405
-#: olladesk/engine.py:630
+#: olladesk/engine.py:632
 #: olladesk/widgets/sidebar.py:225
 #: olladesk/web/app.js:164
 #: olladesk/web/app.js:488
@@ -557,15 +557,10 @@ msgstr ""
 "\n"
 "[eine Websuche wurde in einer früheren Runde angehängt]"
 
-#: olladesk/engine.py:1002
+#: olladesk/engine.py:1004
 #, python-brace-format
 msgid "il modello «{model}» è in eliminazione"
 msgstr "das Modell „{model}“ wird gerade gelöscht"
-
-#: olladesk/engine.py:1039
-#, python-brace-format
-msgid "file non leggibile: {name}"
-msgstr "Datei nicht lesbar: {name}"
 
 #: olladesk/engine.py:104
 #: olladesk/ollama_client.py:104
@@ -573,7 +568,12 @@ msgstr "Datei nicht lesbar: {name}"
 msgid "Errore HTTP {code} dal server Ollama: {detail}"
 msgstr "HTTP-Fehler {code} vom Ollama-Server: {detail}"
 
-#: olladesk/engine.py:1043
+#: olladesk/engine.py:1041
+#, python-brace-format
+msgid "file non leggibile: {name}"
+msgstr "Datei nicht lesbar: {name}"
+
+#: olladesk/engine.py:1045
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr "Websuche übersprungen: schreiben Sie eine Frage zu den Anhängen."
 
@@ -582,7 +582,7 @@ msgstr "Websuche übersprungen: schreiben Sie eine Frage zu den Anhängen."
 msgid "Modello non trovato sul server: scaricalo con `ollama pull <modello>`."
 msgstr "Modell auf dem Server nicht gefunden: laden Sie es mit `ollama pull <modell>` herunter."
 
-#: olladesk/engine.py:1151
+#: olladesk/engine.py:1153
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
@@ -591,58 +591,58 @@ msgstr ""
 "⚠ Websuche fehlgeschlagen ({err}).\n"
 "Es wird ohne Webergebnisse fortgefahren."
 
-#: olladesk/engine.py:1177
+#: olladesk/engine.py:1179
 msgid "Allegati"
 msgstr "Anhänge"
 
-#: olladesk/engine.py:1296
-#: olladesk/engine.py:1305
+#: olladesk/engine.py:1298
+#: olladesk/engine.py:1307
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr "Anfrage kann nicht vorbereitet werden: {error}"
 
-#: olladesk/engine.py:1481
+#: olladesk/engine.py:1485
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr "Das Modell hat versucht, ein nicht verfügbares Werkzeug aufzurufen, statt zu antworten: Der Aufruf wurde aus der Antwort entfernt."
 
-#: olladesk/engine.py:1492
+#: olladesk/engine.py:1496
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr "Die Antwort hat beim Limit von {n} Tokens angehalten: Das Modell hat sich vielleicht wiederholt. Wenn Sie eine längere Antwort brauchen, erhöhen Sie „num_predict“ unter Einstellungen → Modellparameter."
 
-#: olladesk/engine.py:1632
+#: olladesk/engine.py:1636
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr "Die Websuche antwortet nicht ({count} fehlgeschlagene Versuche hintereinander): Das Modell macht ohne sie weiter."
 
-#: olladesk/engine.py:1685
+#: olladesk/engine.py:1689
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr "Die Änderungen an den Dateien können nicht rückgängig gemacht werden: {error}"
 
-#: olladesk/engine.py:568
-#: olladesk/engine.py:588
+#: olladesk/engine.py:570
+#: olladesk/engine.py:590
 msgid "OllaDesk si sta chiudendo"
 msgstr "OllaDesk wird beendet"
 
-#: olladesk/engine.py:570
+#: olladesk/engine.py:572
 msgid "nome del modello mancante"
 msgstr "Modellname fehlt"
 
-#: olladesk/engine.py:572
-#: olladesk/engine.py:590
+#: olladesk/engine.py:574
+#: olladesk/engine.py:592
 msgid "un'altra operazione sui modelli è già in corso"
 msgstr "ein anderer Modellvorgang läuft bereits"
 
-#: olladesk/engine.py:594
+#: olladesk/engine.py:596
 msgid "il PC sta rispondendo: riprova alla fine"
 msgstr "der PC antwortet gerade: versuchen Sie es danach erneut"
 
-#: olladesk/engine.py:611
+#: olladesk/engine.py:613
 msgid "scaricamento annullato"
 msgstr "Download abgebrochen"
 
-#: olladesk/engine.py:626
+#: olladesk/engine.py:628
 msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
 msgstr "⚠ Unterhaltung konnte nicht auf der Festplatte gespeichert werden: Speicher voll oder fehlende Berechtigungen?"
 
@@ -651,7 +651,7 @@ msgstr "⚠ Unterhaltung konnte nicht auf der Festplatte gespeichert werden: Spe
 msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token). Aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette, oppure riduci allegati e cronologia o inizia una nuova chat."
 msgstr "Tipp: Die Anfrage ({used} Token) überschreitet das Kontextfenster des Modells ({limit} Token). Erhöhen Sie „num_ctx“ unter Einstellungen → Modellparameter, wenn der GPU-Speicher es erlaubt, oder reduzieren Sie Anhänge und Verlauf oder beginnen Sie einen neuen Chat."
 
-#: olladesk/engine.py:819
+#: olladesk/engine.py:821
 #, python-brace-format
 msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
 msgstr "Für das Postfach «{name}» gibt es kein Passwort im Schlüsselbund: In dieser Antwort ist die E-Mail-Funktion aus."
@@ -660,12 +660,12 @@ msgstr "Für das Postfach «{name}» gibt es kein Passwort im Schlüsselbund: In
 msgid "Suggerimento: Ollama non ha mandato nulla per 10 minuti. Il modello si è probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara uno strumento: riprova, oppure prova un altro modello."
 msgstr "Tipp: Ollama hat 10 Minuten lang nichts gesendet. Das Modell hat sich wahrscheinlich in einer Wiederholung verfangen, oft beim Vorbereiten eines Werkzeugs: Versuchen Sie es erneut oder probieren Sie ein anderes Modell."
 
-#: olladesk/engine.py:830
+#: olladesk/engine.py:832
 #, python-brace-format
 msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
 msgstr "Das für diesen Chat gewählte Postfach gibt es nicht mehr: Das Standardpostfach ({name}) wird verwendet."
 
-#: olladesk/engine.py:833
+#: olladesk/engine.py:835
 #, python-brace-format
 msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
 msgstr "Das Postfach „{chosen}“ hat kein Passwort im Schlüsselbund: Das Standardpostfach ({name}) wird verwendet."
@@ -674,7 +674,7 @@ msgstr "Das Postfach „{chosen}“ hat kein Passwort im Schlüsselbund: Das Sta
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr "Tipp: starten Sie Ollama mit `ollama serve` und prüfen Sie die URL in den Einstellungen (Strg+,)."
 
-#: olladesk/engine.py:861
+#: olladesk/engine.py:863
 #, python-brace-format
 msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
 msgstr "Die laufende Antwort nutzt noch das Postfach «{used}»: «{chosen}» gilt ab der nächsten Nachricht."
@@ -778,6 +778,11 @@ msgstr "Antwort auf: „{subject}“ — {sender}"
 #, python-brace-format
 msgid "Il {date}, {sender} ha scritto:"
 msgstr "Am {date} schrieb {sender}:"
+
+#: olladesk/mail_tools.py:551
+#, python-brace-format
+msgid "Dalla mail «{subject}» di {sender}, {date}"
+msgstr "Aus der E-Mail «{subject}» von {sender}, {date}"
 
 #: olladesk/main_window.py:1024
 msgid "Mostra / nascondi"
