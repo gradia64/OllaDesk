@@ -1868,16 +1868,24 @@ def _undo_dir(chat_id: str, undo_id: str) -> Path:
 
 def _private_texts(chat: dict, sent: list[dict]) -> list[str]:
     """I dati dell'utente già nella richiesta `sent`: risultati dei tool delle
-    risposte precedenti, risposte che ne parlano, file e cartelle allegati."""
+    risposte precedenti, risposte che possono parlarne, file e cartelle
+    allegati. Da quando la chat ha visto un allegato o il risultato di un tool
+    che non è del web contano tutte le risposte: anche una senza tool può
+    citare quei dati."""
     out = [m["content"] for m in sent if m.get("role") == "tool"
            and m.get("tool_name") not in WEB_TOOLS and isinstance(m.get("content"), str)]
+    seen = False
     for m in chat["messages"]:
-        rounds = m.get("tool_rounds") if m.get("role") == "assistant" else None
-        if isinstance(rounds, list) and isinstance(m.get("content"), str) and any(
+        if m.get("role") == "user":
+            seen = seen or bool(m.get("attachments_meta"))
+        elif m.get("role") == "assistant":
+            rounds = m.get("tool_rounds")
+            seen = seen or any(
                 isinstance(c, dict) and c.get("name") not in WEB_TOOLS
-                for r in rounds if isinstance(r, dict)
-                for c in (r.get("calls") if isinstance(r.get("calls"), list) else [])):
-            out.append(m["content"])
+                for r in (rounds if isinstance(rounds, list) else []) if isinstance(r, dict)
+                for c in (r.get("calls") if isinstance(r.get("calls"), list) else []))
+            if seen and isinstance(m.get("content"), str):
+                out.append(m["content"])
     last = chat["messages"][-1] if chat["messages"] else {}
     if last.get("attachments_meta"):
         # l'ultimo messaggio porta il testo degli allegati
