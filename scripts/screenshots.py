@@ -546,6 +546,9 @@ def phone_shot(url: str, token: str, cookie: str, path: str, live=None) -> None:
                     'user_pref("browser.shell.checkDefaultBrowser", false);\n')
         ff = subprocess.Popen(["firefox", "--headless", "--marionette", "--no-remote",
                                "--profile", profile],
+                              # con XDG_CONFIG_HOME temporanea Firefox non sa della
+                              # cartella «Scaricati» e creerebbe ~/Downloads
+                              env={**os.environ, "HOME": profile},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             try:
