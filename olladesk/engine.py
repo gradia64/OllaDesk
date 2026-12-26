@@ -38,7 +38,7 @@ from . import (calendar_account, calendar_tools, command_tools, config, context,
 from .i18n import _
 from .ollama_client import (
     ApiWorker, CapsWorker, ChatWorker, PostWorker, PullWorker, chat_capable, format_stats,
-    visible_models,
+    server_replied, visible_models,
 )
 from .workers import WorkerRegistry
 
@@ -77,7 +77,7 @@ def failure_hint(err: str) -> str:
                  "Parametri modelli, se la memoria della GPU lo permette, oppure riduci "
                  "allegati e cronologia o inizia una nuova chat.").format(
                      used=m.group(1), limit=m.group(2))
-    if _server_replied(err):
+    if server_replied(err):
         return ""
     if "timed out" in (err or "").lower():
         return _("Suggerimento: Ollama non ha mandato nulla per 10 minuti. Il modello si è "
@@ -97,13 +97,6 @@ def empty_answer_note(thought: bool) -> str:
              "dal suo template: prova un altro modello o, se il ragionamento (🧠) è "
              "acceso, spegnilo.")
 
-
-def _server_replied(err: str) -> bool:
-    """L'errore è una risposta di Ollama (HTTP, modello mancante), non un
-    problema di connessione: i testi sono quelli di friendly_error."""
-    http = _('Errore HTTP {code} dal server Ollama: {detail}').split("{code}")[0]
-    missing = _("Modello non trovato sul server: scaricalo con `ollama pull <modello>`.")
-    return bool(err) and (err.startswith(http) or err.startswith(missing))
 
 class ChatEngine(QObject):
     # --- conversazioni
@@ -156,7 +149,7 @@ class ChatEngine(QObject):
         self._phase: str | None = None       # None | "search" | "chat"
         self._pending_user: dict | None = None
         # messaggio già in chat che attende i risultati della ricerca web
-        self._search_msg: tuple[dict, dict, bool] | None = None   # chat, messaggio, think
+        self._search_msg: tuple[dict, dict, bool | str] | None = None   # chat, messaggio, think
         self._think_off_sent = False          # la richiesta in corso ha "think": false
         self._pending_stream = ""
         self._pending_think = ""              # ragionamento ricevuto nel turno corrente
@@ -231,9 +224,27 @@ class ChatEngine(QObject):
 
     def set_settings(self, settings: dict) -> None:
         """Le impostazioni si leggono a ogni invio: valgono dal prossimo."""
+        if settings.get("host") != self.settings.get("host"):
+            self._forget_models()
         self.settings = settings
         self._mail_ready = None
         self._calendar_ready = None
+
+    def _forget_models(self) -> None:
+        """Server cambiato: elenco, capacità e livelli erano dell'altro.
+
+        Nome e digest non bastano a riconoscerli: lo stesso modello su un
+        altro Ollama può non avere gli stessi livelli. Le richieste in corso
+        si lasciano finire, ma la loro risposta non conta più (chi le avvia
+        controlla di essere ancora il worker in uso).
+        """
+        self._models = []
+        self._caps.clear()
+        self._thinking.clear()
+        self._ctx_seen.clear()
+        self._caps_again = False
+        self._status_worker = self._models_worker = None
+        self._caps_worker = self._ps_worker = None
 
     def mail_available(self) -> bool:
         """C'è un account di posta con la password nel portachiavi. Il
@@ -350,19 +361,25 @@ class ChatEngine(QObject):
         info = self.thinking_info(name)
         return level if info and level in info["levels"] else ""
 
+    def think_level_declared(self, name: str, level: str) -> bool:
+        """Il modello dichiara `level` ("", il predefinito, vale sempre)."""
+        info = self.thinking_info(name)
+        return not level or bool(info and level in info["levels"])
+
     def set_think_level(self, name: str, level: str) -> bool:
         """Sceglie e salva il livello del modello ("" = il suo predefinito).
-        False se il modello non lo dichiara."""
-        info = self.thinking_info(name)
-        if level and not (info and level in info["levels"]):
+        False, e resta quello di prima, se il modello non lo dichiara o se
+        le impostazioni non si scrivono sul disco."""
+        if not self.think_level_declared(name, level):
             return False
         # dict nuovo: quello in uso può essere il predefinito di config
         levels = dict(self.settings.get("think_levels", {}))
         levels.pop(name, None)
         if level:
             levels[name] = level
+        if not config.save_settings({**self.settings, "think_levels": levels}):
+            return False
         self.settings["think_levels"] = levels
-        config.save_settings(self.settings)
         self.think_level_changed.emit()
         return True
 
@@ -381,7 +398,8 @@ class ChatEngine(QObject):
         if self._closed or self._ps_worker is not None or not model:
             return
         w = ApiWorker(self.settings["host"], "/api/ps", self)
-        w.ready.connect(lambda data, model=model: self._on_ps(model, data))
+        w.ready.connect(lambda data, model=model, w=w:
+                        self._ps_worker is w and self._on_ps(model, data))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_ps_worker", w))
         self._ps_worker = w
@@ -482,8 +500,9 @@ class ChatEngine(QObject):
         if self._status_worker is not None or self._closed:
             return
         w = ApiWorker(self.settings["host"], "/api/version", self)
-        w.ready.connect(self._on_server_ok)
-        w.failed.connect(self._on_server_fail)
+        # una risposta del server di prima (host cambiato) non conta
+        w.ready.connect(lambda d, w=w: self._status_worker is w and self._on_server_ok(d))
+        w.failed.connect(lambda e, w=w: self._status_worker is w and self._on_server_fail(e))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_status_worker", w))
         self._status_worker = w
@@ -510,8 +529,8 @@ class ChatEngine(QObject):
             return
         self.models_loading.emit(True)
         w = ApiWorker(self.settings["host"], "/api/tags", self)
-        w.ready.connect(self._on_models)
-        w.failed.connect(self._on_models_fail)
+        w.ready.connect(lambda d, w=w: self._models_worker is w and self._on_models(d))
+        w.failed.connect(lambda e, w=w: self._models_worker is w and self._on_models_fail(e))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_models_worker", w))
         self._models_worker = w
@@ -532,21 +551,32 @@ class ChatEngine(QObject):
             for m in visible_models(data.get("models"))
         ]
         self._models.sort(key=lambda m: m["name"].lower())
+        # un modello tolto e rimesso si richiede da capo
+        installed = {m["name"] for m in self._models}
+        for known in (self._caps, self._thinking):
+            for name in known.keys() - installed:
+                del known[name]
         self.models_changed.emit(self.chat_model_names())
         self._fetch_caps()
 
     def _fetch_caps(self) -> None:
-        """Chiede a /api/show le capacità dei modelli che non si conoscono."""
+        """Chiede a /api/show le capacità dei modelli che non si conoscono.
+
+        Senza digest non si sa se il modello è ancora quello: si richiedono a
+        ogni elenco, e fino alla risposta valgono quelle note.
+        """
         if self._closed:
             return
         if self._caps_worker is not None:
             self._caps_again = True   # si riprende quando ha finito
             return
-        want = {m["name"]: m["digest"] for m in self._models if self.model_caps(m["name"]) is None}
+        want = {m["name"]: m["digest"] for m in self._models
+                if not m["digest"] or self.model_caps(m["name"]) is None}
         if not want:
             return
         w = CapsWorker(self.settings["host"], list(want), self)
-        w.ready.connect(lambda caps, thinking, want=want: self._on_caps(want, caps, thinking))
+        w.ready.connect(lambda caps, thinking, want=want, w=w:
+                        self._caps_worker is w and self._on_caps(want, caps, thinking))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_caps_worker", w))
         w.finished.connect(self._after_caps)
@@ -1104,7 +1134,9 @@ class ChatEngine(QObject):
             "image_paths": [a["path"] for a in meta if a["kind"] == "image"],
             "web": web,
             "model": model,
-            "think": think,
+            # livello compreso: vale quello scelto all'invio, anche se cambia
+            # durante la ricerca web
+            "think": (self.think_level(model) or True) if think else False,
             "tools": tools,
             "mail": mail,
             "mail_account": mailbox,
@@ -1198,7 +1230,7 @@ class ChatEngine(QObject):
 
     # ------------------------------------------------------------------ commit
 
-    def _commit_user_message(self, start: bool = True) -> tuple[dict, dict, bool] | None:
+    def _commit_user_message(self, start: bool = True) -> tuple[dict, dict, bool | str] | None:
         """Aggiunge il messaggio dell'utente alla conversazione e lo salva.
 
         Con start=False la generazione non parte: la avvia la fine della
@@ -1325,7 +1357,7 @@ class ChatEngine(QObject):
             messages.append(entry)
         return messages, warnings
 
-    def _start_generation(self, chat: dict, think: bool) -> None:
+    def _start_generation(self, chat: dict, think: bool | str) -> None:
         chat_id = chat["id"]
 
         try:
@@ -1360,8 +1392,12 @@ class ChatEngine(QObject):
         self._launch_chat()
 
     def _payload_for(self, chat: dict, messages: list[dict], warnings: list[str],
-                     think: bool) -> dict:
-        """Richiesta per /api/chat: opzioni del modello, avvisi e tool del turno."""
+                     think: bool | str) -> dict:
+        """Richiesta per /api/chat: opzioni del modello, avvisi e tool del turno.
+
+        `think` è lo stato all'invio: False, il livello scelto o True (nessuna
+        scelta).
+        """
         chat_id = chat["id"]
         model = chat["model"]
         s = self.settings
@@ -1377,11 +1413,10 @@ class ChatEngine(QObject):
         }
         # spento: "think": false. Attivo: il livello scelto per il modello o,
         # senza una scelta, niente campo (vale il predefinito del modello)
-        level = self.think_level(model)
         if not think:
             payload["think"] = False
-        elif level:
-            payload["think"] = level
+        elif isinstance(think, str) and self.think_level_declared(model, think):
+            payload["think"] = think
         self._think_off_sent = not think
         self._sent_messages = messages
         self._turn_tools = self._tools_for(chat, web=self._web_tool)

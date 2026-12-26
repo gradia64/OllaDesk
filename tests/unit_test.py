@@ -1910,14 +1910,22 @@ def test_thinking_info_from_show():
     assert info([False, True], True) == {"levels": [], "default": "", "can_stop": True}
     assert info(["none", "low"], "none") == {"levels": ["low"], "default": "", "can_stop": True}
     assert info([0, None, "low", "low"]) == {"levels": ["low"], "default": "", "can_stop": False}
+    # nessun valore valido: non si sa nulla, e non si dice «min»
+    for values in ([], [0, None, ""], ["x" * 41], ["a\nb"], [" "]):
+        assert info(values) is None, values
+    # i nomi strani si ignorano senza far credere che il modello sappia fermarsi
+    assert info(["low", "x" * 200000, "a\x00"]) == {"levels": ["low"], "default": "", "can_stop": False}
 
 
 def test_think_level_only_if_declared():
     # Ollama accetta senza errori un livello che il modello non ha e usa il
     # predefinito: si invia solo quello che /api/show dichiara
+    from unittest.mock import patch
+
     from PySide6.QtWidgets import QApplication
 
     from olladesk import config
+    from olladesk.companion import web_think_level
     from olladesk.engine import ChatEngine
     from olladesk.ollama_client import shutdown_workers, thinking_info
 
@@ -1929,7 +1937,8 @@ def test_think_level_only_if_declared():
 
         def sent(model, think=True):
             chat = {"id": "c", "model": model, "messages": []}
-            return engine._payload_for(chat, [], [], think).get("think", "assente")
+            chosen = (engine.think_level(model) or True) if think else False    # come send()
+            return engine._payload_for(chat, [], [], chosen).get("think", "assente")
 
         engine._on_models({"models": [{"name": "a:1b", "digest": "1"}, {"name": "b:1b", "digest": "2"}]})
         assert not engine.set_think_level("a:1b", "low")         # capacità ancora ignote
@@ -1943,6 +1952,18 @@ def test_think_level_only_if_declared():
         assert sent("a:1b", think=False) is False
         assert config.load_settings()["think_levels"] == {"a:1b": "low"}
         assert config.DEFAULT_SETTINGS["think_levels"] == {}     # il predefinito non si tocca
+        # disco che non scrive: resta il livello di prima, senza dirlo cambiato
+        changed: list[int] = []
+        engine.think_level_changed.connect(lambda: changed.append(1))
+        with patch.object(config, "_write_json", return_value=False):
+            assert not engine.set_think_level("a:1b", "high") and not engine.set_think_level("a:1b", "")
+            assert web_think_level(engine, "a:1b", "high")[0] == 500
+        assert engine.think_level("a:1b") == "low" and changed == []
+        assert web_think_level(engine, "a:1b", "max")[0] == 409
+        # tolto e rimesso, anche con lo stesso digest: capacità da richiedere
+        engine._on_models({"models": []})
+        engine._on_models({"models": [{"name": "a:1b", "digest": "1"}]})
+        assert engine.model_caps("a:1b") is None and engine.thinking_info("a:1b") is None
         # modello aggiornato senza quel livello: non si invia, ma resta salvato
         engine._on_models({"models": [{"name": "a:1b", "digest": "9"}]})
         assert engine.thinking_info("a:1b") is None and sent("a:1b") == "assente"
@@ -1996,17 +2017,51 @@ def test_think_menu_and_minimum():
         ca.theme_name = "light"
         ca._apply_icons()                                # il cambio tema non lo toglie
         assert "min" in ca.think_btn.text()
-        # scegliere un livello accende il ragionamento
         ca._think_menu.actions()[-1].trigger()
-        assert chosen == ["ultra"] and toggled == [True] and "min" not in ca.think_btn.text()
+        assert chosen == ["ultra"] and toggled == []     # 🧠 lo accende la finestra, se è accettato
         ca._think_menu.actions()[0].trigger()
         assert chosen[-1] == ""
         # un altro modello: menu e avviso spariscono
+        ca.set_think_info({"levels": ["a&b"], "default": "", "can_stop": True}, "")
+        assert labels()[-1] == "a&&b"                    # nel menu si legge «a&b»
         ca.set_thinking(False)
         ca.set_think_info(None, "")
         assert ca.think_menu_btn.isHidden() and "min" not in ca.think_btn.text()
     finally:
         ca.deleteLater()
+
+
+def test_think_level_refused_on_the_pc():
+    """Un livello non accettato lo si dice, e 🧠 resta com'era."""
+    from unittest.mock import patch
+
+    from olladesk import config
+
+    with _isolated_config():
+        win = _make_window()
+        try:
+            info = {"levels": ["low", "high"], "default": "", "can_stop": True}
+            win.engine._closed = True
+            win.engine._on_models({"models": [{"name": "a:1b", "digest": "1"}]})
+            win.engine._on_caps({"a:1b": "1"}, {"a:1b": ["completion"]}, {"a:1b": info})
+            win.model_combo.setCurrentIndex(win.model_combo.findData("a:1b"))
+            win.chat_area.think_btn.setChecked(False)
+            notes: list[str] = []
+            with patch.object(win.chat_area, "add_system_note", notes.append):
+                with patch.object(config, "_write_json", return_value=False):
+                    win._on_think_level("low")
+                assert len(notes) == 1 and "disco" in notes[0], notes
+                win.engine._thinking["a:1b"] = {**info, "levels": ["low"]}
+                win._on_think_level("high")
+                assert len(notes) == 2 and "non ha più" in notes[1], notes
+                assert not win.chat_area.think_btn.isChecked()
+                assert win.engine.think_level("a:1b") == ""
+                win._on_think_level("low")
+            assert len(notes) == 2 and win.chat_area.think_btn.isChecked()
+            assert win.engine.think_level("a:1b") == "low"
+        finally:
+            win._really_quit = True
+            win.close()
 
 
 def test_web_fallback_never_equals_provider():
@@ -6303,6 +6358,72 @@ def test_tls_at_least_1_2():
     finally:
         ssl.create_default_context = orig
         srv.close()
+
+
+def test_urlopen_tls_at_least_1_2():
+    """Ollama, ricerche e aggiornamenti passano da net.urlopen, che non usa
+    il minimo TLS del sistema e verifica i certificati."""
+    import re
+    import ssl
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from olladesk import app_update, net, ollama_client, updater, web_search
+
+    orig = ssl.create_default_context
+
+    def weak(*args, **kw):
+        ctx = orig(*args, **kw)
+        ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        return ctx
+
+    used, handlers = [], []
+
+    def fake(req, timeout=None, context=None):
+        used.append(context)
+        raise OSError("niente rete nei test")
+
+    net.tls_context.cache_clear()
+    try:
+        with patch.object(ssl, "create_default_context", weak), \
+                patch.object(net.urllib.request, "urlopen", fake), \
+                patch.object(updater.urllib.request, "HTTPSHandler",
+                             side_effect=lambda context: handlers.append(context) or 1 / 0):
+            for go in (lambda: ollama_client._open("https://127.0.0.1", "/api/version"),
+                       lambda: web_search._fetch("https://127.0.0.1/"),
+                       lambda: web_search._searxng_once("https://127.0.0.1/", "https://127.0.0.1", None),
+                       lambda: updater.UpdateCheckWorker().run(),
+                       lambda: updater.UpdateDownloadWorker().run()):
+                try:
+                    go()
+                except Exception:  # noqa: BLE001 — interessa solo il contesto usato
+                    pass
+        assert len(used) == 4                   # lo script d'installazione ha un suo opener
+        assert len(handlers) == 1
+        for ctx in used + handlers:
+            assert ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+            assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    finally:
+        net.tls_context.cache_clear()
+    # nessuna chiamata nuova che torni al contesto predefinito
+    pkg = Path(app_update.__file__).parent
+    direct = [f.name for f in pkg.rglob("*.py")
+              if re.search(r"urllib\.request\.urlopen\(", f.read_text(encoding="utf-8"))]
+    assert direct == ["net.py"], direct
+
+
+def test_error_inside_the_answer_is_not_a_connection_problem():
+    """Un errore mandato da Ollama a risposta iniziata: è acceso, e il
+    consiglio di avviarlo portava fuori strada (revisione 0.10)."""
+    from olladesk.engine import failure_hint
+    from olladesk.ollama_client import reply_error, server_replied
+
+    err = reply_error("thinking level 'high' is not supported by this model")
+    assert "not supported" in err and server_replied(err) and failure_hint(err) == ""
+    assert "num_ctx" in failure_hint(reply_error(
+        "request (16639 tokens) exceeds the available context size (16384 tokens)"))
+    assert not server_replied("connection refused") and "ollama serve" in failure_hint("x")
+    assert not server_replied("")
 
 
 def test_mail_stop_during_tls_handshake():

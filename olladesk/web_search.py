@@ -25,6 +25,7 @@ from html.parser import HTMLParser
 
 from PySide6.QtCore import QThread, Signal
 
+from . import net
 from .i18n import _
 from .ollama_client import abort_response
 from .tools import Tool, ToolError, calls_view
@@ -94,7 +95,7 @@ def _fetch(url: str, data: dict | None = None, timeout: float = 12,
             "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with net.urlopen(req, timeout=timeout) as resp:
         if conn_store is not None:
             conn_store.append(resp)   # permette allo stop() di interromperla
         return resp.read().decode("utf-8", "replace")
@@ -185,7 +186,7 @@ def _searxng_once(url: str, base_url: str, conn_store: list | None) -> dict:
     """Una richiesta all'API JSON di SearXNG: il dizionario della risposta."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": _UA})
-        resp = urllib.request.urlopen(req, timeout=12)
+        resp = net.urlopen(req, timeout=12)
         if conn_store is not None:
             conn_store.append(resp)
         with resp:
@@ -284,7 +285,7 @@ def search_ollama(query: str, api_key: str, n_results: int = 5,
         },
     )
     try:
-        resp = urllib.request.urlopen(req, timeout=15)
+        resp = net.urlopen(req, timeout=15)
         if conn_store is not None:
             conn_store.append(resp)
         with resp:

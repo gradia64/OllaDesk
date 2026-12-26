@@ -43,7 +43,15 @@ let haveModels = false;
 let atts = [];            // allegati della barra di scrittura: {name, state, id, chip}
 let sentNew = null;       // chat appena creata da qui: {id, after} della risposta all'invio
 let thinking = {};        // modello → livelli di ragionamento dichiarati e livello in uso
-let levelSaved = Promise.resolve();   // salvataggio del livello in corso: l'invio lo aspetta
+let levelsRead = 0;       // letture dei modelli partite…
+let levelsShown = 0;      // …e l'ultima mostrata: una più vecchia, in ritardo, non conta
+const levelWanted = new Map();        // modello → livello in salvataggio: l'invio lo aspetta
+let levelQueue = Promise.resolve();   // un salvataggio alla volta: vince l'ultima scelta
+let thinkTouch = 0;       // tocchi su 🧠 e sul livello: chi arriva dopo non li annulla
+let viewNow = 0;             // cambia a ogni apertura: riconosce chi risponde a una vista chiusa
+let sendingIn = null;     // vista con un invio in partenza
+let answersEnded = 0;     // elaborazioni finite: una breve può finire prima della conferma dell'invio
+const SAVE_TIMEOUT = 10000;   // ms: un PC che non risponde non blocca l'invio per sempre
 const MAX_SIDE = 1600;    // lato lungo delle foto caricate (px)
 
 function store(key, value) {
@@ -82,16 +90,20 @@ function netError(msg) {
 
 class Unauthorized extends Error {}
 
-async function api(path, options) {
+async function api(path, options, timeout) {
   let res;
+  const abort = new AbortController();
+  const timer = timeout ? setTimeout(() => abort.abort(), timeout) : null;
   try {
-    res = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options });
+    res = await fetch(path, {
+      credentials: "same-origin", cache: "no-store", signal: abort.signal, ...options });
   } catch (e) {
     throw new Error(tr("PC non raggiungibile: OllaDesk è aperto e sulla stessa rete?"));
   }
   if (res.status === 401) throw new Unauthorized();
   let data = {};
   try { data = await res.json(); } catch (e) { /* corpo vuoto */ }
+  clearTimeout(timer);   // il limite copre anche il corpo della risposta
   if (!res.ok) {
     const err = new Error(data.error || trf("errore {status}", { status: res.status }));
     err.status = res.status;
@@ -100,12 +112,12 @@ async function api(path, options) {
   return data;
 }
 
-function post(path, body) {
+function post(path, body, timeout) {
   return api(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, timeout);
 }
 
 function fmtTime(ts) {
@@ -416,13 +428,14 @@ function finishPending(d) {
   }
   if (d.outcome === "failed") {
     addNote((d.error || tr("errore")) +
-      tr("\nVerifica sul PC che Ollama sia avviato."), true);
+      (d.replied ? "" : tr("\nVerifica sul PC che Ollama sia avviato.")), true);
   }
 }
 
 // ------------------------------------------------------------- stream SSE
 
 function closeStream() {
+  viewNow++;
   if (stream) stream.close();
   stream = null;
   pending = null;
@@ -441,6 +454,7 @@ function openStream(id, after, noticesAfter) {
   on("busy", (d) => {
     busy = d.busy;
     if (!busy) {
+      answersEnded++;
       // elaborazione finita: di solito «done» è già arrivato, ma uno stop
       // durante la ricerca web non ha risposta e quindi niente «done»
       if (pending && !pending.hasText) { pending.box.remove(); pending = null; }
@@ -649,7 +663,10 @@ $("task-cancel").addEventListener("click", () => modelAction("/api/models/cancel
 // ---------------------------------------------------------- conversazione
 
 async function loadModels(preferred) {
+  const here = viewNow;
+  const read = ++levelsRead;
   const info = await api("/api/models");
+  if (here !== viewNow) return;   // nel frattempo si è aperta un'altra vista
   // solo i modelli che sanno chattare (niente embedding, decisionali, vocali…)
   info.models = info.models.filter((m) => m.chat !== false);
   const sel = $("model");
@@ -669,7 +686,7 @@ async function loadModels(preferred) {
   for (const want of [preferred, store("olladesk.model")]) {
     if (want && names.includes(want)) { sel.value = want; break; }
   }
-  thinking = Object.fromEntries(info.models.map((m) => [m.name, m.thinking]));
+  showLevels(read, info);
   const think = store("olladesk.think");
   setThink(think === null ? info.thinking : think === "1");
   busy = info.busy;
@@ -698,13 +715,14 @@ function levelName(level) {
 // livelli del modello scelto, come il menu accanto a 🧠 sul PC: la scelta è
 // la stessa, salvata sul PC per modello
 function renderLevels() {
-  const info = thinking[$("model").value] || null;
+  const model = $("model").value;
+  const info = thinking[model] || null;
   const levels = info ? info.levels : [];
   const sel = $("level");
   sel.replaceChildren();
   if (levels.length) {
     const first = el("option", "", info.default
-      ? trf("Predefinito ({name})", { name: levelName(info.default) }) : tr("Predefinito"));
+      ? trf("Predefinito ({name})", { name: levelName(info.default) }) : tr("Predefinito del modello"));
     first.value = "";
     sel.append(first);
     for (const level of levels) {
@@ -712,45 +730,71 @@ function renderLevels() {
       opt.value = level;
       sel.append(opt);
     }
-    sel.value = info.level;
+    const wanted = levelWanted.get(model);
+    sel.value = wanted ? wanted.level : info.level;
   }
   sel.hidden = !levels.length;
   $("think-note").hidden = thinkOn() || !info || info.can_stop;
 }
 
+// livelli letti dal PC: solo se la lettura è partita dopo quella mostrata
+function showLevels(read, info) {
+  if (read <= levelsShown) return;
+  levelsShown = read;
+  thinking = Object.fromEntries(info.models.map((m) => [m.name, m.thinking]));
+}
+
 // livelli cambiati sul PC: si aggiornano senza toccare il modello scelto qui
 async function refreshLevels() {
+  const read = ++levelsRead;
   try {
-    const info = await api("/api/models");
-    thinking = Object.fromEntries(info.models.map((m) => [m.name, m.thinking]));
+    showLevels(read, await api("/api/models"));
     renderLevels();
   } catch (e) { /* restano quelli di prima */ }
 }
 
 $("model").addEventListener("change", renderLevels);
 
+function switchThink(on) {
+  setThink(on);
+  store("olladesk.think", on ? "1" : "0");
+}
+
+// salva una scelta del livello; false se il PC non l'ha accettata
+async function saveLevel(model, wanted) {
+  let error = null;
+  try {
+    await post("/api/think-level", { model, level: wanted.level }, SAVE_TIMEOUT);
+    if (thinking[model]) thinking[model].level = wanted.level;
+  } catch (e) { error = e; }
+  // le letture partite prima di questa risposta possono avere il livello vecchio
+  levelsShown = levelsRead;
+  // con un'altra scelta in coda il menu continua a mostrare quella
+  if (levelWanted.get(model) === wanted) levelWanted.delete(model);
+  if (error) {
+    // 🧠 acceso solo da questa scelta: torna spento, se nessuno l'ha più toccato
+    if (wanted.lit && wanted.touch === thinkTouch) switchThink(false);
+    if (error instanceof Unauthorized) { route(); return false; }
+    addNote(error.message, true);
+  }
+  renderLevels();
+  refreshLevels();   // il livello vero, anche se intanto è cambiato sul PC
+  return !error;
+}
+
 $("level").addEventListener("change", () => {
   const model = $("model").value;
-  const level = $("level").value;
-  levelSaved = (async () => {
-    try {
-      await post("/api/think-level", { model, level });
-      if (thinking[model]) thinking[model].level = level;
-      // come sul PC: scegliere un livello accende il ragionamento
-      setThink(true);
-      store("olladesk.think", "1");
-    } catch (e) {
-      if (e instanceof Unauthorized) { route(); return; }
-      addNote(e.message, true);
-      await refreshLevels();   // torna il livello vero
-    }
-  })();
+  // come sul PC: scegliere un livello accende il ragionamento
+  const wanted = { level: $("level").value, lit: !thinkOn(), touch: ++thinkTouch };
+  levelWanted.set(model, wanted);
+  if (wanted.lit) switchThink(true);
+  wanted.saved = levelQueue.then(() => saveLevel(model, wanted));
+  levelQueue = wanted.saved;
 });
 
 $("think").addEventListener("click", () => {
-  const on = !thinkOn();
-  setThink(on);
-  store("olladesk.think", on ? "1" : "0");
+  thinkTouch++;
+  switchThink(!thinkOn());
 });
 
 // ricerca web: come sul PC resta accesa fra un messaggio e l'altro, ma non
@@ -778,8 +822,9 @@ function updateComposer() {
   } else {
     btn.textContent = "➤";
     btn.setAttribute("aria-label", tr("Invia"));
-    btn.disabled = busy || !haveModels || atts.some((a) => a.state === "uploading");
+    btn.disabled = busy || !haveModels || sendingIn === viewNow || atts.some((a) => a.state === "uploading");
   }
+  $("level").disabled = sendingIn === viewNow;   // l'invio aspetta il livello scelto
   $("busy-note").hidden = !(busy && !activeHere);
 }
 
@@ -823,10 +868,14 @@ async function refreshShared(id) {
 async function showChat(id) {
   closeStream();
   clearAtts();
+  const here = viewNow;
   const [chat] = await Promise.all([
     api("/api/chats/" + encodeURIComponent(id)),
     loadModels(null),
   ]);
+  if (here !== viewNow) return;   // aperta un'altra vista prima della risposta
+  viewNow++;            // un invio partito durante il caricamento è della chat di prima
+  activeHere = false;
   currentId = id;
   $("title").textContent = chat.title || tr("Conversazione");
   setArchived(chat.archived === true);
@@ -854,7 +903,11 @@ async function showChat(id) {
 async function showNewChat() {
   closeStream();
   clearAtts();
+  const here = viewNow;
   await loadModels(null);
+  if (here !== viewNow) return;
+  viewNow++;
+  activeHere = false;
   currentId = null;
   $("title").textContent = tr("Nuova conversazione");
   $("chat-model").textContent = "";
@@ -875,31 +928,42 @@ async function send() {
   const text = $("input").value.trim();
   const ids = atts.filter((a) => a.state === "ready").map((a) => a.id);
   if ((!text && !ids.length) || $("send").disabled) return;
+  // tutto com'è al tocco su Invia: durante le attese si può aprire un'altra
+  // conversazione, e il messaggio resta di questa
+  const here = viewNow;
+  const chatId = currentId;
   const model = $("model").value;
   const web = webOn();
-  $("send").disabled = true;
-  await levelSaved;
   const think = thinkOn();
-  let res;
+  const ended = answersEnded;
+  sendingIn = here;
+  updateComposer();
   try {
-    res = await post("/api/send", { chat_id: currentId, text, model, think, web, attachments: ids });
+    const wanted = levelWanted.get(model);
+    // livello non salvato: l'avviso c'è già, e il testo resta da inviare
+    if (wanted && !(await wanted.saved)) return;
+    const res = await post("/api/send", { chat_id: chatId, text, model, think, web, attachments: ids });
+    // quello che si è scritto intanto (anche in un'altra chat) non si tocca
+    if ($("input").value.trim() === text) {
+      $("input").value = "";
+      autosize();
+    }
+    store("olladesk.model", model);
+    if (here !== viewNow) return;
+    clearAtts();   // il PC li ha presi in carico
+    if (chatId === null) {
+      // conversazione nuova: la vista si apre sull'id assegnato dal PC
+      sentNew = { id: res.chat_id, after: res.after };
+      location.hash = "#/c/" + encodeURIComponent(res.chat_id);
+    } else if (ended === answersEnded) {
+      activeHere = true;   // gli eventi arrivano dallo stream già aperto
+    }
   } catch (e) {
     if (e instanceof Unauthorized) { route(); return; }
-    if (e.status === 404) { chatGone(); return; }
+    if (e.status === 404 && here === viewNow) { chatGone(); return; }
     addNote(e.message, true);
-    updateComposer();
-    return;
-  }
-  clearAtts();   // il PC li ha presi in carico
-  $("input").value = "";
-  autosize();
-  store("olladesk.model", model);
-  if (currentId === null) {
-    // conversazione nuova: la vista si apre sull'id assegnato dal PC
-    sentNew = { id: res.chat_id, after: res.after };
-    location.hash = "#/c/" + encodeURIComponent(res.chat_id);
-  } else {
-    activeHere = true;   // gli eventi arrivano dallo stream già aperto
+  } finally {
+    if (sendingIn === here) sendingIn = null;
     updateComposer();
   }
 }

@@ -210,6 +210,60 @@ assert [m["role"] for m in config.load_chat(c4)["messages"]] == ["user"]
 release.set()
 print("4. stop durante il ragionamento: nessun messaggio OK")
 
+# ----------------------------------- 4b. livello scelto prima della ricerca web
+
+# vale quello dell'invio, anche se livello o 🧠 cambiano mentre si cerca: prima
+# partiva un misto dei due
+fake.model_thinking["finto"] = {"values": ["low", "high"], "default": "high"}
+fake.digest = ""            # senza digest le capacità si richiedono a ogni elenco
+engine.refresh_models()
+assert wait_until(lambda: engine.thinking_info("finto") is not None)
+for outcome in ("ok", "fail"):
+    for think, expected in ((True, "low"), (False, False)):
+        assert engine.set_think_level("finto", "low")
+        FakeSearch.outcome, FakeSearch.hang = outcome, True
+        made = len(FakeSearch.created)
+        wid = engine.send(None, "cerca", "finto", web=True, think=think)
+        assert wait_until(lambda: len(FakeSearch.created) > made)
+        assert engine.set_think_level("finto", "high")
+        FakeSearch.hang = False
+        assert wait_until(lambda: not engine.busy())
+        assert payloads[-1]["think"] == expected, (outcome, think, payloads[-1].get("think"))
+        engine.delete_chat(wid)
+FakeSearch.outcome = "ok"
+print("4b. livello fissato all'invio OK")
+
+# -------------------------------- 4c. altro server, stesso modello e stesso digest
+
+fake2 = FakeOllama()
+fake.digest = fake2.digest = "abc123"
+engine.refresh_models()
+assert wait_until(lambda: engine.models()[0]["digest"] and engine.think_level("finto") == "high")
+fake.tags_release.clear()
+engine.refresh_models()     # la risposta del primo server arriva dopo il cambio
+here = engine.settings
+engine.set_settings({**here, "host": fake2.host})
+assert engine.models() == [] and engine.thinking_info("finto") is None
+engine.refresh_models()
+assert wait_until(lambda: engine.model_caps("finto") is not None)
+assert "finto" in fake2.shows and engine.thinking_info("finto") is None
+fake.tags_release.set()
+wait_until(lambda: False, 300)
+assert engine.thinking_info("finto") is None and engine.think_level("finto") == ""
+hid = engine.send(None, "ciao", "finto")
+assert wait_until(lambda: not engine.busy())
+assert "think" not in fake2.payloads[-1]
+assert config.load_settings()["think_levels"] == {"finto": "high"}    # la scelta resta sul disco
+engine.delete_chat(hid)
+engine.set_settings(here)
+fake2.close()
+del fake.model_thinking["finto"]
+fake.digest = "digest-finto"
+engine.refresh_models()
+assert wait_until(lambda: engine.model_caps("finto") is not None)
+assert engine.set_think_level("finto", "")
+print("4c. server cambiato: capacità e livelli da capo OK")
+
 # ------------------------------------------------ 5. errore dopo testo parziale
 
 events.clear()

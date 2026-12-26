@@ -18,6 +18,7 @@ import urllib.request
 
 from PySide6.QtCore import QThread, Signal
 
+from . import net
 from .i18n import _
 
 RELEASES_URL = "https://api.github.com/repos/ollama/ollama/releases/latest"
@@ -126,7 +127,7 @@ class UpdateCheckWorker(QThread):
                 RELEASES_URL,
                 headers={"User-Agent": "olladesk", "Accept": "application/vnd.github+json"},
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with net.urlopen(req, timeout=10) as resp:
                 tag = json.loads(resp.read().decode("utf-8")).get("tag_name", "")
         except urllib.error.HTTPError as e:
             self.failed.emit(github_http_error(e))
@@ -182,7 +183,8 @@ class UpdateDownloadWorker(QThread):
             req = urllib.request.Request(
                 INSTALL_SCRIPT_URL, headers={"User-Agent": "olladesk"}
             )
-            opener = urllib.request.build_opener(_PinnedRedirects)
+            opener = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=net.tls_context()), _PinnedRedirects)
             with opener.open(req, timeout=30) as resp:
                 # 206, 204…: uno script parziale non deve arrivare a sh
                 if resp.status != 200:

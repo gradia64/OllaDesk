@@ -1014,9 +1014,15 @@ class MainWindow(QMainWindow):
 
     def _on_think_level(self, level: str) -> None:
         name = self.model_combo.currentData()
-        if name:
-            self.engine.set_think_level(name, level)
-        self._show_think_level()   # rifiutato (capacità cambiate): torna quello vero
+        if name and self.engine.set_think_level(name, level):
+            # come la casella di ✉: scegliere un livello accende il ragionamento
+            self.chat_area.think_btn.setChecked(True)
+        elif name:
+            self.chat_area.add_system_note("⚠ " + (
+                _("Livello di ragionamento non salvato: controlla lo spazio e i permessi "
+                  "del disco.") if self.engine.think_level_declared(name, level)
+                else _("Questo modello non ha più il livello di ragionamento scelto.")))
+        self._show_think_level()   # rifiutato: torna quello vero
 
     # --------------------------------------------------------------- tray
 

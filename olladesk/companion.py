@@ -39,6 +39,7 @@ from . import __version__, config, context, file_tools, netinfo, tools, web_sear
 from . import i18n
 from .i18n import _
 from .md import md_to_html
+from .ollama_client import server_replied
 
 CODE_TTL = 120            # secondi di validità del codice di abbinamento
 MAX_ATTEMPTS = 5          # tentativi errati che invalidano il codice
@@ -454,8 +455,11 @@ def web_think_level(engine, model: str, level: str) -> tuple[int, str | None]:
     stessa scelta del PC, salvata per modello ("" = il predefinito)."""
     if model not in engine.chat_model_names():
         return 400, _('modello non disponibile: {model}').format(model=model)
-    if not engine.set_think_level(model, level):
+    if not engine.think_level_declared(model, level):
         return 409, _("questo modello non ha il livello di ragionamento scelto")
+    if not engine.set_think_level(model, level):
+        return 500, _("livello di ragionamento non salvato: controlla lo spazio e i "
+                      "permessi del disco del PC")
     return 200, None
 
 
@@ -629,6 +633,8 @@ class EventHub(QObject):
         sources += [s for s in web_search.tool_sources(calls) if s["url"] not in urls]
         self._push(chat_id, "done", {
             "outcome": outcome, "stats": stats, "error": err, "ts": config.now(),
+            # Ollama ha risposto con un errore: è acceso, inutile dire di avviarlo
+            "replied": server_replied(err),
             "sources": sources, "tools": phone_tools(calls),
             # fermata senza testo ma con un'azione fatta: la bolla resta
             "kept": self._engine.keeps_answer(),

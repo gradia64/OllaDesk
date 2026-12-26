@@ -14,6 +14,7 @@ import urllib.request
 
 from PySide6.QtCore import QThread, Signal
 
+from . import net
 from .i18n import _
 
 # worker ancora bloccati su un socket quando il loro dialogo si chiude:
@@ -113,13 +114,27 @@ def friendly_error(e: Exception, host: str = "") -> str:
     return str(e)
 
 
+def reply_error(detail: object) -> str:
+    """Errore mandato da Ollama dentro la risposta: il server c'è."""
+    return _("Errore da Ollama: {detail}").format(detail=detail)
+
+
+def server_replied(err: str) -> bool:
+    """L'errore è una risposta di Ollama (HTTP, modello mancante, errore a
+    generazione iniziata), non un problema di connessione: i testi sono quelli
+    di friendly_error e reply_error."""
+    http = _('Errore HTTP {code} dal server Ollama: {detail}').split("{code}")[0]
+    missing = _("Modello non trovato sul server: scaricalo con `ollama pull <modello>`.")
+    return bool(err) and err.startswith((http, missing, reply_error("")))
+
+
 def _open(host: str, path: str, payload: dict | None = None, timeout: float = 10):
     url = host.rstrip("/") + path
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(
         url, data=data, headers={"Content-Type": "application/json"}
     )
-    return urllib.request.urlopen(req, timeout=timeout)
+    return net.urlopen(req, timeout=timeout)
 
 
 # --------------------------------------------------------------------- worker
@@ -220,7 +235,7 @@ class ChatWorker(QThread):
             if not self._payload.get("stream", True):
                 data = json.loads(self._resp.read().decode("utf-8"))
                 if data.get("error"):
-                    self.failed.emit(str(data["error"]))
+                    self.failed.emit(reply_error(data["error"]))
                     return
                 msg = data.get("message") or {}
                 thinking = msg.get("thinking", "")
@@ -244,7 +259,7 @@ class ChatWorker(QThread):
                 except ValueError:
                     continue
                 if data.get("error"):
-                    self.failed.emit(str(data["error"]))
+                    self.failed.emit(reply_error(data["error"]))
                     return
                 # i modelli «thinking» (qwen3, deepseek-r1…) mandano il
                 # ragionamento in message.thinking, distinto dal contenuto.
@@ -308,7 +323,7 @@ class PostWorker(QThread):
                 headers={"Content-Type": "application/json"},
                 method=self._method,
             )
-            self._resp = urllib.request.urlopen(req, timeout=60)
+            self._resp = net.urlopen(req, timeout=60)
             if self._stopped:
                 return
             body = self._resp.read().decode("utf-8", "replace").strip()
@@ -427,6 +442,8 @@ def visible_models(models: object) -> list[dict]:
 
 
 _THINK_OFF = ("none", "off")
+# un nome di livello finisce nei menu, nelle impostazioni e nelle richieste
+_MAX_LEVEL_NAME = 40
 
 
 def chat_capable(caps: list[str] | None) -> bool:
@@ -445,20 +462,24 @@ def thinking_info(data: object) -> dict | None:
 
     {"levels": [nomi, nell'ordine di Ollama], "default": nome o "",
     "can_stop": il modello accetta di non ragionare}. None se il campo manca
-    (Ollama o modelli che non lo dichiarano). «none» e «off» sono un altro
-    nome di `false`, non un livello da scegliere.
+    (Ollama o modelli che non lo dichiarano) o non ha valori validi. «none» e
+    «off» sono un altro nome di `false`, non un livello da scegliere. I nomi
+    lunghissimi o con caratteri di controllo si ignorano: vengono dal server.
     """
     info = data.get("thinking") if isinstance(data, dict) else None
     values = info.get("values") if isinstance(info, dict) else None
     if not isinstance(values, list):
         return None
-    names = [v for v in values if isinstance(v, str) and v]
+    names = [v for v in values if isinstance(v, str) and v.strip()
+             and v.isprintable() and len(v) <= _MAX_LEVEL_NAME]
+    if not names and not any(isinstance(v, bool) for v in values):
+        return None
     levels = list(dict.fromkeys(v for v in names if v not in _THINK_OFF))
     default = info.get("default")
     return {
         "levels": levels,
         "default": default if isinstance(default, str) and default in levels else "",
-        "can_stop": any(v is False for v in values) or len(levels) < len(set(names)),
+        "can_stop": any(v is False for v in values) or any(v in _THINK_OFF for v in names),
     }
 
 

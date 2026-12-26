@@ -40,6 +40,7 @@ class FakeOllama:
         self.deleted: list[str] = []
         self.capabilities = ["completion", "vision", "thinking"]   # risposta di /api/show
         self.model_caps: dict[str, list[str]] = {}   # capacità diverse per un modello
+        self.digest = "digest-finto"   # di tutti i modelli in /api/tags; "" = campo vuoto
         self.model_thinking: dict[str, dict] = {}    # campo «thinking» di /api/show
         self.shows: list[str] = []         # modelli chiesti a /api/show
         self.ps_ctx = 8192                 # finestra di contesto in /api/ps
@@ -66,7 +67,8 @@ class FakeOllama:
                     self._json({"version": "0.0.0-finto"})
                 elif self.path == "/api/tags":
                     tags = {"models": [
-                        {"name": n, "details": {"parameter_size": "1B", "quantization_level": "Q4"}}
+                        {"name": n, "digest": fake.digest,
+                         "details": {"parameter_size": "1B", "quantization_level": "Q4"}}
                         for n in fake.models
                     ]}
                     fake.tags_release.wait(10)   # risposta con l'elenco di prima

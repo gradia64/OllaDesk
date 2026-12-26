@@ -1109,7 +1109,8 @@ class ChatArea(QWidget):
             self._think_group.removeAction(act)
         levels = info["levels"] if info else []
         for value in ["", *levels] if levels else []:
-            act = QAction(self._think_label(value), self._think_menu, checkable=True)
+            # «&» nei menu di Qt sottolinea la lettera dopo
+            act = QAction(self._think_label(value).replace("&", "&&"), self._think_menu, checkable=True)
             act.setData(value)
             act.setChecked(value == level)
             self._think_group.addAction(act)
@@ -1120,10 +1121,8 @@ class ChatArea(QWidget):
         self._update_think_icon()
 
     def _on_think_level(self, level: str) -> None:
-        # come la casella di ✉: scegliere un livello accende il ragionamento
+        # 🧠 lo accende la finestra, se il livello è stato accettato
         self.thinkLevelChosen.emit(level)
-        if not self.think_btn.isChecked():
-            self.think_btn.setChecked(True)
 
     def _apply_icons(self) -> None:
         """Icone dell'input e degli esempi nel tema in uso."""

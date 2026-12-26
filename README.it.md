@@ -676,6 +676,7 @@ olladesk/
   updater.py                aggiornamenti di Ollama (release GitHub + pkexec)
   app_update.py             aggiornamenti di OllaDesk (solo controllo e avviso)
   ollama_client.py          client API Ollama (stdlib) + worker QThread
+  net.py                    richieste HTTP con almeno TLS 1.2 (Ollama, ricerche, aggiornamenti)
   netinfo.py                indirizzi di rete locale (per la companion web)
   engine.py                 motore di chat: conversazioni, generazione, salvataggio
   tools.py                  strumenti per il modello: registro, chiamate, esecuzione

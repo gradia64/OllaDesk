@@ -27,7 +27,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from . import __version__
+from . import __version__, net
 from .i18n import _
 from .ollama_client import abort_response
 from .updater import github_http_error, is_newer
@@ -181,7 +181,7 @@ class AppUpdateCheckWorker(QThread):
             },
         )
         try:
-            self._resp = urllib.request.urlopen(req, timeout=10)
+            self._resp = net.urlopen(req, timeout=10)
             if self._stopped:
                 return
             data = json.loads(self._resp.read().decode("utf-8"))
