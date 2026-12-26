@@ -218,6 +218,9 @@
   </languages>
 
   <releases>
+    <release version="0.10.0" date="2026-12-26">
+      <url type="details">https://github.com/gradia64/OllaDesk/releases/tag/v0.10.0</url>
+    </release>
     <release version="0.9.1" date="2026-12-25">
       <url type="details">https://github.com/gradia64/OllaDesk/releases/tag/v0.9.1</url>
     </release>
