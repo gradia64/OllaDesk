@@ -914,35 +914,59 @@ def test_stopped_by_num_predict():
 
 def test_fit_tool_results():
     from olladesk import mail_tools
-    from olladesk.engine import _CUT_HINT, _UNDONE_NOTE, _request_cost, fit_tool_results
+    from olladesk.engine import (_CUT_HINT, _DROPPED_NOTE, _UNDONE_NOTE, _request_cost,
+                                 _shorten_result, fit_tool_results)
+
+    def call(name, **args):
+        return {"role": "assistant", "content": "",
+                "tool_calls": [{"function": {"name": name, "arguments": args}}]}
 
     def msgs():
-        return [{"role": "user", "content": "domanda"},
-                {"role": "assistant", "content": "", "tool_calls": []},
-                {"role": "tool", "content": mail_tools.untrusted("a" * 9000)},
-                {"role": "tool", "content": "b" * 9000 + _UNDONE_NOTE},
-                {"role": "assistant", "content": "", "tool_calls": []},
-                {"role": "tool", "content": "c" * 6000}]
+        return [{"role": "system", "content": "sistema"},
+                {"role": "user", "content": "prima"},
+                call("read_mail", uid="1"),
+                {"role": "tool", "tool_name": "read_mail",
+                 "content": mail_tools.untrusted("a" * 9000)},
+                call("write_file", path="F/x.txt", content="b" * 6000),
+                {"role": "tool", "tool_name": "write_file", "content": "Created" + _UNDONE_NOTE},
+                {"role": "assistant", "content": "ecco"},
+                {"role": "user", "content": "domanda"},
+                call("read_mail_attachment", uid="2"),
+                {"role": "tool", "tool_name": "read_mail_attachment",
+                 "content": "c" * 5900 + "Totale 59,31"},
+                call("read_file", path="y"),
+                {"role": "tool", "tool_name": "read_file", "content": "d" * 6000}]
 
     # finestra non nota o ampia: nulla cambia
     for window in (None, 0, 32768):
         m = msgs()
-        assert fit_tool_results(m, window) == [] and m == msgs()
-    # prima i vecchi, e solo quanto serve
+        assert fit_tool_results(m, window, None, 8) == ([], True, 8) and m == msgs()
+    # prima i risultati delle risposte precedenti, e solo quanto serve
     m = msgs()
-    cut = fit_tool_results(m, 8192)
-    assert cut == [m[2]] and m[3:] == msgs()[3:]
-    # riquadro chiuso, poi l'invito a non indovinare ciò che manca
-    assert m[2]["content"].endswith(mail_tools.MAIL_DATA_CLOSE + _CUT_HINT)
-    assert _request_cost(m, None) <= 8192 - 2048
-    # la nota di una modifica annullata resta, il giro recente è l'ultimo
+    cut, fits, start = fit_tool_results(m, 12000, None, 8)
+    assert fits and start == 8 and cut == [m[3]] and m[4:] == msgs()[4:]
+    assert m[3]["content"].endswith(mail_tools.MAIL_DATA_CLOSE + _CUT_HINT)
+    # poi via chiamate e risultati vecchi: restano i testi e ciò che ha
+    # cambiato, con l'annullamento; ciò che si è letto ora resta intero
     m = msgs()
-    fit_tool_results(m, 4096)
-    assert m[3]["content"].endswith(_UNDONE_NOTE) and len(m[3]["content"]) < 1500
-    assert m[5]["content"] == "c" * 6000
+    cut, fits, start = fit_tool_results(m, 8192, None, 8)
+    assert fits and [x["role"] for x in m[:start]] == ["system", "user", "assistant", "user"]
+    assert m[start:] == msgs()[8:]
+    assert _DROPPED_NOTE in m[0]["content"]
+    assert "write_file F/x.txt: undone by the user" in m[0]["content"]
+    # la stima corretta con il conto di Ollama taglia di più; la fine resta
     m = msgs()
-    fit_tool_results(m, 2048)
-    assert len(m[5]["content"]) < 6000 and m[0]["content"] == "domanda"
+    _c, _f, start = fit_tool_results(m, 6000, None, 8, scale=1.4)
+    assert len(m[start + 1]["content"]) < 2500 and "Totale 59,31" in m[start + 1]["content"]
+    # non basta: lo dice, senza scendere sotto i 2000 caratteri
+    m = msgs()
+    _c, fits, start = fit_tool_results(m, 1700, None, 8)
+    assert not fits and min(len(m[start + k]["content"]) for k in (1, 3)) > 2000
+    assert m[start - 1]["content"] == "domanda"
+    assert fit_tool_results(m, 1700, None, start, last=True)[1]
+    assert _request_cost(m, None) < 1700
+    short = _shorten_result("x" * 3000 + "fine", 1000)
+    assert "truncated: 2004" in short and "fine" in short and short.endswith(_CUT_HINT)
 
 
 def test_saved_notice_on_phone():

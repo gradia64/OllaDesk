@@ -258,7 +258,7 @@ msgid "nessuno scaricamento in corso"
 msgstr ""
 
 #: olladesk/companion.py:450
-#: olladesk/engine.py:696
+#: olladesk/engine.py:700
 msgid "modello non installato"
 msgstr ""
 
@@ -355,7 +355,7 @@ msgid "allegato sconosciuto o scaduto: caricalo di nuovo"
 msgstr ""
 
 #: olladesk/config.py:408
-#: olladesk/engine.py:734
+#: olladesk/engine.py:738
 #: olladesk/widgets/sidebar.py:225
 #: olladesk/web/app.js:178
 #: olladesk/web/app.js:512
@@ -569,83 +569,87 @@ msgstr ""
 msgid "Il contesto del modello è pieno: la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
 msgstr ""
 
-#: olladesk/engine.py:1106
+#: olladesk/engine.py:1110
 #, python-brace-format
 msgid "il modello «{model}» è in eliminazione"
 msgstr ""
 
-#: olladesk/engine.py:1143
+#: olladesk/engine.py:1147
 #, python-brace-format
 msgid "file non leggibile: {name}"
 msgstr ""
 
-#: olladesk/engine.py:1147
+#: olladesk/engine.py:1151
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr ""
 
-#: olladesk/engine.py:1257
+#: olladesk/engine.py:1261
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
 "Procedo senza i risultati web."
 msgstr ""
 
-#: olladesk/engine.py:1283
+#: olladesk/engine.py:1287
 msgid "Allegati"
 msgstr ""
 
-#: olladesk/engine.py:1408
-#: olladesk/engine.py:1417
+#: olladesk/engine.py:1412
+#: olladesk/engine.py:1421
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr ""
 
-#: olladesk/engine.py:1606
+#: olladesk/engine.py:1620
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr ""
 
-#: olladesk/engine.py:1628
+#: olladesk/engine.py:1642
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr ""
 
 #: olladesk/engine.py:1783
+msgid "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova chat o con una richiesta più ristretta."
+msgstr ""
+
+#: olladesk/engine.py:1811
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr ""
 
-#: olladesk/engine.py:1842
+#: olladesk/engine.py:1870
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr ""
 
-#: olladesk/engine.py:2049
+#: olladesk/engine.py:2084
 msgid "I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat."
 msgstr ""
 
-#: olladesk/engine.py:672
-#: olladesk/engine.py:692
+#: olladesk/engine.py:676
+#: olladesk/engine.py:696
 msgid "OllaDesk si sta chiudendo"
 msgstr ""
 
-#: olladesk/engine.py:674
+#: olladesk/engine.py:678
 msgid "nome del modello mancante"
 msgstr ""
 
-#: olladesk/engine.py:676
-#: olladesk/engine.py:694
+#: olladesk/engine.py:680
+#: olladesk/engine.py:698
 msgid "un'altra operazione sui modelli è già in corso"
 msgstr ""
 
-#: olladesk/engine.py:698
+#: olladesk/engine.py:702
 msgid "il PC sta rispondendo: riprova alla fine"
 msgstr ""
 
-#: olladesk/engine.py:715
+#: olladesk/engine.py:719
 msgid "scaricamento annullato"
 msgstr ""
 
-#: olladesk/engine.py:730
+#: olladesk/engine.py:734
 msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
 msgstr ""
 
@@ -662,17 +666,17 @@ msgstr ""
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr ""
 
-#: olladesk/engine.py:923
+#: olladesk/engine.py:927
 #, python-brace-format
 msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
 msgstr ""
 
-#: olladesk/engine.py:934
+#: olladesk/engine.py:938
 #, python-brace-format
 msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
 msgstr ""
 
-#: olladesk/engine.py:937
+#: olladesk/engine.py:941
 #, python-brace-format
 msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
 msgstr ""
@@ -681,7 +685,7 @@ msgstr ""
 msgid "Il modello ha ragionato ma non ha scritto la risposta. Riprova, oppure spegni il ragionamento (🧠) o prova un altro modello."
 msgstr ""
 
-#: olladesk/engine.py:965
+#: olladesk/engine.py:969
 #, python-brace-format
 msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
 msgstr ""
@@ -1261,11 +1265,11 @@ msgstr ""
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:432
+#: olladesk/tools.py:436
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr ""
 
-#: olladesk/tools.py:436
+#: olladesk/tools.py:440
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr ""
 

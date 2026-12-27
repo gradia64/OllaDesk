@@ -261,6 +261,10 @@ def limit_notice(rounds, limit: int) -> str:
 LEAKED_CALL_MARKERS = ("<|tool_call_start|>", "<tool_call>", "<|python_tag|>",
                        "<function_call>", "[TOOL_CALLS]")
 
+NO_ROOM_REQUEST = (
+    "There is no room left for more tool calls, so the tools are no longer available. Answer "
+    "now in the user's language: say what was done and what was NOT done. Only state names, "
+    "numbers and dates that you can see above; for anything else say that it is missing.")
 FINAL_ANSWER_REQUEST = (
     "The tool limit for this answer is reached: no tools are available any more. "
     "Write the final answer now, in the user's language, using only the tool results "

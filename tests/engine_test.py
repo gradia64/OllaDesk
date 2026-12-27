@@ -1286,22 +1286,42 @@ assert all(len(r["calls"][0]["result"]) == 9000
            for r in config.load_chat(ch)["messages"][2]["tool_rounds"])
 engine.delete_chat(ch)
 
-# anche dentro una risposta; un risultato accorciato si può richiedere
+# dentro una risposta: ciò che si è letto resta, un risultato accorciato si
+# può richiedere, e senza spazio ci si ferma invece di scrivere a caso
 runs = []
-engine.tools.add(tools.Tool("lungo", "d", lambda a: runs.append(a["n"]) or str(a["n"]) * 9000,
+engine.tools.add(tools.Tool("lungo", "d", lambda a: runs.append(a["n"]) or
+                            str(a["n"]) * a["k"] + f" Totale {a['n']}",
                             {"type": "object", "properties": {"n": {"type": "integer"}}}))
-fake.write_rounds = [[{"name": "lungo", "arguments": {"n": n}}] for n in (1, 2, 3, 1)]
-n0 = len(payloads)
-events.clear()
-engine._ctx_seen["finto"] = 8192
-cl = engine.send(None, "modifica", "finto", tools=True)
-assert wait_until(lambda: not engine.busy())
+
+
+def long_run(calls, window):
+    runs.clear()
+    events.clear()
+    fake.write_rounds = [[{"name": "lungo", "arguments": {"n": n, "k": k}}] for n, k in calls]
+    n0 = len(payloads)
+    engine._ctx_seen["finto"] = window
+    cid = engine.send(None, "modifica", "finto", tools=True)
+    assert wait_until(lambda: not engine.busy())
+    return cid, payloads[n0:], [e[2] for e in events if e[0] == "notice"]
+
+
+cl, sent, notes = long_run([(1, 3000), (2, 3000), (3, 3000)], 8192)
+assert [m["content"][:3000] for m in sent[-1]["messages"] if m["role"] == "tool"] == [
+    "1" * 3000, "2" * 3000, "3" * 3000]
+assert not any("accorciati" in n for n in notes), notes
+engine.delete_chat(cl)
+cl, sent, notes = long_run([(1, 9000), (2, 9000), (3, 9000), (1, 9000)], 8192)
 assert runs == [1, 2, 3, 1], runs
-for p in payloads[n0:]:
-    assert _request_cost(p["messages"], p.get("tools")) <= 8192 - 2048 + 60   # nota dei giri
-last_tool = [m for m in payloads[n0 + 3]["messages"] if m["role"] == "tool"][-1]["content"]
-assert last_tool.startswith("3" * 9000)   # il giro appena concluso arriva intero
-assert sum("accorciati" in e[2] for e in events if e[0] == "notice") == 1, events
+first = [m for m in sent[3]["messages"] if m["role"] == "tool"][0]["content"]
+assert len(first) < 2500 and "Totale 1" in first
+assert sum("accorciati" in n for n in notes) == 1, notes
+engine.delete_chat(cl)
+cl, sent, notes = long_run([(n, 9000) for n in range(1, 8)], 4096)
+assert "tools" in sent[-2] and "tools" not in sent[-1] and len(sent) < 8
+assert sent[-1]["messages"][-1]["content"] == tools.NO_ROOM_REQUEST
+assert _request_cost(sent[-1]["messages"][:-1], None) <= 4096 - 512
+assert any("Non c'è più spazio" in n for n in notes), notes
+assert "Non c'è più spazio" in config.load_chat(cl)["messages"][-1]["notice"]
 fake.write_rounds = []
 engine.tools = tools.ToolRegistry([engine.tools.get(n) for n in engine.tools.names()
                                    if n != "lungo"])

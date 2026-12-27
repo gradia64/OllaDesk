@@ -222,6 +222,10 @@ class ChatEngine(QObject):
         self._result_entries: list[tuple[dict, str]] = []
         self._cut_calls: set[str] = set()
         self._cut_told = False                # avviso già dato in questa risposta
+        self._turn_start = 0                  # primo messaggio dopo la domanda, nella richiesta
+        self._sent_cost = 0                   # token stimati dell'ultima richiesta
+        # quanto la stima era sotto il conto di Ollama, per modello
+        self._cost_scales: dict[str, float] = {}
         self._end_note = ""                   # perché la risposta è finita senza testo o a metà
         self._held = ""                       # chiamata scritta come testo, non mostrata
         self._tail = ""                       # fine di un frammento che può iniziare un marcatore
@@ -1496,7 +1500,10 @@ class ChatEngine(QObject):
                     _add_system_note(messages, calendar_tools.MAIL_NOTE)
         # i risultati delle risposte precedenti non devono togliere lo spazio
         # a quella nuova (0.10.0: 16279 token su 16384 già alla domanda)
-        if fit_tool_results(messages, self.context_window(model, options), payload.get("tools")):
+        cut, _fits, self._turn_start = fit_tool_results(
+            messages, self.context_window(model, options), payload.get("tools"),
+            scale=self._cost_scales.get(model, 1.0))
+        if cut:
             self._cut_told = True
             warnings.append(_cut_note())
         # stima dopo i tool: anche le loro definizioni occupano il contesto
@@ -1510,6 +1517,7 @@ class ChatEngine(QObject):
 
     def _launch_chat(self) -> None:
         """Avvia (o riprende, dopo un giro di tool) la richiesta del turno."""
+        self._sent_cost = _request_cost(self._payload["messages"], self._payload.get("tools"))
         w = ChatWorker(self.settings["host"], self._payload, self)
         w.chunk.connect(self._on_chunk)
         w.think_chunk.connect(self._on_think_chunk)
@@ -1600,6 +1608,12 @@ class ChatEngine(QObject):
         calls = tools.parse_calls(done.get("tool_calls")) if "tools" in self._payload else []
         held = self._release_held()
         if calls:
+            count = done.get("prompt_eval_count")
+            if isinstance(count, int) and self._sent_cost:
+                # solo per alzare la stima: con la cache Ollama può contarne meno
+                model = self._payload.get("model") or ""
+                self._cost_scales[model] = max(self._cost_scales.get(model, 1.0),
+                                               min(1.5, count / self._sent_cost))
             self._run_tools(calls)
             return
         if held:
@@ -1747,19 +1761,33 @@ class ChatEngine(QObject):
             self._result_entries.append((entry, tools.call_key(c)))
         self._payload["messages"].extend(entries)
         # il contesto cresce a ogni giro: si accorciano i risultati più vecchi
-        cut = fit_tool_results(
-            self._payload["messages"],
-            self.context_window(self._payload.get("model") or "", self._payload.get("options")),
-            self._payload.get("tools"))
+        window = self.context_window(self._payload.get("model") or "",
+                                     self._payload.get("options"))
+        scale = self._cost_scales.get(self._payload.get("model") or "", 1.0)
+        cut, fits, self._turn_start = fit_tool_results(
+            self._payload["messages"], window, self._payload.get("tools"), self._turn_start,
+            scale)
         if cut:
             ids = {id(m) for m in cut}
             self._cut_calls.update(key for m, key in self._result_entries if id(m) in ids)
             if not self._cut_told:
                 self._cut_told = True
                 self.notice.emit(self._active_id, "⚠ " + _cut_note())
+        if not fits and "tools" in self._payload:
+            # niente spazio per lavorare: senza tool il modello non può
+            # scrivere un file con dati che non vede più
+            del self._payload["tools"]
+            fit_tool_results(self._payload["messages"], window, None, self._turn_start,
+                             scale, last=True)
+            self._payload["messages"].append({"role": "user", "content": tools.NO_ROOM_REQUEST})
+            self._end_note = "⚠ " + _(
+                "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde "
+                "con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova "
+                "chat o con una richiesta più ristretta.")
+            self.notice.emit(self._active_id, self._end_note)
         # quanti giri restano, solo nella richiesta: il risultato salvato
         # (e mostrato) resta quello del tool
-        if entries:
+        elif entries:
             note = tools.round_note(len(self._rounds), self._max_rounds)
             entries[-1]["content"] += "\n\n" + note
         self._stream_mark = len(self._pending_stream)
@@ -2017,11 +2045,14 @@ _FRAMES = ((mail_tools.MAIL_DATA_OPEN, mail_tools.MAIL_DATA_CLOSE),
 _UNDONE_NOTE = "\n[The user later undid this change: it is no longer applied.]"
 
 
-# muse-glimmer, con i risultati accorciati, ha inventato i nomi di quattro
-# allegati che aveva letto nella risposta prima (prova del 2026-12-27)
-_CUT_HINT = ("\n[Shortened by OllaDesk to save space: details are missing here. Never guess "
-             "names, numbers or dates that you do not see: call the tool again if you need "
-             "them, or say that you do not have them.]")
+# muse-glimmer, con i risultati accorciati, ha inventato nomi di allegati e
+# importi di fatture (prove del 2026-12-27)
+_CUT_HINT = ("\n[Shortened by OllaDesk: details are missing. Never guess them: read again if you "
+             "need them.]")
+_DROPPED_NOTE = (
+    "To save space OllaDesk removed the tool calls and results of earlier answers in this "
+    "conversation. Read files and messages again when you need their data, and do not trust "
+    "names, numbers or dates of earlier answers without checking them.")
 
 
 def _only_note(m: dict) -> bool:
@@ -2037,9 +2068,13 @@ def _shorten_result(result: str, limit: int) -> str:
     # la riga della casella può precedere il riquadro (`mail_tools.box_line`)
     close = next((end for begin, end in _FRAMES
                   if body.startswith(begin) or "\n" + begin in body[:500]), "")
-    short = tools.shorten(body, limit)
-    if short == body:
+    if len(body) <= limit:
         return result
+    # inizio e fine: in una fattura il totale sta in fondo
+    tail = limit * 2 // 5
+    missing = len(body) - limit
+    short = (body[:limit - tail] + f"\n[... truncated: {missing} characters missing here ...]\n"
+             + body[-tail:])
     if close and close not in short:
         short += "\n" + close
     return short + _CUT_HINT + undone   # fuori dal riquadro: lo dice OllaDesk
@@ -2072,43 +2107,115 @@ def _request_cost(messages: list[dict], schemas: list[dict] | None) -> int:
 ANSWER_RESERVE = 4_096
 
 
-def fit_tool_results(messages: list[dict], window: int | None,
-                     schemas: list[dict] | None = None) -> list[dict]:
-    """Accorcia i risultati dei tool finché la richiesta lascia spazio alla
-    risposta; restituisce i messaggi accorciati (modificati sul posto).
+def _drop_old_rounds(messages: list[dict], end: int, enough) -> None:
+    """Toglie da `messages[:end]` chiamate e risultati delle risposte
+    precedenti, dalla più vecchia, finché `enough(token liberati)`.
 
-    Prima i più vecchi; quelli del giro appena concluso, che il modello non ha
-    ancora letto, solo se non basta. Il resto (domande, risposte, allegati) non
-    si tocca. Con la finestra non nota non si accorcia nulla.
+    Restano le domande e i testi delle risposte. Accorciare i soli risultati
+    non bastava: anche le chiamate pesano (un riepilogo riscritto porta con sé
+    tutte le righe). Di ciò che ha cambiato qualcosa resta un elenco nella nota
+    di sistema, con le modifiche annullate dall'utente.
+    """
+    answers: list[list[dict]] = [[]]
+    for m in messages[:end]:
+        if m.get("role") == "user":
+            answers.append([])
+        elif m.get("role") == "tool" or m.get("tool_calls"):
+            answers[-1].append(m)
+    freed, gone, changes = 0, set(), []
+    for group in answers:
+        if not group:
+            continue
+        if enough(freed):
+            break
+        calls: list[dict] = []
+        for m in group:
+            gone.add(id(m))
+            freed += _request_cost([m], None)
+            calls += [c.get("function") or {} for c in m.get("tool_calls") or []]
+        for call, m in zip(calls, [m for m in group if m.get("role") == "tool"]):
+            text = m.get("content") or ""
+            if (call.get("name") not in tools.WRITE_TOOL_NAMES | tools.ACTION_TOOL_NAMES
+                    or text.startswith("Error")):
+                continue
+            args = call.get("arguments") or {}
+            what = next((str(args[k]) for k in ("path", "source", "command", "title", "subject",
+                                                "uid") if args.get(k)), "")
+            state = "undone by the user, not applied" if text.endswith(_UNDONE_NOTE) else "done"
+            changes.append(f"- {call['name']} {tools.shorten(what, 120)}: {state}")
+    if not gone:
+        return
+    messages[:end] = [m for m in messages[:end] if id(m) not in gone]
+    if not any(_DROPPED_NOTE in (m.get("content") or "") for m in messages
+               if m.get("role") == "system"):
+        _add_system_note(messages, _DROPPED_NOTE)
+    if changes:
+        _add_system_note(messages, "Changes made in those answers:\n" + "\n".join(changes[-15:]))
+
+
+def fit_tool_results(messages: list[dict], window: int | None,
+                     schemas: list[dict] | None = None, turn_start: int | None = None,
+                     scale: float = 1.0, last: bool = False) -> tuple[list[dict], bool, int]:
+    """Accorcia i risultati dei tool perché resti spazio alla risposta.
+
+    Restituisce i messaggi accorciati (modificati sul posto), se la richiesta
+    ora ci sta e il nuovo `turn_start`. Prima quelli delle risposte precedenti
+    (`messages` fino a `turn_start`); se non basta si tolgono con le loro
+    chiamate fino a metà finestra, per lasciare spazio al lavoro. Quelli della
+    risposta in corso servono a finire il lavoro: si toccano solo se resta
+    meno di metà dello spazio previsto, e mai sotto i 2000 caratteri. Prima si
+    tagliavano anche le fatture appena lette, e gli importi finiti nel
+    riepilogo erano inventati (2026-12-27). Se non basta decide il motore;
+    `last` è per l'ultima richiesta, senza tool, che deve partire comunque.
+
+    `scale` corregge la stima con i token contati da Ollama. Con la finestra
+    non nota non si accorcia nulla. Domande, risposte e allegati non si toccano.
     """
     if not window or window <= 0:
-        return []
-    budget = window - min(ANSWER_RESERVE, window // 4)
+        return [], True, turn_start or 0
+    if turn_start is None:
+        turn_start = len(messages)
+    reserve = min(ANSWER_RESERVE, window // 4)
+    wide, tight = (window - reserve) / scale, (window - reserve // 2) / scale
     used = _request_cost(messages, schemas)
-    if used <= budget:
-        return []
     start = len(messages)
-    while start and messages[start - 1].get("role") == "tool":
+    while start > turn_start and messages[start - 1].get("role") == "tool":
         start -= 1
-    old = [m for m in messages[:start] if m.get("role") == "tool"]
-    recent = messages[start:]
+
+    def results(part):
+        return [m for m in part if m.get("role") == "tool"]
+
+    before = results(messages[:turn_start])
+    current, recent = results(messages[turn_start:start]), results(messages[start:])
     cut: list[dict] = []
-    for group, limit in ((old, tools.OLD_RESULT_CHARS), (old, 300),
-                         (recent, 4_000), (recent, tools.OLD_RESULT_CHARS)):
-        for m in group:
-            text = m.get("content") or ""
-            if len(text) <= limit:
-                continue
-            short = _shorten_result(text, limit)
-            if len(short) >= len(text):
-                continue
-            used += _cost(short) - _cost(text)
-            m["content"] = short
-            if not any(m is c for c in cut):
-                cut.append(m)
-            if used <= budget:
-                return cut
-    return cut
+
+    def shorten(steps):
+        nonlocal used
+        for group, limit, budget in steps:
+            for m in group:
+                if used <= budget:
+                    return
+                text = m.get("content") or ""
+                short = _shorten_result(text, limit)
+                if len(short) >= len(text):
+                    continue
+                used += _cost(short) - _cost(text)
+                m["content"] = short
+                if not any(m is c for c in cut):
+                    cut.append(m)
+
+    shorten([(before, tools.OLD_RESULT_CHARS, wide)])
+    if used > wide:
+        size, target = len(messages), window / 2 / scale
+        _drop_old_rounds(messages, turn_start, lambda freed: used - freed <= target)
+        turn_start += len(messages) - size
+        used = _request_cost(messages, schemas)
+        cut += [m for m in before if not any(m is c for c in cut)]
+    steps = [(current, 2_000, tight), (recent, 4_000, tight), (recent, 2_000, tight)]
+    if last:
+        steps += [(current + recent, 1_000, tight), (current + recent, 300, tight)]
+    shorten(steps)
+    return cut, used <= tight, turn_start
 
 
 def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> list[dict]:
