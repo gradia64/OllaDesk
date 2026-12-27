@@ -576,6 +576,8 @@ class MainWindow(QMainWindow):
                 undo_index=i if is_answer and m.get("undo")
                 and self.engine.has_undo(chat["id"], m) else None,
             )
+            if is_answer and isinstance(m.get("notice"), str):
+                self.chat_area.add_system_note(m["notice"])   # perché è finita così
         self._refresh_shared(chat)
 
     def _refresh_shared(self, chat: dict | None = None) -> None:

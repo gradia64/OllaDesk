@@ -1229,6 +1229,7 @@ engine.send(ck, "risposta vuota", "finto")
 assert wait_until(lambda: not engine.busy())
 assert finished()[-1][2] == "done"
 assert any("terminato senza scrivere nulla" in e[2] for e in events if e[0] == "notice"), events
+assert "terminato senza scrivere nulla" in config.load_chat(ck)["messages"][-1]["notice"]
 events.clear()
 engine.send(ck, "risposta vuota ragionata", "finto")
 assert wait_until(lambda: not engine.busy())
@@ -1239,6 +1240,73 @@ assert wait_until(lambda: not engine.busy())
 assert not any("senza scrivere" in e[2] for e in events if e[0] == "notice")
 engine.delete_chat(ck)
 print("9k. finestra di contesto, suggerimenti e risposte vuote OK")
+
+# 9k2. contesto pieno (0.10.1, prova del 2026-12-27): l'avviso indica num_ctx
+# e non num_predict, e in chat resta il perché, che il modello non riceve
+engine._ctx_seen["finto"] = 8192
+events.clear()
+cp = engine.send(None, "contesto pieno", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+notes = [e[2] for e in events if e[0] == "notice" and e[1] == cp]
+assert len(notes) == 1 and "num_ctx" in notes[0] and "8192 token" in notes[0], notes
+assert "num_predict" not in notes[0]
+last = config.load_chat(cp)["messages"][-1]
+assert last["role"] == "assistant" and last["content"] == "" and last["notice"] == notes[0], last
+assert last["thinking"] == "devo dire (except"
+engine.send(cp, "ciao", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+assert [m["role"] for m in payloads[-1]["messages"] if m["role"] != "system"] == ["user", "user"]
+assert "num_ctx" not in str(payloads[-1]["messages"])
+assert "notice" not in config.load_chat(cp)["messages"][-1]   # risposta normale
+engine.delete_chat(cp)
+print("9k2. contesto pieno: avviso giusto e spiegazione salvata OK")
+
+# 9k3. cronologia pesante: i risultati si accorciano nella richiesta, non nel
+# file, e lasciano spazio alla risposta
+from olladesk.engine import ANSWER_RESERVE, _request_cost  # noqa: E402
+
+engine._ctx_seen["finto"] = 8192
+events.clear()
+ch = engine.send(None, "ciao", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+heavy = engine.chat(ch)
+heavy["messages"].append({"role": "assistant", "content": "ecco", "tool_rounds": [
+    {"content": "", "calls": [{"name": "eco", "arguments": {"n": i}, "result": str(i) * 9000}]}
+    for i in range(4)]})
+events.clear()
+engine._ctx_seen["finto"] = 8192
+engine.send(ch, "e adesso?", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+sent = payloads[-1]
+assert _request_cost(sent["messages"], sent.get("tools")) <= 8192 - min(ANSWER_RESERVE, 2048)
+assert sent["messages"][-1]["content"] == "e adesso?"
+assert any("truncated" in m["content"] for m in sent["messages"] if m["role"] == "tool")
+assert sum("accorciati" in e[2] for e in events if e[0] == "notice") == 1, events
+assert all(len(r["calls"][0]["result"]) == 9000
+           for r in config.load_chat(ch)["messages"][2]["tool_rounds"])
+engine.delete_chat(ch)
+
+# anche dentro una risposta; un risultato accorciato si può richiedere
+runs = []
+engine.tools.add(tools.Tool("lungo", "d", lambda a: runs.append(a["n"]) or str(a["n"]) * 9000,
+                            {"type": "object", "properties": {"n": {"type": "integer"}}}))
+fake.write_rounds = [[{"name": "lungo", "arguments": {"n": n}}] for n in (1, 2, 3, 1)]
+n0 = len(payloads)
+events.clear()
+engine._ctx_seen["finto"] = 8192
+cl = engine.send(None, "modifica", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+assert runs == [1, 2, 3, 1], runs
+for p in payloads[n0:]:
+    assert _request_cost(p["messages"], p.get("tools")) <= 8192 - 2048 + 60   # nota dei giri
+last_tool = [m for m in payloads[n0 + 3]["messages"] if m["role"] == "tool"][-1]["content"]
+assert last_tool.startswith("3" * 9000)   # il giro appena concluso arriva intero
+assert sum("accorciati" in e[2] for e in events if e[0] == "notice") == 1, events
+fake.write_rounds = []
+engine.tools = tools.ToolRegistry([engine.tools.get(n) for n in engine.tools.names()
+                                   if n != "lungo"])
+engine.delete_chat(cl)
+print("9k3. risultati accorciati quando il contesto è pieno OK")
 
 # ------------------------------------------------- 9l. posta (0.7, M4/M5)
 # ✉ per chat, indipendente dal livello dei file: i tool della posta arrivano
@@ -1633,7 +1701,7 @@ try:
         {"name": "list_events", "arguments": {}, "result": calendar_tools.untrusted("x" * 5000)}]}]}
     from olladesk.engine import _assistant_messages  # noqa: E402
     short = _assistant_messages(long, full_results=False)[1]["content"]
-    assert len(short) < 1500 and short.endswith(calendar_tools.CALENDAR_DATA_CLOSE)
+    assert len(short) < 1500 and calendar_tools.CALENDAR_DATA_CLOSE in short[-400:]
 
     engine.set_chat_calendar(cc, False)
     assert "calendar" not in config.load_chat(cc)

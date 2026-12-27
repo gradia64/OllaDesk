@@ -12,6 +12,7 @@ finto modello scrive «Controllo. » e chiama un tool: «sconosciuto» →
 `inesistente`, «rotto» → `rotto`, «lento» → `lento`, «cerca» → `web_search` (query «rame»), altrimenti `eco`.
 Dopo i risultati (ultimo messaggio `tool`) risponde «Ho letto: <risultato>»;
 con «infinito» richiama `eco` finché la richiesta offre i tool.
+Con «pieno» ragiona e si ferma con «length» dopo 49 token (contesto finito).
 Con «casella» e i tool chiama `search_mail` (query «cena»).
 Con «modifica» nell'ultimo messaggio utente e i tool nella richiesta, il giro
 n-esimo della risposta chiama le chiamate di `write_rounds[n]` (lista di
@@ -194,6 +195,11 @@ class FakeOllama:
                         fake.release.wait(10)
                         self._line({"message": {"content": "e finale"}})
                         self._line({"done": True})
+                    elif "pieno" in last:
+                        # contesto finito durante il ragionamento (prova del 2026-12-27)
+                        self._line({"message": {"thinking": "devo dire (except"}})
+                        self._line({"done": True, "done_reason": "length",
+                                    "prompt_eval_count": 8143, "eval_count": 49})
                     elif "vuota" in last:
                         # template che chiude subito la risposta: niente testo
                         if "ragionata" in last:

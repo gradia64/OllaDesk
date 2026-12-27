@@ -302,6 +302,7 @@ function renderMessage(m) {
   setThinking(parts, m.thinking_html);
   setTools(parts, m.tools);
   addSources(box, m.sources);
+  if (m.notice) box.append(el("div", "note", m.notice));   // perché è finita così
   addFoot(box, () => m.text, [fmtTime(m.ts), m.stats].filter(Boolean).join(" · "));
   return box;
 }
@@ -421,6 +422,7 @@ function finishPending(d) {
   if (!p.hasText && d.outcome !== "done" && !d.kept) {
     p.box.remove();     // interrotta o fallita prima di ogni testo
   } else {
+    if (!p.hasText) p.body.replaceChildren();   // via «sta pensando»
     setTools(p, d.tools || []);
     addSources(p.box, d.sources);
     addFoot(p.box, () => p.raw,
@@ -487,7 +489,12 @@ function openStream(id, after, noticesAfter) {
     if (follow) scrollToEnd();
   });
   on("done", (d) => { finishPending(d); activeHere = false; updateComposer(); });
-  on("notice", (d) => addNote(d.text));
+  on("notice", (d) => {
+    // la copia della chat può contenere già l'avviso di una risposta finita
+    const last = [...document.querySelectorAll("#messages > .msg")].pop();
+    const saved = last && last.querySelector(".note");
+    if (!saved || !saved.textContent.includes(d.text)) addNote(d.text);
+  });
   // modifiche ai file annullate sul PC: la conversazione si ricarica
   on("undone", () => { if (currentId === id && !pending) showChat(id).catch(() => {}); });
   on("shared", () => { if (currentId === id) refreshShared(id); });

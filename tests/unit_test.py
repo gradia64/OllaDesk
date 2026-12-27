@@ -901,6 +901,57 @@ def test_failure_hint():
     assert "ragionato" in empty_answer_note(True) and "senza scrivere" in empty_answer_note(False)
 
 
+def test_stopped_by_num_predict():
+    from olladesk.engine import stopped_by_num_predict
+    assert stopped_by_num_predict({"eval_count": 200}, {"num_predict": 200})
+    assert stopped_by_num_predict({}, {"num_predict": 200})          # conteggio assente
+    assert not stopped_by_num_predict({"eval_count": 49}, {"num_predict": 16384})
+    # senza tetto (assente, -1) «length» può essere solo il contesto
+    assert not stopped_by_num_predict({"eval_count": 49}, {})
+    assert not stopped_by_num_predict({"eval_count": 49}, {"num_predict": -1})
+    assert not stopped_by_num_predict({"eval_count": 49}, None)
+
+
+def test_fit_tool_results():
+    from olladesk import mail_tools
+    from olladesk.engine import _CUT_HINT, _UNDONE_NOTE, _request_cost, fit_tool_results
+
+    def msgs():
+        return [{"role": "user", "content": "domanda"},
+                {"role": "assistant", "content": "", "tool_calls": []},
+                {"role": "tool", "content": mail_tools.untrusted("a" * 9000)},
+                {"role": "tool", "content": "b" * 9000 + _UNDONE_NOTE},
+                {"role": "assistant", "content": "", "tool_calls": []},
+                {"role": "tool", "content": "c" * 6000}]
+
+    # finestra non nota o ampia: nulla cambia
+    for window in (None, 0, 32768):
+        m = msgs()
+        assert fit_tool_results(m, window) == [] and m == msgs()
+    # prima i vecchi, e solo quanto serve
+    m = msgs()
+    cut = fit_tool_results(m, 8192)
+    assert cut == [m[2]] and m[3:] == msgs()[3:]
+    # riquadro chiuso, poi l'invito a non indovinare ciò che manca
+    assert m[2]["content"].endswith(mail_tools.MAIL_DATA_CLOSE + _CUT_HINT)
+    assert _request_cost(m, None) <= 8192 - 2048
+    # la nota di una modifica annullata resta, il giro recente è l'ultimo
+    m = msgs()
+    fit_tool_results(m, 4096)
+    assert m[3]["content"].endswith(_UNDONE_NOTE) and len(m[3]["content"]) < 1500
+    assert m[5]["content"] == "c" * 6000
+    m = msgs()
+    fit_tool_results(m, 2048)
+    assert len(m[5]["content"]) < 6000 and m[0]["content"] == "domanda"
+
+
+def test_saved_notice_on_phone():
+    from olladesk import companion
+    out = companion.render_message({"role": "assistant", "content": "", "notice": "⚠ pieno"})
+    assert out["notice"] == "⚠ pieno" and out["text"] == ""
+    assert "notice" not in companion.render_message({"role": "assistant", "content": "x"})
+
+
 def test_image_to_b64_limits_and_conversion():
     from olladesk import context
     d = Path(tempfile.mkdtemp())

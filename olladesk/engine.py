@@ -24,6 +24,7 @@ chiude la richiesta: riaprendo la chat la si ritrova (`pending_change`).
 from __future__ import annotations
 
 import datetime
+import json
 import re
 import shutil
 import threading
@@ -96,6 +97,33 @@ def empty_answer_note(thought: bool) -> str:
     return _("Il modello ha terminato senza scrivere nulla. Può dipendere dal modello o "
              "dal suo template: prova un altro modello o, se il ragionamento (🧠) è "
              "acceso, spegnilo.")
+
+
+def context_full_note(limit: int | None) -> str:
+    """Avviso per una risposta fermata perché il contesto è finito."""
+    if limit:
+        return _("Il contesto del modello è pieno ({limit} token): la risposta si è fermata "
+                 "perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più "
+                 "ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se "
+                 "la memoria della GPU lo permette.").format(limit=limit)
+    return _("Il contesto del modello è pieno: la risposta si è fermata perché non c'era più "
+             "spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta "
+             "«num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo "
+             "permette.")
+
+
+def stopped_by_num_predict(done: dict, options: dict | None) -> bool:
+    """Una risposta finita con «length» ha raggiunto `num_predict`?
+
+    Ollama usa lo stesso motivo anche quando finisce il contesto: allora i
+    token prodotti sono meno del tetto (0.10.0: 49 su 16384, e l'avviso
+    consigliava di alzare num_predict). Senza il conteggio vale il tetto.
+    """
+    limit = (options or {}).get("num_predict")
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or limit <= 0:
+        return False
+    count = done.get("eval_count")
+    return not isinstance(count, int) or count >= limit
 
 
 class ChatEngine(QObject):
@@ -189,6 +217,12 @@ class ChatEngine(QObject):
         self._open_round: dict | None = None
         self._stream_mark = 0                 # inizio del testo del giro in corso
         self._page_urls: set[str] = set()     # pagine che fetch_page può aprire
+        # risultati dei tool di questa risposta nella richiesta, con la chiave
+        # della chiamata; quelli accorciati per il contesto si possono richiedere
+        self._result_entries: list[tuple[dict, str]] = []
+        self._cut_calls: set[str] = set()
+        self._cut_told = False                # avviso già dato in questa risposta
+        self._end_note = ""                   # perché la risposta è finita senza testo o a metà
         self._held = ""                       # chiamata scritta come testo, non mostrata
         self._tail = ""                       # fine di un frammento che può iniziare un marcatore
         self._think_mark = 0
@@ -1327,10 +1361,12 @@ class ChatEngine(QObject):
         last_idx = len(history) - 1
         # i risultati dei tool restano interi solo nell'ultima risposta
         many_boxes = len(mail_account.entries(s)) > 1
-        last_answer = max((i for i, m in enumerate(history) if m["role"] == "assistant"),
-                          default=-1)
+        last_answer = max((i for i, m in enumerate(history)
+                           if m["role"] == "assistant" and not _only_note(m)), default=-1)
         for i, m in enumerate(history):
             if m["role"] == "assistant":
+                if _only_note(m):
+                    continue   # nessuna risposta: solo la spiegazione per l'utente
                 messages.extend(_assistant_messages(m, full_results=i == last_answer,
                                                     name_box=many_boxes))
                 continue
@@ -1359,6 +1395,10 @@ class ChatEngine(QObject):
 
     def _start_generation(self, chat: dict, think: bool | str) -> None:
         chat_id = chat["id"]
+        self._result_entries = []
+        self._cut_calls = set()
+        self._cut_told = False
+        self._end_note = ""
 
         try:
             messages, warnings = self._build_messages(chat)
@@ -1454,6 +1494,11 @@ class ChatEngine(QObject):
                 _add_system_note(messages, calendar_tools.calendar_note(datetime.date.today()))
                 if mail_tool:
                     _add_system_note(messages, calendar_tools.MAIL_NOTE)
+        # i risultati delle risposte precedenti non devono togliere lo spazio
+        # a quella nuova (0.10.0: 16279 token su 16384 già alla domanda)
+        if fit_tool_results(messages, self.context_window(model, options), payload.get("tools")):
+            self._cut_told = True
+            warnings.append(_cut_note())
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
                                              payload.get("tools"))
@@ -1558,21 +1603,34 @@ class ChatEngine(QObject):
             self._run_tools(calls)
             return
         if held:
-            self.notice.emit(self._active_id, "⚠ " + _(
+            note = "⚠ " + _(
                 'Il modello ha provato a chiamare uno strumento non disponibile invece di '
-                'rispondere: la chiamata è stata tolta dalla risposta.'))
-        elif not self._pending_stream[self._stream_mark:].strip():
+                'rispondere: la chiamata è stata tolta dalla risposta.')
+            if not self._pending_stream[self._stream_mark:].strip():
+                self._end_note = note
+            self.notice.emit(self._active_id, note)
+        full = (done.get("done_reason") == "length"
+                and not stopped_by_num_predict(done, self._payload.get("options")))
+        if full:
+            options = self._payload.get("options")
+            self._end_note = "⚠ " + context_full_note(
+                self.context_window(self._payload.get("model") or "", options))
+            self.notice.emit(self._active_id, self._end_note)
+        elif not held and not self._pending_stream[self._stream_mark:].strip():
             # senza testo la bolla restava vuota e sembrava che l'app si fosse
             # fermata: succede con modelli il cui template chiude subito la
             # risposta (stop sbagliati) o che col ragionamento non scrivono
-            self.notice.emit(self._active_id, "⚠ " + empty_answer_note(
-                bool(self._pending_think[self._think_mark:].strip())))
-        if done.get("done_reason") == "length":
+            self._end_note = "⚠ " + empty_answer_note(
+                bool(self._pending_think[self._think_mark:].strip()))
+            self.notice.emit(self._active_id, self._end_note)
+        if done.get("done_reason") == "length" and not full:
             limit = (self._payload.get("options") or {}).get("num_predict")
-            self.notice.emit(self._active_id, "⚠ " + _(
+            note = "⚠ " + _(
                 "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi "
                 "ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in "
-                "Impostazioni → Parametri modelli.").format(n=limit or "?"))
+                "Impostazioni → Parametri modelli.").format(n=limit or "?")
+            self._end_note += ("\n" if self._end_note else "") + note
+            self.notice.emit(self._active_id, note)
         for text in self._pretend_notices():
             self.notice.emit(self._active_id, text)
         self._finalize("done", format_stats(done))
@@ -1617,8 +1675,8 @@ class ChatEngine(QObject):
         seen: dict[str, int] = {}
         for n, rnd in enumerate(self._rounds, 1):
             for c in rnd["calls"]:
-                if c.get("error"):
-                    continue
+                if c.get("error") or tools.call_key(c) in self._cut_calls:
+                    continue   # accorciato per il contesto: si può rileggere
                 tool = self._turn_tools.get(c.get("name", ""))
                 if tool is not None and not tool.read_only:
                     seen.clear()   # dopo una modifica le letture di prima non valgono più
@@ -1685,12 +1743,25 @@ class ChatEngine(QObject):
             if "id" in c:
                 entry["tool_call_id"] = c["id"]
             entries.append(entry)
+            self._cut_calls.discard(tools.call_key(c))
+            self._result_entries.append((entry, tools.call_key(c)))
+        self._payload["messages"].extend(entries)
+        # il contesto cresce a ogni giro: si accorciano i risultati più vecchi
+        cut = fit_tool_results(
+            self._payload["messages"],
+            self.context_window(self._payload.get("model") or "", self._payload.get("options")),
+            self._payload.get("tools"))
+        if cut:
+            ids = {id(m) for m in cut}
+            self._cut_calls.update(key for m, key in self._result_entries if id(m) in ids)
+            if not self._cut_told:
+                self._cut_told = True
+                self.notice.emit(self._active_id, "⚠ " + _cut_note())
         # quanti giri restano, solo nella richiesta: il risultato salvato
         # (e mostrato) resta quello del tool
         if entries:
             note = tools.round_note(len(self._rounds), self._max_rounds)
-            entries[-1] = {**entries[-1], "content": entries[-1]["content"] + "\n\n" + note}
-        self._payload["messages"].extend(entries)
+            entries[-1]["content"] += "\n\n" + note
         self._stream_mark = len(self._pending_stream)
         self._think_mark = len(self._pending_think)
         for c in done_round["calls"]:
@@ -1731,6 +1802,7 @@ class ChatEngine(QObject):
         """
         text, thinking = self._pending_stream, self._pending_think
         rounds, acted = self._rounds, self.keeps_answer()
+        end_note, self._end_note = self._end_note, ""
         self._pending_stream = ""
         self._pending_think = ""
         self._rounds = []
@@ -1744,12 +1816,17 @@ class ChatEngine(QObject):
         # dopo, il thread dei tool non scrive più: una scrittura approvata
         # un attimo prima di Stop o della chiusura finisce nel registro
         journal.close()
-        if (text or (rounds and stats is not None) or journal or acted) and chat is not None:
+        # finita senza testo: resta almeno il perché, o riaprendo la chat la
+        # domanda sembrava ignorata
+        if (text or (rounds and stats is not None) or journal or acted
+                or end_note) and chat is not None:
             msg = {"role": "assistant", "content": text, "ts": config.now()}
             if thinking:
                 msg["thinking"] = thinking
             if stats:
                 msg["stats"] = stats
+            if end_note:
+                msg["notice"] = end_note   # solo per l'utente, mai al modello
             if rounds:
                 msg["tool_rounds"] = rounds
                 if self._turn_mail and mail_tools.used_mail(rounds):
@@ -1937,6 +2014,103 @@ _FRAMES = ((mail_tools.MAIL_DATA_OPEN, mail_tools.MAIL_DATA_CLOSE),
            (calendar_tools.CALENDAR_DATA_OPEN, calendar_tools.CALENDAR_DATA_CLOSE))
 
 
+_UNDONE_NOTE = "\n[The user later undid this change: it is no longer applied.]"
+
+
+# muse-glimmer, con i risultati accorciati, ha inventato i nomi di quattro
+# allegati che aveva letto nella risposta prima (prova del 2026-12-27)
+_CUT_HINT = ("\n[Shortened by OllaDesk to save space: details are missing here. Never guess "
+             "names, numbers or dates that you do not see: call the tool again if you need "
+             "them, or say that you do not have them.]")
+
+
+def _only_note(m: dict) -> bool:
+    """Risposta finita senza testo né strumenti: c'è solo il perché."""
+    return bool(m.get("notice")) and not m.get("content") and not m.get("tool_rounds")
+
+
+def _shorten_result(result: str, limit: int) -> str:
+    """Accorcia il risultato di un tool. Restano la chiusura del riquadro dei
+    dati non fidati e la nota di una modifica annullata."""
+    undone = _UNDONE_NOTE if result.endswith(_UNDONE_NOTE) else ""
+    body = result[:-len(undone)] if undone else result
+    # la riga della casella può precedere il riquadro (`mail_tools.box_line`)
+    close = next((end for begin, end in _FRAMES
+                  if body.startswith(begin) or "\n" + begin in body[:500]), "")
+    short = tools.shorten(body, limit)
+    if short == body:
+        return result
+    if close and close not in short:
+        short += "\n" + close
+    return short + _CUT_HINT + undone   # fuori dal riquadro: lo dice OllaDesk
+
+
+def _cut_note() -> str:
+    return _("I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio "
+             "alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat.")
+
+
+def _cost(text: str) -> int:
+    """Token stimati con prudenza, per eccesso rispetto a
+    `context.estimate_tokens`, perché mail, indirizzi e caratteri invisibili
+    ne occupano molti di più di un testo normale."""
+    plain = sum(1 for ch in text if ch < "\x80")
+    return plain // 3 + len(text) - plain
+
+
+def _request_cost(messages: list[dict], schemas: list[dict] | None) -> int:
+    used = _cost(json.dumps(schemas, ensure_ascii=False)) if schemas else 0
+    for m in messages:
+        used += _cost(m.get("content") or "") + _cost(m.get("thinking") or "")
+        if m.get("tool_calls"):
+            used += _cost(json.dumps(m["tool_calls"], ensure_ascii=False))
+    return used
+
+
+# spazio lasciato alla risposta (ragionamento compreso): un quarto della
+# finestra, al massimo questi token
+ANSWER_RESERVE = 4_096
+
+
+def fit_tool_results(messages: list[dict], window: int | None,
+                     schemas: list[dict] | None = None) -> list[dict]:
+    """Accorcia i risultati dei tool finché la richiesta lascia spazio alla
+    risposta; restituisce i messaggi accorciati (modificati sul posto).
+
+    Prima i più vecchi; quelli del giro appena concluso, che il modello non ha
+    ancora letto, solo se non basta. Il resto (domande, risposte, allegati) non
+    si tocca. Con la finestra non nota non si accorcia nulla.
+    """
+    if not window or window <= 0:
+        return []
+    budget = window - min(ANSWER_RESERVE, window // 4)
+    used = _request_cost(messages, schemas)
+    if used <= budget:
+        return []
+    start = len(messages)
+    while start and messages[start - 1].get("role") == "tool":
+        start -= 1
+    old = [m for m in messages[:start] if m.get("role") == "tool"]
+    recent = messages[start:]
+    cut: list[dict] = []
+    for group, limit in ((old, tools.OLD_RESULT_CHARS), (old, 300),
+                         (recent, 4_000), (recent, tools.OLD_RESULT_CHARS)):
+        for m in group:
+            text = m.get("content") or ""
+            if len(text) <= limit:
+                continue
+            short = _shorten_result(text, limit)
+            if len(short) >= len(text):
+                continue
+            used += _cost(short) - _cost(text)
+            m["content"] = short
+            if not any(m is c for c in cut):
+                cut.append(m)
+            if used <= budget:
+                return cut
+    return cut
+
+
 def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> list[dict]:
     """Una risposta salvata, come messaggi per Ollama.
 
@@ -1972,16 +2146,13 @@ def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> 
             entry = {"function": {"name": c["name"], "arguments": args}}
             result = c.get("result") if isinstance(c.get("result"), str) else ""
             if not full_results:
-                close = next((end for begin, end in _FRAMES if result.startswith(begin)), "")
-                result = tools.shorten(result, tools.OLD_RESULT_CHARS)
-                if close and close not in result:
-                    result += "\n" + close
+                result = _shorten_result(result, tools.OLD_RESULT_CHARS)
             box = m.get("mail_box")
             if name_box and c["name"] in mail_tools.MAIL_TOOL_NAMES and isinstance(box, str) and box:
                 result = mail_tools.box_line(box) + "\n" + result
             if c.get("undone"):
                 # il modello deve sapere che il file non è più così
-                result += "\n[The user later undid this change: it is no longer applied.]"
+                result += _UNDONE_NOTE
             tool_msg = {"role": "tool", "tool_name": c["name"], "content": result}
             if isinstance(c.get("id"), str):
                 entry["id"] = tool_msg["tool_call_id"] = c["id"]

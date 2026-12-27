@@ -542,6 +542,8 @@ def render_message(m: dict, sources: list[dict] | None = None) -> dict | None:
             out["thinking_html"] = md_to_html(m["thinking"], *_MD_COLORS)
         if m.get("stats"):
             out["stats"] = m["stats"]
+        if isinstance(m.get("notice"), str):
+            out["notice"] = m["notice"]
         if sources:
             out["sources"] = sources
         calls = phone_tools(tools.calls_view(m.get("tool_rounds")))
