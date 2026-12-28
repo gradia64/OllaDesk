@@ -1770,6 +1770,12 @@ class ChatEngine(QObject):
         if cut:
             ids = {id(m) for m in cut}
             self._cut_calls.update(key for m, key in self._result_entries if id(m) in ids)
+            if self._mail_box is not None:
+                # una mail tolta da un elenco si può elencare di nuovo
+                self._mail_box.shown &= {
+                    x for m in self._payload["messages"][self._turn_start:]
+                    if m.get("tool_name") == "search_mail"
+                    for x in mail_tools.listed_uids(m.get("content") or "")}
             if not self._cut_told:
                 self._cut_told = True
                 self.notice.emit(self._active_id, "⚠ " + _cut_note())
@@ -2070,6 +2076,12 @@ def _shorten_result(result: str, limit: int) -> str:
                   if body.startswith(begin) or "\n" + begin in body[:500]), "")
     if len(body) <= limit:
         return result
+    listed = mail_tools.shorten_list(body, limit)
+    if listed is not None:
+        return listed + undone
+    mail = mail_tools.shorten_mail(body, limit)
+    if mail is not None:
+        return mail + undone
     # inizio e fine: in una fattura il totale sta in fondo
     tail = limit * 2 // 5
     missing = len(body) - limit
@@ -2163,7 +2175,8 @@ def fit_tool_results(messages: list[dict], window: int | None,
     (`messages` fino a `turn_start`); se non basta si tolgono con le loro
     chiamate fino a metà finestra, per lasciare spazio al lavoro. Quelli della
     risposta in corso servono a finire il lavoro: si toccano solo se resta
-    meno di metà dello spazio previsto, e mai sotto i 2000 caratteri. Prima si
+    meno di metà dello spazio previsto, e mai sotto i 2000 caratteri (le mail
+    aperte, da cui si tolgono le righe senza importi, sotto gli 800). Prima si
     tagliavano anche le fatture appena lette, e gli importi finiti nel
     riepilogo erano inventati (2026-12-27). Se non basta decide il motore;
     `last` è per l'ultima richiesta, senza tool, che deve partire comunque.
@@ -2211,9 +2224,21 @@ def fit_tool_results(messages: list[dict], window: int | None,
         turn_start += len(messages) - size
         used = _request_cost(messages, schemas)
         cut += [m for m in before if not any(m is c for c in cut)]
-    steps = [(current, 2_000, tight), (recent, 4_000, tight), (recent, 2_000, tight)]
+    # prima le mail aperte, che accorciate tengono gli importi; per ultimi i file
+    # e gli allegati: il riepilogo da confrontare, letto all'inizio, era il
+    # primo a essere tagliato (prova del 2026-12-28)
+    def split(part):
+        mails = [m for m in part if m.get("tool_name") == "read_mail"]
+        files = [m for m in part if m.get("tool_name") in ("read_file", "read_mail_attachment")]
+        return mails, files, [m for m in part if m not in mails and m not in files]
+
+    (mails, files, others), (mails2, files2, others2) = split(current), split(recent)
+    steps = [(mails + mails2, 1_200, tight), (mails + mails2, 800, tight),
+             (others, 2_000, tight), (others2, 4_000, tight), (others2, 2_000, tight),
+             (files, 2_000, tight), (files2, 4_000, tight), (files2, 2_000, tight)]
     if last:
-        steps += [(current + recent, 1_000, tight), (current + recent, 300, tight)]
+        steps += [(group, limit, tight) for limit in (1_000, 300)
+                  for group in (mails + mails2, others + others2, files + files2)]
     shorten(steps)
     return cut, used <= tight, turn_start
 

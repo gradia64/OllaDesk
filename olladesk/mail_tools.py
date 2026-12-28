@@ -23,6 +23,7 @@ altri server.
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 from .i18n import _
@@ -68,7 +69,7 @@ MAIL_NOTE = (
 
 GMAIL_NOTE = (
     " This is a Gmail account: search_mail without folder searches ALL mail, every label "
-    "included, and each result lists its labels; do not search the labels one by one. The "
+    "included, and read_mail lists the labels of a message; do not search the labels one by one. The "
     "query uses Gmail search syntax: combine words in ONE search, for example "
     "'invoice OR payment OR bill', 'from:amazon', 'has:attachment filename:pdf'."
 )
@@ -197,27 +198,103 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def format_results(folder: str, results: list[dict]) -> str:
-    """Risultati di una ricerca come testo. La prima riga di ogni risultato
-    («[n] data · mittente · oggetto») è anche l'anteprima nel blocco 🔧."""
+def format_results(folder: str, results: list[dict], total: int = 0,
+                   shown: set[tuple[str, str]] = frozenset()) -> str:
+    """Risultati di una ricerca come testo, due righe brevi per mail. La prima
+    («[n] data · mittente · oggetto») è anche l'anteprima nel blocco 🔧.
+
+    `total`: quante mail corrispondono in tutto. Quelle in `shown`, già elencate
+    in questa risposta, si nominano solo con l'uid: nella prova del 2026-12-27
+    otto ricerche hanno dato 113 righe per 69 mail, e lo spazio è finito.
+    Le etichette restano in read_mail."""
     if not results:
         return untrusted(f"Folder: {folder}\nNo messages found.")
-    lines = [f"Folder: {folder}. {_count(len(results), 'message', 'messages')}, newest first. "
-             "Use read_mail with the uid for the full text."]
-    for i, r in enumerate(results, 1):
+    new = [r for r in results if (folder, str(r["uid"])) not in shown]
+    lines = [f"Folder: {folder}. {_count(len(new), 'message', 'messages')}, newest first. "
+             "Do not open a message whose sender, date and amount are already in this list; "
+             "for anything else use read_mail with the uid."]
+    for i, r in enumerate(new, 1):
         flags = ["unread"] if r.get("unread") else []
         if r.get("attachments"):
             flags.append(_count(r["attachments"], "attachment", "attachments"))
         # « · » separa i campi: in un nome farebbe sembrare mittente un altro
         # indirizzo (known_addresses rilegge questa riga)
         sender = r["from"].replace("·", "-")
+        twice = re.fullmatch(r'"?([^"<>\s]+)"? <([^<>\s]+)>', sender)
+        if twice and twice[1].lower() == twice[2].lower():
+            sender = twice[2]            # «"a@b.it" <a@b.it>»
         lines.append(f"[{i}] {r['date']} · {sender} · {r['subject']}")
-        lines.append(f"    uid {r['uid']}" + (f" · {', '.join(flags)}" if flags else ""))
-        if r.get("labels"):
-            lines.append("    labels: " + ", ".join(r["labels"]))
-        if r.get("snippet"):
-            lines.append("    " + r["snippet"])
+        lines.append(f"    uid {r['uid']}" + (f" · {', '.join(flags)}" if flags else "")
+                     + (f" · {r['snippet']}" if r.get("snippet") else ""))
+    old = [str(r["uid"]) for r in results if (folder, str(r["uid"])) in shown]
+    if old:
+        lines.append(f"Also matching, already listed above in this answer: uid {', '.join(old)}.")
+    if total > len(results):
+        # la data della mail arrivata per prima: BEFORE esclude il giorno
+        # indicato, quindi si chiede il giorno dopo; i doppioni non si ripetono
+        first = min(results, key=lambda r: int(r["uid"]))["date"][:10]
+        try:
+            day = (dt.date.fromisoformat(first) + dt.timedelta(days=1)).isoformat()
+            hint = f" To see the older ones repeat the search with before={day}."
+        except (ValueError, OverflowError):
+            hint = ""
+        lines.append(f"The list is NOT complete: {total} messages match, only the newest "
+                     f"{len(results)} were returned.{hint}")
     return untrusted("\n".join(lines))
+
+
+_LIST_CUT = re.compile(r"\n\[OllaDesk removed (\d+) messages from this list to save space, dated "
+                       r"(\S+) to (\S+)\.[^\n]*\]")
+
+
+def shorten_list(text: str, limit: int) -> str | None:
+    """Accorcia a `limit` caratteri il risultato di `search_mail` togliendo mail
+    intere, dalle più vecchie, e dice quante e di quando. None se `text` non è
+    un elenco di mail. Prima si toglieva il centro del testo: il modello non
+    vedeva più una ricevuta e diceva che non c'era (prova del 2026-12-27)."""
+    head, opened, rest = text.partition(MAIL_DATA_OPEN + "\n")
+    body, closed, after = rest.rpartition("\n" + MAIL_DATA_CLOSE)
+    lines = body.split("\n")
+    if not opened or not closed or not _FOLDER_LINE.match(lines[0]):
+        return None
+    if len(text) <= limit:
+        return text
+    rows, foot, k = [], [], 1
+    while k < len(lines):
+        if lines[k].startswith("[") and k + 1 < len(lines) and _UID.match(lines[k + 1]):
+            rows.append(lines[k:k + 2])
+            k += 2
+            while k < len(lines) and lines[k].startswith("    "):   # chat prima della 0.10.1
+                rows[-1].append(lines[k])
+                k += 1
+        else:
+            foot.append(lines[k])
+            k += 1
+    gone, days = 0, []
+    if m := _LIST_CUT.search(after):         # già accorciato: si somma
+        gone, days = int(m[1]), [m[2], m[3]]
+        after = after.replace(m[0], "", 1)
+
+    def build():
+        note = ""
+        if gone:
+            known_days = [d for d in days if d[:1].isdigit()] or ["?"]
+            note = (f"\n[OllaDesk removed {gone} messages from this list to save space, dated "
+                    f"{min(known_days)} to {max(known_days)}. They exist: never say they were not "
+                    "found. Search again with since and before to see them.]")
+        return (head + opened + "\n".join([lines[0], *(ln for r in rows for ln in r), *foot])
+                + closed + note + after)
+
+    while rows and len(build()) > limit:
+        row = rows.pop()
+        gone += 1
+        days.append(row[0].split("] ", 1)[-1].split(" ")[0])
+    return build()
+
+
+def listed_uids(text: str) -> set[tuple[str, str]]:
+    """(cartella, uid) delle mail ancora leggibili in un elenco."""
+    return {(folder, uid) for uid, folder in _seen_uids({"name": "search_mail", "result": text})}
 
 
 def format_message(m: dict) -> str:
@@ -237,6 +314,69 @@ def format_message(m: dict) -> str:
     if m.get("truncated"):
         lines.append("[… message cut]")
     return untrusted("\n".join(lines))
+
+
+# righe da tenere quando una mail si accorcia: importi, date, numeri d'ordine
+_AMOUNT = re.compile(r"\d[.,]\d{2}(?!\d|[.,]\d)|[€$£]\s?\d|\d\s?(?:[€$£]|(?:EUR|USD|GBP|CHF)\b)", re.I)
+_NUMBERS = re.compile(r"\b(?:19|20)\d\d\b|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\b(?=\w*\d)[\w/-]{5,}\b")
+_FOOTER = re.compile(r"copyright|©|\bsede legale\b|registered office", re.I)
+_MAIL_GAP = "[…]"
+MAIL_CUT_HINT = ("\n[OllaDesk shortened this message to save space: the lines with "
+                 "amounts are kept, other text is missing. Never guess it.]")
+
+
+def shorten_mail(text: str, limit: int) -> str | None:
+    """Accorcia a circa `limit` caratteri una mail aperta con `read_mail`: restano
+    intestazioni, importi, date e numeri con la loro etichetta («Totale» sulla
+    riga sopra), poi l'inizio del testo finché c'è posto. None se `text` non è
+    una mail o se così non ci sta. Nella prova del 2026-12-28 dieci ricevute
+    PayPal, quasi tutte note legali, avevano tolto il posto al riepilogo."""
+    head, opened, rest = text.partition(MAIL_DATA_OPEN + "\n")
+    body, closed, after = rest.rpartition("\n" + MAIL_DATA_CLOSE)
+    top, blank, message = body.partition("\n\n")
+    if not opened or not closed or not blank or not top.startswith("From: "):
+        return None
+    if len(text) <= limit:
+        return text
+    top = "\n".join(ln for ln in top.split("\n") if not ln.startswith(("Reply-To: ", "Labels: ")))
+    after = after.replace(MAIL_CUT_HINT, "", 1)
+    lines = [ln.strip() for ln in message.split("\n") if ln.strip() and ln.strip() != _MAIL_GAP]
+
+    def label(i):
+        return i >= 0 and len(lines[i]) <= 60 and not re.search(r"\d", lines[i])
+
+    amounts, numbers = set(), []
+    for i, ln in enumerate(lines):
+        if _FOOTER.search(ln):
+            continue
+        pair = {i, i - 1} if label(i - 1) else {i}
+        if _AMOUNT.search(ln):
+            amounts |= pair
+        elif len(ln) <= 80 and _NUMBERS.search(ln):
+            numbers.append(pair)
+
+    def build(keep):
+        out, last = [], -1
+        for i in sorted(keep):
+            if i != last + 1:
+                out.append(_MAIL_GAP)
+            out.append(lines[i])
+            last = i
+        if last != len(lines) - 1:
+            out.append(_MAIL_GAP)
+        return (head + opened + top + "\n\n" + "\n".join(out) + closed + MAIL_CUT_HINT + after)
+
+    keep = amounts
+    if len(build(keep)) > limit:
+        return None                    # gli importi non si tolgono in silenzio
+    for pair in numbers:
+        if len(build(keep | pair)) <= limit:
+            keep = keep | pair
+    for i in range(len(lines)):
+        if len(build(keep | {i})) > limit:
+            break
+        keep = keep | {i}
+    return build(keep)
 
 
 def draft_preview(box_name: str, msg, reply: dict | None, folder: str = "") -> str:
@@ -367,6 +507,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                 limit=limit)
         except MailError as e:
             raise ToolError(str(e)) from None
+        out = format_results(folder, results, box.matched, box.shown)
+        box.shown |= listed_uids(out)      # non quelle oltre il tetto di `untrusted`
         for r in results:
             log.extend((r.get("from", ""), r.get("subject", ""), r.get("snippet", "")))
         for r in results:
@@ -375,7 +517,6 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             if folder in seen:
                 seen.remove(folder)
             seen.append(folder)
-        out = format_results(folder, results)
         if moved:
             out += (f"\nThese are the messages in {account.address}, the current mailbox. The "
                     "messages in earlier answers are in the OTHER mailbox: leave them out.")
@@ -577,7 +718,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         Tool(
             name="read_mail",
             description=("Read one message found with search_mail: headers, text and the names "
-                         "of its attachments."),
+                         "of its attachments. Only for what the search results do not already show: "
+                         "every message opened takes room from the answer."),
             run=read, stop=box.abort,
             parameters={"type": "object", "properties": {
                 "uid": {"type": "string", "description": "The uid shown by search_mail."},

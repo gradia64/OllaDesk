@@ -1316,6 +1316,54 @@ first = [m for m in sent[3]["messages"] if m["role"] == "tool"][0]["content"]
 assert len(first) < 2500 and "Totale 1" in first
 assert sum("accorciati" in n for n in notes) == 1, notes
 engine.delete_chat(cl)
+# un elenco di mail accorciato: quelle tolte si possono elencare di nuovo
+
+
+class FintaCasella:
+    source = None
+
+    def __init__(self):
+        self.shown = {("Posta", str(n)) for n in range(1, 31)}
+
+    def close(self):
+        pass
+
+
+from olladesk import mail_tools  # noqa: E402
+
+casella, viste = FintaCasella(), []
+elenco = mail_tools.format_results("Posta", [
+    {"uid": str(n), "date": f"2026-10-{n:02d} 10:00", "from": "a@b.it", "subject": f"Mail {n}",
+     "snippet": "x" * 200} for n in range(30, 0, -1)], 30)
+engine.tools.add(tools.Tool("search_mail", "d", lambda a: setattr(engine, "_mail_box", casella) or elenco,
+                            {"type": "object", "properties": {}}))
+engine.tools.add(tools.Tool("dopo", "d", lambda a: viste.append(set(casella.shown)) or "x" * 9000,
+                            {"type": "object", "properties": {}}))
+tools_for = engine._tools_for
+
+
+def con_posta(*args, **kw):
+    reg = tools_for(*args, **kw)
+    engine._turn_mail = {"id": "finta", "address": "a@b.it"}      # la nota della posta vuole un account
+    return reg
+
+
+engine._tools_for = con_posta
+fake.write_rounds = [[{"name": "search_mail", "arguments": {}}], [{"name": "dopo", "arguments": {}}],
+                     [{"name": "lungo", "arguments": {"n": 1, "k": 9000}}]]
+events.clear()
+engine._ctx_seen["finto"] = 8192
+n0 = len(payloads)
+cl = engine.send(None, "modifica", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+testo = [m["content"] for m in payloads[-1]["messages"] if m.get("tool_name") == "search_mail"][0]
+rimaste = mail_tools.listed_uids(testo)
+assert 0 < len(rimaste) < 30 and "OllaDesk removed" in testo, len(rimaste)
+assert casella.shown == rimaste and ("Posta", "30") in rimaste and ("Posta", "1") not in rimaste
+engine.delete_chat(cl)
+engine._tools_for = tools_for
+engine.tools = tools.ToolRegistry([engine.tools.get(n) for n in engine.tools.names()
+                                   if n not in ("search_mail", "dopo")])
 cl, sent, notes = long_run([(n, 9000) for n in range(1, 8)], 4096)
 assert "tools" in sent[-2] and "tools" not in sent[-1] and len(sent) < 8
 assert sent[-1]["messages"][-1]["content"] == tools.NO_ROOM_REQUEST

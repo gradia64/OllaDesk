@@ -53,7 +53,7 @@ MAX_COMMAND_SECONDS = 120     # e in tutto per un comando: un server che manda u
 MAX_LITERAL = 30_000_000      # byte di un blocco del server, qualunque dimensione dichiari
 MAX_HTML = 1_000_000          # caratteri di HTML convertiti in testo
 MAX_RESULTS = 15              # risultati di una ricerca
-SNIPPET_CHARS = 160           # anteprima del testo in una ricerca
+SNIPPET_CHARS = 130           # anteprima del testo in una ricerca
 BODY_CHARS = 6000             # testo di un messaggio passato al modello
 MAX_FULL_FETCH = 5_000_000    # oltre, di un messaggio si scaricano intestazioni
 PARTIAL_TEXT = 500_000        # e al massimo questi byte di corpo
@@ -112,7 +112,10 @@ class Account:
 
 # ----------------------------------------------------------------- messaggi
 
-_INVISIBLE = re.compile(r"[​-‏‪-‮⁦-⁩﻿]")
+# anche i riempitivi delle newsletter (U+034F, U+00AD, U+2060…): in una ricerca
+# occupavano più token del testo (prova del 2026-12-27)
+_INVISIBLE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f"
+                        "\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -748,6 +751,9 @@ class Mailbox:
         self._s = _Session(account, connect)
         # uid, cartella → da quale mail viene un evento (mail_tools.make_tools)
         self.source = None
+        self.matched = 0             # mail trovate dall'ultima ricerca, oltre il limite
+        # (cartella, uid) già elencati al modello in questa risposta
+        self.shown: set[tuple[str, str]] = set()
 
     @property
     def gmail(self) -> bool:
@@ -800,7 +806,9 @@ class Mailbox:
             raise MailError(f"the server refused the search: {_text(e)}") from None
         if typ != "OK":
             raise MailError("the server refused the search")
-        uids = [u.decode() for u in (data[0] or b"").split() if u.isdigit()][-limit:]
+        uids = [u.decode() for u in (data[0] or b"").split() if u.isdigit()]
+        self.matched = len(uids)
+        uids = uids[-limit:]
         got = self._fetch(uids)
         out: list[tuple] = []
         for uid in reversed(uids):

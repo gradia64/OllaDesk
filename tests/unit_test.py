@@ -912,6 +912,48 @@ def test_stopped_by_num_predict():
     assert not stopped_by_num_predict({"eval_count": 49}, None)
 
 
+def test_shorten_mail_list():
+    """Un elenco di mail si accorcia a mail intere, dicendo quante mancano."""
+    from olladesk import mail, mail_tools
+    from olladesk.engine import _UNDONE_NOTE, _shorten_result
+
+    def row(n):
+        return {"uid": str(100 - n), "date": f"2026-10-{28 - n:02d} 10:00", "snippet": f"Hai pagato {n},00 €",
+                "from": '"assistenza@paypal.it" <assistenza@paypal.it>', "subject": f"Ricevuta {n}"}
+
+    rows = [row(n) for n in range(15)]
+    full = mail_tools.format_results("Posta", rows, 40)
+    assert "· assistenza@paypal.it · Ricevuta 0" in full          # l'indirizzo una volta sola
+    assert "40 messages match" in full and "before=2026-10-15" in full
+    assert mail_tools.known_addresses([{"role": "assistant", "tool_rounds": [{"calls": [
+        {"name": "search_mail", "result": full}]}]}]) == {"assistenza@paypal.it"}
+    text = "[Mailbox: a@b.it]\n" + full + "\n\nnota dei giri"
+    short = _shorten_result(text, 1500)
+    left = mail_tools.listed_uids(short)
+    assert len(short) <= 1500 and 3 < len(left) < 15 and short.endswith("nota dei giri")
+    assert left == {("Posta", str(100 - n)) for n in range(len(left))}     # restano le più recenti
+    for n in range(len(left)):
+        assert f"Hai pagato {n},00 €" in short
+    assert f"removed {15 - len(left)} messages" in short and "dated 2026-10-14 to" in short
+    # una seconda volta: il conto si somma, un avviso solo
+    again = _shorten_result(short, 1000)
+    n = len(mail_tools.listed_uids(again))
+    assert n < len(left) and again.count("OllaDesk removed") == 1
+    assert f"removed {15 - n} messages" in again and "dated 2026-10-14 to" in again
+    assert _shorten_result(full + _UNDONE_NOTE, 900).endswith(_UNDONE_NOTE)
+    # già elencate: solo l'uid; in un'altra cartella lo stesso uid è un'altra mail
+    out = mail_tools.format_results("Posta", rows, 15, {("Posta", "100"), ("Altra", "99")})
+    assert "14 messages" in out and "in this answer: uid 100." in out and "uid 99 " in out
+    # un elenco salvato prima della 0.10.1, con le etichette su una riga a parte
+    old = mail_tools.untrusted("Folder: Posta. 2 messages, newest first. X\n[1] 2026-01-02 09:00 · a@b.it "
+                               "· Uno\n    uid 5\n    labels: Inbox\n    testo uno\n[2] 2026-01-01 09:00 "
+                               "· a@b.it · Due\n    uid 4\n    labels: Inbox\n    " + "z" * 400)
+    cut = mail_tools.shorten_list(old, 700)
+    assert "testo uno" in cut and "zzz" not in cut and "removed 1 messages" in cut
+    assert mail_tools.shorten_list("testo qualsiasi", 5) is None
+    assert mail.clean("a\u034f\u00adb\u2060c") == "abc"
+
+
 def test_fit_tool_results():
     from olladesk import mail_tools
     from olladesk.engine import (_CUT_HINT, _DROPPED_NOTE, _UNDONE_NOTE, _request_cost,
@@ -967,6 +1009,52 @@ def test_fit_tool_results():
     assert _request_cost(m, None) < 1700
     short = _shorten_result("x" * 3000 + "fine", 1000)
     assert "truncated: 2004" in short and "fine" in short and short.endswith(_CUT_HINT)
+
+
+def test_opened_mails_shortened_before_files():
+    """Prova del 2026-12-28: dieci ricevute aperte toglievano posto al
+    riepilogo da confrontare, il primo risultato letto."""
+    from olladesk import mail_tools
+    from olladesk.engine import _shorten_result, fit_tool_results
+
+    def mail(n):
+        return mail_tools.format_message({
+            "from": "PayPal <assistenza@paypal.it>", "to": "a@b.it", "reply_to": "x@paypal.it",
+            "date": "2026-10-24 02:12", "subject": "Ricevuta", "folder": "Posta", "uid": str(n),
+            "labels": ["Important"], "text": (
+                f"Ciao\n\nCommerciante\nNEGOZIO {n}\n\nCodice ordine\n8794{n}\n\nSubtotale\n{n},61 €\n\n"
+                f"Totale\n1{n},22 € EUR\n\n" + "Avviso legale senza importi. " * 40
+                + "\nCopyright © 1999-2026 PayPal\nRT001736:1.11.1")})
+
+    text = mail(12)
+    assert mail_tools.shorten_mail(text, 9000) == text
+    short = _shorten_result(text + "\n\nnota dei giri", 800)
+    assert len(short) <= 800 and short.endswith("nota dei giri")
+    assert short.startswith(mail_tools.MAIL_DATA_OPEN + "\nFrom: PayPal") and "uid 12" in short
+    assert mail_tools.MAIL_DATA_CLOSE + mail_tools.MAIL_CUT_HINT in short
+    for kept in ("Subtotale\n12,61 €", "Totale\n112,22 € EUR", "Codice ordine\n879412"):
+        assert kept in short, kept
+    assert "legale" not in short and "Copyright" not in short and "Reply-To" not in short
+    # una seconda volta: stessi importi, un avviso solo
+    again = _shorten_result(short, 600)
+    assert "112,22" in again and again.count("OllaDesk shortened") == 1
+    # se gli importi non ci stanno non si tolgono in silenzio; altro testo no
+    many = text.replace("Ciao", "\n".join(f"Voce {k}: {k},00 €" for k in range(200)))
+    assert mail_tools.shorten_mail(many, 800) is None
+    assert "truncated:" in _shorten_result(many, 800)
+    assert mail_tools.shorten_mail("testo", 2) is None
+
+    def call(name):
+        return {"role": "assistant", "content": "",
+                "tool_calls": [{"function": {"name": name, "arguments": {}}}]}
+
+    index = "Fornitore\tImporto\n" + "\n".join(f"Negozio {n}\t1{n},22" for n in range(10, 190))
+    m = [{"role": "user", "content": "confronta"}, call("read_file"),
+         {"role": "tool", "tool_name": "read_file", "content": index}, call("read_mail")]
+    m += [{"role": "tool", "tool_name": "read_mail", "content": mail(n)} for n in range(10, 20)]
+    cut, fits, _start = fit_tool_results(m, 6144, None, 1)
+    assert fits and cut and m[2]["content"] == index
+    assert all(f"1{n},22 €" in x["content"] for n, x in zip(range(10, 20), m[4:]))
 
 
 def test_saved_notice_on_phone():
@@ -3606,6 +3694,17 @@ def test_pretended_actions():
     from olladesk.tools import pretend_notices, pretended_actions as p
     cases = {
         "Ho creato il file **polenta.xlsx** nella cartella `Documenti/`.": {"file"},
+        # negazioni (prova del 2026-12-28), solo nella stessa proposizione
+        "**Non ho modificato alcun file.**": set(),
+        "Nessun file è stato creato.": set(),
+        "Non ho eseguito nulla.": set(),
+        "I have not modified any file.": set(),
+        "Aucun fichier n'a été créé.": set(),
+        "Ich habe keine Datei erstellt.": set(),
+        "No he modificado ningún archivo.": set(),
+        "Non c'era, quindi ho creato il file a.txt.": {"file"},
+        "Non ho modificato il file a.txt ma ho creato b.txt.": {"file"},
+        "Non solo ho creato il file a.txt.": {"file"},
         "Il file è stato creato come CSV.": {"file"},
         "I've saved the spreadsheet as report.xlsx.": {"file"},
         "J'ai créé le fichier recette.csv.": {"file"},
@@ -4937,13 +5036,21 @@ def test_mail_tools_read_only_gmail():
         # stessa data: prima la mail arrivata dopo
         assert [ln.split(" · ")[-1] for ln in lines] == [
             "F24", "Il tuo ordine è stato spedito", "Cena di Natale"], lines
-        assert "uid 1004 · unread, 3 attachments" in out and "labels: Inbox" in out
+        assert "uid 1004 · unread, 3 attachments" in out and "labels" not in out
         assert any('X-GM-RAW "cena OR spedito OR F24" SINCE 14-Dec-2026' in c for c in srv.commands)
         # anteprima nel blocco 🔧: una riga per mail
         assert tools.result_preview("search_mail", out).splitlines() == lines
         # le righe che racchiudono i dati non fidati non vanno nell'anteprima
         prev = tools.result_preview("list_mail_folders", call("list_mail_folders")[0])
         assert prev.startswith("Folders: INBOX") and "<<<" not in prev, prev
+        # le mail già elencate non si ripetono; il limite si dichiara
+        out, err = call("search_mail", query="cena OR spedito OR F24", since="2026-12-14")
+        assert not err and "Tutti i messaggi. 0 messages" in out, out
+        assert "already listed above in this answer: uid " in out and "\n[1]" not in out
+        box.shown.clear()
+        out, err = call("search_mail", query="cena OR spedito OR F24", since="2026-12-14", limit=1)
+        assert "NOT complete: 3 messages match, only the newest 1" in out and "before=2026-" in out
+        box.shown.clear()
         # accenti nella ricerca (UTF8=ACCEPT)
         out, err = call("search_mail", query="città")
         assert not err and "Cena di Natale" in out, out
@@ -4993,7 +5100,7 @@ def test_mail_tools_read_only_gmail():
         assert err and "too large" in out, out
         # cartella con accenti, aperta per nome
         out, err = call("search_mail", query="", folder="È urgente")
-        assert not err and "Folder: È urgente. 1 message" in out and "uid 1\n" in out, out
+        assert not err and "Folder: È urgente. 1 message" in out and "uid 1 · Il pacco" in out, out
         # gli uid valgono per cartella: un uid trovato si legge nella cartella
         # della ricerca anche se il modello ne passa un'altra (prova 2026-12-15)
         out, err = call("read_mail", uid="1", folder="INBOX")

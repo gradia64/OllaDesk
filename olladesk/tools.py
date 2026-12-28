@@ -414,6 +414,26 @@ _RUN_RE = re.compile(
     re.I)
 
 
+# «Non ho modificato alcun file» faceva scattare l'avviso (prova del 2026-12-28)
+_NEGATED_RE = re.compile(
+    r"\b(?:non|mai|nessun[oa]?|not|never|no|none|nothing|pas|jamais|aucune?|rien|nicht|"
+    r"kein\w*|nie|niemals|nunca|jamás|ning[uú]n\w*|nada)\b(?!\s+(?:solo|only|nur|sólo|seulement)\b)"
+    r"|\bn['’]", re.I)
+_CLAUSE_RE = re.compile(
+    r"[,;:()–—]|\b(?:e|ed|ma|quindi|perciò|poi|and|but|so|then|et|mais|donc|puis|und|aber|"
+    r"also|dann|y|pero|luego)\b", re.I)
+
+
+def _claimed(pattern: re.Pattern, sentence: str) -> bool:
+    """`pattern` compare almeno una volta senza una negazione nella stessa
+    proposizione: «non c'era, quindi ho creato il file» resta una dichiarazione."""
+    for m in pattern.finditer(sentence):
+        clause = _CLAUSE_RE.split(sentence[:m.start()])[-1] + m[0]
+        if not _NEGATED_RE.search(clause):
+            return True
+    return False
+
+
 def pretended_actions(text: str) -> set[str]:
     """Cosa dice di aver fatto il testo di una risposta: {"file"} per un file
     creato, salvato o cambiato, {"run"} per del codice eseguito. Il motore lo
@@ -421,10 +441,9 @@ def pretended_actions(text: str) -> set[str]:
     plain = _CODE_BLOCK_RE.sub(" ", text or "")
     found: set[str] = set()
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", plain):
-        m = _FILE_ACTION_RE.search(sentence)
-        if m and _FILE_OBJECT_RE.search(sentence):
+        if _FILE_OBJECT_RE.search(sentence) and _claimed(_FILE_ACTION_RE, sentence):
             found.add("file")
-        if _RUN_RE.search(sentence):
+        if _claimed(_RUN_RE, sentence):
             found.add("run")
     return found
 
