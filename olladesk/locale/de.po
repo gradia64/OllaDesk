@@ -777,94 +777,99 @@ msgstr "Anderer IMAP-Server"
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr "Adresse und Port des IMAP-Servers stehen in der Anleitung Ihres E-Mail-Anbieters. OllaDesk verwendet nur verschlüsselte Verbindungen."
 
-#: olladesk/mail_jobs.py:430
+#: olladesk/mail_jobs.py:442
 #, python-brace-format
 msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
 msgstr "Gruppe {group} von {groups} · bearbeitete E-Mails: {handled} von {total}"
 
-#: olladesk/mail_jobs.py:447
+#: olladesk/mail_jobs.py:470
 #, python-brace-format
 msgid "Mail trovate: {n}"
 msgstr "Gefundene E-Mails: {n}"
 
-#: olladesk/mail_jobs.py:448
+#: olladesk/mail_jobs.py:471
 #, python-brace-format
 msgid "fatte: {n}"
 msgstr "erledigt: {n}"
 
-#: olladesk/mail_jobs.py:449
+#: olladesk/mail_jobs.py:472
 #, python-brace-format
 msgid "non riuscite: {n}"
 msgstr "fehlgeschlagen: {n}"
 
-#: olladesk/mail_jobs.py:449
+#: olladesk/mail_jobs.py:472
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr "übersprungen: {n}"
 
-#: olladesk/mail_jobs.py:450
+#: olladesk/mail_jobs.py:473
 #, python-brace-format
 msgid "file nuovi: {n}"
 msgstr "neue Dateien: {n}"
 
-#: olladesk/mail_jobs.py:450
+#: olladesk/mail_jobs.py:473
 #, python-brace-format
 msgid "non trattate: {n}"
 msgstr "nicht bearbeitet: {n}"
 
-#: olladesk/mail_jobs.py:451
+#: olladesk/mail_jobs.py:474
 #, python-brace-format
 msgid "file già presenti: {n}"
 msgstr "schon vorhandene Dateien: {n}"
 
-#: olladesk/mail_jobs.py:456
+#: olladesk/mail_jobs.py:479
+#, python-brace-format
+msgid "Dove sono i file già presenti: {folders}"
+msgstr "Wo die schon vorhandenen Dateien liegen: {folders}"
+
+#: olladesk/mail_jobs.py:482
 #, python-brace-format
 msgid "Somma degli importi letti: {sums}"
 msgstr "Summe der gelesenen Beträge: {sums}"
 
-#: olladesk/mail_jobs.py:457
+#: olladesk/mail_jobs.py:483
 #, python-brace-format
 msgid "{amount} (mail: {n})"
 msgstr "{amount} (E-Mails: {n})"
 
-#: olladesk/mail_jobs.py:460
+#: olladesk/mail_jobs.py:486
 #, python-brace-format
 msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
 msgstr "Weitere E-Mails passen zur Suche, blieben aber außerhalb des Auftrags (höchstens {max}): {n}"
 
-#: olladesk/mail_jobs.py:463
+#: olladesk/mail_jobs.py:489
 msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr "Schreiben Sie «weiter», um mit den übrigen E-Mails fortzufahren."
 
-#: olladesk/mail_jobs.py:464
+#: olladesk/mail_jobs.py:490
 msgid "non riuscita"
 msgstr "fehlgeschlagen"
 
-#: olladesk/mail_jobs.py:464
+#: olladesk/mail_jobs.py:490
 msgid "non trattata"
 msgstr "nicht bearbeitet"
 
-#: olladesk/mail_jobs.py:464
+#: olladesk/mail_jobs.py:490
 msgid "saltata"
 msgstr "übersprungen"
 
-#: olladesk/mail_jobs.py:465
+#: olladesk/mail_jobs.py:491
 msgid "da controllare"
 msgstr "zu prüfen"
 
-#: olladesk/mail_jobs.py:466
+#: olladesk/mail_jobs.py:492
 msgid "hai rifiutato il salvataggio"
 msgstr "Sie haben das Speichern abgelehnt"
 
-#: olladesk/mail_jobs.py:467
+#: olladesk/mail_jobs.py:493
 msgid "data"
 msgstr "Datum"
 
-#: olladesk/mail_jobs.py:467
+#: olladesk/mail_jobs.py:493
 msgid "importo"
 msgstr "Betrag"
 
-#: olladesk/mail_jobs.py:474
+#: olladesk/mail_jobs.py:500
 #, python-brace-format
 msgid "non presente nel testo: {fields}"
 msgstr "nicht im Text gefunden: {fields}"
@@ -903,7 +908,7 @@ msgid "Cc: {cc}"
 msgstr "Cc: {cc}"
 
 #: olladesk/mail_tools.py:581
-#: olladesk/write_tools.py:1109
+#: olladesk/write_tools.py:1118
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Betreff: {subject}"
@@ -4057,21 +4062,21 @@ msgstr "Wert verringern (gedrückt halten zum Durchlaufen)"
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr "Wert erhöhen (gedrückt halten zum Durchlaufen)"
 
-#: olladesk/write_tools.py:1107
+#: olladesk/write_tools.py:1116
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Anhang: {name} ({size})"
 
-#: olladesk/write_tools.py:1108
+#: olladesk/write_tools.py:1117
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "Von: {sender}"
 
-#: olladesk/write_tools.py:1110
+#: olladesk/write_tools.py:1119
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Datum: {date}"
 
-#: olladesk/write_tools.py:94
+#: olladesk/write_tools.py:95
 msgid "(il file esistente viene sostituito per intero)"
 msgstr "(die vorhandene Datei wird vollständig ersetzt)"

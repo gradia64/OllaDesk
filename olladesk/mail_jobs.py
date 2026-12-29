@@ -26,6 +26,7 @@ MIN_GROUP = 3            # se il contesto non basta il gruppo si dimezza fin qui
 MAX_MAILS = 100          # mail di un lavoro
 MAX_TRIES = 2            # gruppi in cui una mail può restare a metà
 MAX_ERRORS = 3           # salvataggi falliti della stessa mail
+MAX_PLACES = 20       # cartelle nominate nel resoconto
 MAX_IDLE = 2             # gruppi di fila senza nessuna mail finita, poi ci si ferma
 MAX_TEXT = 60_000        # testo tenuto per controllare importi e date
 
@@ -351,6 +352,17 @@ class MailJob:
         old = sum(s.endswith(" (already there)") for s in saved)
         return len(saved) - old, old
 
+    def old_folders(self) -> list[list]:
+        """[cartella, file] per i file già presenti, dalla cartella con più file:
+        il modello dice quanti sono ma non dove (prova del 2026-12-29)."""
+        count: dict[str, int] = {}
+        for i in self.items.values():
+            for s in i["saved"]:
+                if s.endswith(" (already there)"):
+                    folder = s.removesuffix(" (already there)").rpartition("/")[0]
+                    count[folder] = count.get(folder, 0) + 1
+        return [[f, n] for f, n in sorted(count.items(), key=lambda x: (-x[1], x[0].lower()))]
+
     def files(self) -> str:
         new, old = self.file_counts()
         return f"{new} new files saved, {old} files were already there" if new or old else ""
@@ -390,7 +402,7 @@ class MailJob:
                          "why": i["why"], "check": list(i["check"])})
         return {"total": len(items), "done": self.count(DONE), "skipped": self.count(SKIPPED),
                 "failed": self.count(FAILED), "left": self.count(TODO), "new_files": new,
-                "old_files": old, "left_out": self.left_out,
+                "old_files": old, "old_folders": self.old_folders(), "left_out": self.left_out,
                 "sums": [[cur, sum(v), len(v)] for cur, v in self.amounts().items()],
                 "rows": rows, "resume": self.dump()}
 
@@ -438,6 +450,17 @@ def _money(amount: int, currency: str) -> str:
     return text if currency == _currency("") else f"{text} {currency}"
 
 
+def _places(folders: list) -> str:
+    """«LDLC (2), Sunday.it (1)»: senza la cartella condivisa se è una sola."""
+    pairs = [(str(f), int(n)) for f, n in folders]
+    one_root = len({f.partition("/")[0] for f, _n in pairs}) == 1
+    names = [f"{(f.partition('/')[2] if one_root else '') or f} ({n})"
+             for f, n in pairs[:MAX_PLACES]]
+    if len(pairs) > MAX_PLACES:
+        names.append("…")
+    return ", ".join(names)
+
+
 def report_view(report: object) -> dict | None:
     """Il resoconto salvato, nella lingua dell'interfaccia: {"text", "rows"}.
     None se manca o è malformato (chat modificata a mano)."""
@@ -452,6 +475,9 @@ def report_view(report: object) -> dict | None:
             if report[key]:
                 parts.append(label.format(n=report[key]))
         text = "📬 " + " · ".join(parts)
+        if report.get("old_folders"):       # manca nei resoconti salvati prima
+            text += "\n" + _("Dove sono i file già presenti: {folders}").format(
+                folders=_places(report["old_folders"]))
         if report["sums"]:
             text += "\n" + _("Somma degli importi letti: {sums}").format(sums="; ".join(
                 _("{amount} (mail: {n})").format(amount=_money(int(a), str(cur)), n=n)

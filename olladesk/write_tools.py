@@ -43,6 +43,7 @@ from .tools import Tool, ToolError
 
 MAX_WRITE_BYTES = 512 * 1024     # dimensione massima di un file scritto
 MAX_SHEET_BYTES = 5 * 1024 * 1024   # foglio di calcolo costruito o sostituito
+MAX_TWIN_FILES = 20_000   # file guardati cercando una copia identica
 MAX_DIFF_LINES = 400             # righe del diff mostrate per la conferma
 DIFF_CUT_MARK = "[... "          # inizio dell'ultima riga di un diff tagliato
 MAX_REPLY_CONTEXT = 3            # righe di contesto nella risposta di edit_file
@@ -1101,6 +1102,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if real.exists():
             raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
                             "overwritten. Choose another file name.")
+        if real not in twin_told:
+            twin = twin_elsewhere(s, real, data)
+            if twin is not None:
+                twin_told.add(real)
+                return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte, "
+                        "in another folder. Nothing was saved again: tell the user where it is. "
+                        "Only if the user explicitly asked for a second copy, make this same "
+                        "call again.")
         check_similar(s, real.parent, real)
         size = f"{len(data) // 1024 or 1} KB"
         view = "\n".join((
@@ -1133,6 +1142,33 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                     return "/".join((*base, name))
             except OSError:
                 continue
+        return None
+
+    twin_told: set[Path] = set()
+
+    def twin_elsewhere(s: Shared, real: Path, data: bytes) -> str | None:
+        """Un file identico nel resto della cartella condivisa: 15 PDF già nelle
+        sottocartelle dei fornitori sono stati salvati di nuovo nella cartella
+        che le contiene (prova del 2026-12-29). Solo tra i file che il modello
+        può vedere."""
+        root, seen = s.path.resolve(), 0
+        for dirpath, dirnames, filenames in os.walk(root):
+            base = Path(dirpath).relative_to(root).parts
+            dirnames[:] = sorted(d for d in dirnames
+                                 if not targets.files.excluded(s, [*base, d], True))
+            for name in sorted(filenames):
+                seen += 1
+                if seen > MAX_TWIN_FILES:
+                    return None
+                path = Path(dirpath, name)
+                try:
+                    st = path.lstat()
+                    if (stat.S_ISREG(st.st_mode) and st.st_size == len(data)
+                            and not targets.files.excluded(s, [*base, name], False)
+                            and path.read_bytes() == data):
+                        return "/".join((*base, name))
+                except OSError:
+                    continue
         return None
 
     def make_dirs(s: Shared, real: Path, label: str) -> None:

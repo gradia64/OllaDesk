@@ -1354,6 +1354,24 @@ def test_mail_job_resume_tool():
         out, err = call("read_mail", uid=uid)              # la cartella dell'uid è nota
         assert not err, out
         assert call("continue_mail_job")[1]                # già in corso
+        # una copia in un'altra sottocartella conta fra i «già presenti»
+        box.save_in_job(lambda _a: "Already there: F/Shop/x.pdf is the same file, byte for byte, "
+                                   "in another folder. Nothing was saved again.")({"uid": uid})
+        assert box.job.group[0]["saved"] == ["F/Shop/x.pdf (already there)"]
+        assert box.job.file_counts() == (0, 1)
+        rep = json.loads(json.dumps(box.job.report()))
+        assert rep["old_folders"] == [["F/Shop", 1]]
+        assert "Dove sono i file già presenti: Shop (1)" in mail_jobs.report_view(rep)["text"]
+        rep["old_folders"] = [["F/Shop", 2], ["F", 1]]      # anche nella cartella condivisa
+        assert "presenti: Shop (2), F (1)" in mail_jobs.report_view(rep)["text"]
+        rep["old_folders"] = [["F/Shop", 2], ["G/Shop", 1]]  # due cartelle condivise
+        assert "presenti: F/Shop (2), G/Shop (1)" in mail_jobs.report_view(rep)["text"]
+        rep["old_folders"] = [[f"F/{n}", 1] for n in range(30)]
+        assert mail_jobs.report_view(rep)["text"].count("(1)") == mail_jobs.MAX_PLACES
+        rep["old_folders"] = [3]                            # chat modificata a mano
+        assert mail_jobs.report_view(rep) is None
+        del rep["old_folders"]                              # resoconto di prima
+        assert "Dove sono" not in mail_jobs.report_view(rep)["text"]
     finally:
         box.close()
     reg, box, call = _mail_tools(srv, pending=mail_jobs.MailJob.load(saved))
@@ -6017,6 +6035,12 @@ def test_save_mail_attachment():
             assert err and "DIFFERENT" in out and f.read_bytes() == pdf and len(seen) == n, out
             # una cartella: il nome dell'allegato, ripulito
             for path in ("Fatture/Negozio", "Fatture/Nuovo S.r.l./", "Fatture"):
+                # la copia nell'altra sottocartella si segnala, senza chiedere;
+                # la stessa chiamata rifatta vuol dire che è voluta
+                n = len(seen)
+                out, err = save("Fattura 12.pdf", path)
+                assert not err and "is the same file, byte for byte, in another folder" in out, out
+                assert "Already there: Fatture/" in out and len(seen) == n, out
                 out, err = save("Fattura 12.pdf", path)
                 assert not err and out.startswith("Saved") and "/Fattura 12.pdf" in out, out
                 assert "own name" in out, out      # il nome chiesto dall'utente non c'è
@@ -6039,6 +6063,18 @@ def test_save_mail_attachment():
             assert err and "Fatture/eFarma/" in out and len(seen) == n, out
             out, err = save("altra.pdf", "Fatture/EFARMA/a.pdf")
             assert not err and (root / "EFARMA" / "a.pdf").is_file(), out
+            # una copia che il modello non può vedere non si nomina
+            (root / ".nascosta").mkdir()
+            (root / ".nascosta" / "x.pdf").write_bytes(pdf + b"3")
+            (root / "Negozio" / "bashrc.pdf").unlink(missing_ok=True)
+            for p in (root / "Negozio").iterdir():
+                if p.read_bytes() == pdf + b"3":
+                    p.unlink()
+            assert write_tools.MAX_TWIN_FILES >= 10_000
+            out, err = save("../../.bashrc.pdf", "Fatture/2026/altro.pdf")
+            assert not err and out.startswith("Saved"), out
+            (root / ".nascosta" / "x.pdf").unlink()
+            (root / ".nascosta").rmdir()
             # rifiuti, senza chiedere all'utente
             n = len(seen)
             for name, path, why in (
