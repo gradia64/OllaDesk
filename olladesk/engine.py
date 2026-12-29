@@ -340,6 +340,16 @@ class ChatEngine(QObject):
         per ridisegnare la bolla riaprendo la chat e per le fonti alla fine."""
         return tools.calls_view(self._rounds, self._open_round)
 
+    def job_progress(self) -> dict | None:
+        """A che punto è il lavoro su molte mail della risposta in corso."""
+        job = self._mail_box.job if self._mail_box is not None else None
+        return job.progress() if job is not None else None
+
+    def job_report(self) -> dict | None:
+        """Resoconto del lavoro su molte mail di questa risposta (L4)."""
+        job = self._mail_box.job if self._mail_box is not None else None
+        return job.report() if job is not None else None
+
     def think_off_sent(self) -> bool:
         """True se la generazione in corso ha inviato "think": false."""
         return self._think_off_sent
@@ -1912,6 +1922,9 @@ class ChatEngine(QObject):
         self._result_entries = []
         self._round_base = len(self._rounds)
         self._mail_box.new_group()
+        # il gruppo è cambiato: l'avanzamento si aggiorna senza aspettare la
+        # prossima chiamata, che in locale può arrivare dopo un minuto
+        self.tool_activity.emit(self._active_id, {"state": "group", "round": len(self._rounds)})
 
     def _resume_job(self) -> bool:
         """Il modello ha risposto con delle mail ancora da fare: si riprende. Una
@@ -1937,6 +1950,7 @@ class ChatEngine(QObject):
         Ollama riceverebbe chiamate senza risposta.
         """
         text, thinking = self._pending_stream, self._pending_think
+        report = self.job_report()
         rounds, acted = self._rounds, self.keeps_answer()
         end_note, self._end_note = self._end_note, ""
         self._pending_stream = ""
@@ -1963,6 +1977,8 @@ class ChatEngine(QObject):
                 msg["stats"] = stats
             if end_note:
                 msg["notice"] = end_note   # solo per l'utente, mai al modello
+            if report:
+                msg["mail_job"] = report   # numeri di OllaDesk, non del modello
             if rounds:
                 msg["tool_rounds"] = rounds
                 if self._turn_mail and mail_tools.used_mail(rounds):

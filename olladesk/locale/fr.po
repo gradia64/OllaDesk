@@ -189,47 +189,51 @@ msgstr "Lieu : {place}"
 msgid "⚠ Il testo è abbreviato: si cancella tutto l'evento."
 msgstr "⚠ Le texte est abrégé : tout l'événement sera supprimé."
 
-#: olladesk/companion.py:1006
+#: olladesk/companion.py:1000
+msgid "allegato sconosciuto o scaduto: caricalo di nuovo"
+msgstr "pièce jointe inconnue ou expirée : envoyez-la de nouveau"
+
+#: olladesk/companion.py:1019
 msgid "livello di ragionamento non valido"
 msgstr "niveau de raisonnement non valide"
 
-#: olladesk/companion.py:1038
+#: olladesk/companion.py:1051
 #, python-brace-format
 msgid "titolo vuoto o più lungo di {max} caratteri"
 msgstr "titre vide ou de plus de {max} caractères"
 
-#: olladesk/companion.py:1044
+#: olladesk/companion.py:1057
 msgid "«archived» deve essere true o false"
 msgstr "« archived » doit valoir true ou false"
 
-#: olladesk/companion.py:1062
+#: olladesk/companion.py:1075
 msgid "nome del modello non valido"
 msgstr "nom de modèle non valide"
 
-#: olladesk/companion.py:1092
+#: olladesk/companion.py:1105
 msgid "serve Content-Type: application/octet-stream"
 msgstr "Content-Type: application/octet-stream requis"
 
-#: olladesk/companion.py:1102
+#: olladesk/companion.py:1115
 #, python-brace-format
 msgid "file vuoto o più grande di {size} MB"
 msgstr "fichier vide ou de plus de {size} Mo"
 
-#: olladesk/companion.py:1108
+#: olladesk/companion.py:1121
 #, python-brace-format
 msgid "tipo di file non supportato: {name} (immagini, testo, PDF, documenti Office)"
 msgstr "type de fichier non pris en charge : {name} (images, texte, PDF, documents Office)"
 
-#: olladesk/companion.py:1196
+#: olladesk/companion.py:1216
 msgid "lo stream eventi richiede GET"
 msgstr "le flux d'événements nécessite GET"
 
-#: olladesk/companion.py:1355
+#: olladesk/companion.py:1375
 #, python-brace-format
 msgid "porta {port} non disponibile ({error})"
 msgstr "port {port} indisponible ({error})"
 
-#: olladesk/companion.py:1365
+#: olladesk/companion.py:1385
 #, python-brace-format
 msgid "in ascolto sulla porta {port}"
 msgstr "à l'écoute sur le port {port}"
@@ -271,7 +275,7 @@ msgid "nessuno scaricamento in corso"
 msgstr "aucun téléchargement en cours"
 
 #: olladesk/companion.py:450
-#: olladesk/engine.py:709
+#: olladesk/engine.py:719
 msgid "modello non installato"
 msgstr "modèle non installé"
 
@@ -283,96 +287,92 @@ msgstr "ce modèle n'a pas le niveau de raisonnement choisi"
 msgid "livello di ragionamento non salvato: controlla lo spazio e i permessi del disco del PC"
 msgstr "niveau de raisonnement non enregistré : vérifiez l'espace libre et les permissions du disque du PC"
 
-#: olladesk/companion.py:823
+#: olladesk/companion.py:836
 msgid "dispositivo non abbinato"
 msgstr "appareil non associé"
 
-#: olladesk/companion.py:831
+#: olladesk/companion.py:844
 msgid "OllaDesk non risponde"
 msgstr "OllaDesk ne répond pas"
 
-#: olladesk/companion.py:833
+#: olladesk/companion.py:846
 msgid "errore interno di OllaDesk"
 msgstr "erreur interne d'OllaDesk"
 
-#: olladesk/companion.py:841
+#: olladesk/companion.py:854
 msgid "host non ammesso"
 msgstr "hôte non autorisé"
 
-#: olladesk/companion.py:857
+#: olladesk/companion.py:870
 msgid "file della pagina mancante"
 msgstr "fichier de la page manquant"
 
-#: olladesk/companion.py:901
-#: olladesk/companion.py:1052
+#: olladesk/companion.py:914
+#: olladesk/companion.py:1065
 msgid "conversazione inesistente"
 msgstr "conversation introuvable"
 
-#: olladesk/companion.py:905
-#: olladesk/companion.py:1073
+#: olladesk/companion.py:918
+#: olladesk/companion.py:1086
 msgid "risorsa inesistente"
 msgstr "ressource introuvable"
 
-#: olladesk/companion.py:920
+#: olladesk/companion.py:933
 msgid "serve Content-Type: application/json"
 msgstr "Content-Type: application/json requis"
 
-#: olladesk/companion.py:925
-#: olladesk/companion.py:1095
+#: olladesk/companion.py:938
+#: olladesk/companion.py:1108
 msgid "serve Content-Length"
 msgstr "Content-Length requis"
 
-#: olladesk/companion.py:933
+#: olladesk/companion.py:946
 msgid "richiesta troppo grande"
 msgstr "requête trop volumineuse"
 
-#: olladesk/companion.py:941
-#: olladesk/companion.py:938
+#: olladesk/companion.py:954
+#: olladesk/companion.py:951
 msgid "JSON non valido"
 msgstr "JSON non valide"
 
-#: olladesk/companion.py:947
+#: olladesk/companion.py:960
 msgid "codice errato o scaduto: generane uno nuovo sul PC"
 msgstr "code erroné ou expiré : générez-en un nouveau sur le PC"
 
-#: olladesk/companion.py:963
+#: olladesk/companion.py:976
 msgid "«think» e «web» devono essere true o false"
 msgstr "« think » et « web » doivent valoir true ou false"
 
-#: olladesk/companion.py:968
+#: olladesk/companion.py:981
 #, python-brace-format
 msgid "al massimo {max} allegati per messaggio"
 msgstr "au maximum {max} pièces jointes par message"
 
-#: olladesk/companion.py:971
+#: olladesk/companion.py:984
 msgid "lo stesso allegato compare più volte"
 msgstr "la même pièce jointe apparaît plusieurs fois"
 
-#: olladesk/companion.py:975
+#: olladesk/companion.py:988
 #, python-brace-format
 msgid "messaggio vuoto o più lungo di {max} caratteri"
 msgstr "message vide ou de plus de {max} caractères"
 
-#: olladesk/companion.py:978
+#: olladesk/companion.py:991
 msgid "modello mancante"
 msgstr "modèle manquant"
 
-#: olladesk/companion.py:983
-#: olladesk/companion.py:1022
-#: olladesk/companion.py:1033
+#: olladesk/companion.py:996
+#: olladesk/companion.py:1035
+#: olladesk/companion.py:1046
 msgid "conversazione non valida"
 msgstr "conversation non valide"
 
-#: olladesk/companion.py:987
-msgid "allegato sconosciuto o scaduto: caricalo di nuovo"
-msgstr "pièce jointe inconnue ou expirée : envoyez-la de nouveau"
-
 #: olladesk/config.py:408
-#: olladesk/engine.py:747
+#: olladesk/engine.py:757
 #: olladesk/widgets/sidebar.py:225
 #: olladesk/web/app.js:178
-#: olladesk/web/app.js:512
-#: olladesk/web/app.js:887
+#: olladesk/web/app.js:537
+#: olladesk/web/app.js:912
 msgid "Conversazione"
 msgstr "Conversation"
 
@@ -596,21 +596,21 @@ msgstr "Le contexte du modèle est plein ({limit} jetons) : la réponse s'est ar
 msgid "Il contesto del modello è pieno: la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
 msgstr "Le contexte du modèle est plein : la réponse s'est arrêtée faute de place. Commencez une nouvelle conversation ou faites une demande plus ciblée, ou augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet."
 
-#: olladesk/engine.py:1119
+#: olladesk/engine.py:1129
 #, python-brace-format
 msgid "il modello «{model}» è in eliminazione"
 msgstr "le modèle « {model} » est en cours de suppression"
 
-#: olladesk/engine.py:1156
+#: olladesk/engine.py:1166
 #, python-brace-format
 msgid "file non leggibile: {name}"
 msgstr "fichier illisible : {name}"
 
-#: olladesk/engine.py:1160
+#: olladesk/engine.py:1170
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr "Recherche web ignorée : écrivez une question avec les pièces jointes."
 
-#: olladesk/engine.py:1270
+#: olladesk/engine.py:1280
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
@@ -619,66 +619,66 @@ msgstr ""
 "⚠ Échec de la recherche web ({err}).\n"
 "Je continue sans les résultats web."
 
-#: olladesk/engine.py:1296
+#: olladesk/engine.py:1306
 msgid "Allegati"
 msgstr "Pièces jointes"
 
-#: olladesk/engine.py:1422
-#: olladesk/engine.py:1431
+#: olladesk/engine.py:1432
+#: olladesk/engine.py:1441
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr "impossible de préparer la requête : {error}"
 
-#: olladesk/engine.py:1635
+#: olladesk/engine.py:1645
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr "Le modèle a essayé d'appeler un outil non disponible au lieu de répondre : l'appel a été retiré de la réponse."
 
-#: olladesk/engine.py:1657
+#: olladesk/engine.py:1667
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr "La réponse s'est arrêtée à la limite de {n} tokens : le modèle s'est peut-être répété. Si vous avez besoin d'une réponse plus longue, augmentez « num_predict » dans Paramètres → Paramètres des modèles."
 
-#: olladesk/engine.py:1811
+#: olladesk/engine.py:1821
 msgid "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova chat o con una richiesta più ristretta."
 msgstr "Il n'y a plus de place dans le contexte pour utiliser d'autres outils : le modèle répond avec ce qu'il a lu et le travail peut être incomplet. Continuez dans une nouvelle conversation ou avec une demande plus ciblée."
 
-#: olladesk/engine.py:1842
+#: olladesk/engine.py:1852
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr "La recherche web ne répond pas ({count} tentatives échouées d'affilée) : le modèle continue sans elle."
 
-#: olladesk/engine.py:1978
+#: olladesk/engine.py:1994
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr "Les modifications des fichiers ne pourront pas être annulées : {error}"
 
-#: olladesk/engine.py:2198
+#: olladesk/engine.py:2214
 msgid "I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat."
 msgstr "Les résultats les plus anciens des outils ont été raccourcis pour laisser de la place à la réponse. Pour un nouveau travail, il vaut mieux commencer une nouvelle conversation."
 
-#: olladesk/engine.py:685
-#: olladesk/engine.py:705
+#: olladesk/engine.py:695
+#: olladesk/engine.py:715
 msgid "OllaDesk si sta chiudendo"
 msgstr "OllaDesk est en cours de fermeture"
 
-#: olladesk/engine.py:687
+#: olladesk/engine.py:697
 msgid "nome del modello mancante"
 msgstr "nom du modèle manquant"
 
-#: olladesk/engine.py:689
-#: olladesk/engine.py:707
+#: olladesk/engine.py:699
+#: olladesk/engine.py:717
 msgid "un'altra operazione sui modelli è già in corso"
 msgstr "une autre opération sur les modèles est déjà en cours"
 
-#: olladesk/engine.py:711
+#: olladesk/engine.py:721
 msgid "il PC sta rispondendo: riprova alla fine"
 msgstr "le PC est en train de répondre : réessayez à la fin"
 
-#: olladesk/engine.py:728
+#: olladesk/engine.py:738
 msgid "scaricamento annullato"
 msgstr "téléchargement annulé"
 
-#: olladesk/engine.py:743
+#: olladesk/engine.py:753
 msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
 msgstr "⚠ Impossible d'enregistrer la conversation sur le disque : espace épuisé ou permissions manquantes ?"
 
@@ -695,33 +695,33 @@ msgstr "Astuce : Ollama n'a rien envoyé pendant 10 minutes. Le modèle s'est pr
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr "Conseil : lancez Ollama avec `ollama serve` et vérifiez l'URL dans les paramètres (Ctrl+,)."
 
-#: olladesk/engine.py:936
+#: olladesk/engine.py:946
 #, python-brace-format
 msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
 msgstr "La boîte «{name}» n'a pas de mot de passe dans le trousseau : le courrier est désactivé pour cette réponse."
 
-#: olladesk/engine.py:947
+#: olladesk/engine.py:957
 #, python-brace-format
 msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
 msgstr "La boîte choisie pour cette discussion n'existe plus : j'utilise celle par défaut ({name})."
-
-#: olladesk/engine.py:950
-#, python-brace-format
-msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
-msgstr "La boîte « {chosen} » n'a pas de mot de passe dans le trousseau : j'utilise celle par défaut ({name})."
 
 #: olladesk/engine.py:96
 msgid "Il modello ha ragionato ma non ha scritto la risposta. Riprova, oppure spegni il ragionamento (🧠) o prova un altro modello."
 msgstr "Le modèle a réfléchi mais n'a pas écrit la réponse. Réessayez, ou désactivez la réflexion (🧠) ou essayez un autre modèle."
 
-#: olladesk/engine.py:978
+#: olladesk/engine.py:960
 #, python-brace-format
-msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
-msgstr "La réponse en cours utilise encore la boîte «{used}» : «{chosen}» s'applique à partir du prochain message."
+msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
+msgstr "La boîte « {chosen} » n'a pas de mot de passe dans le trousseau : j'utilise celle par défaut ({name})."
 
 #: olladesk/engine.py:98
 msgid "Il modello ha terminato senza scrivere nulla. Può dipendere dal modello o dal suo template: prova un altro modello o, se il ragionamento (🧠) è acceso, spegnilo."
 msgstr "Le modèle a terminé sans rien écrire. Cela peut dépendre du modèle ou de son template : essayez un autre modèle ou, si la réflexion (🧠) est activée, désactivez-le."
+
+#: olladesk/engine.py:988
+#, python-brace-format
+msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
+msgstr "La réponse en cours utilise encore la boîte «{used}» : «{chosen}» s'applique à partir du prochain message."
 
 #: olladesk/mail_account.py:192
 msgid "Gmail ha rifiutato l'accesso. Serve una password per le app, non la password dell'account Google."
@@ -777,72 +777,160 @@ msgstr "Autre serveur IMAP"
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr "L'adresse et le port du serveur IMAP figurent dans les instructions de votre service de messagerie. OllaDesk n'utilise que des connexions chiffrées."
 
+#: olladesk/mail_jobs.py:341
+#, python-brace-format
+msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
+msgstr "Groupe {group} sur {groups} · e-mails traités : {handled} sur {total}"
+
+#: olladesk/mail_jobs.py:358
+#, python-brace-format
+msgid "Mail trovate: {n}"
+msgstr "E-mails trouvés : {n}"
+
+#: olladesk/mail_jobs.py:359
+#, python-brace-format
+msgid "fatte: {n}"
+msgstr "traités : {n}"
+
+#: olladesk/mail_jobs.py:360
+#, python-brace-format
+msgid "non riuscite: {n}"
+msgstr "échoués : {n}"
+
+#: olladesk/mail_jobs.py:360
+#, python-brace-format
+msgid "saltate: {n}"
+msgstr "ignorés : {n}"
+
+#: olladesk/mail_jobs.py:361
+#, python-brace-format
+msgid "file nuovi: {n}"
+msgstr "nouveaux fichiers : {n}"
+
+#: olladesk/mail_jobs.py:361
+#, python-brace-format
+msgid "non trattate: {n}"
+msgstr "non traités : {n}"
+
+#: olladesk/mail_jobs.py:362
+#, python-brace-format
+msgid "file già presenti: {n}"
+msgstr "fichiers déjà présents : {n}"
+
+#: olladesk/mail_jobs.py:367
+#, python-brace-format
+msgid "Somma degli importi letti: {sums}"
+msgstr "Somme des montants lus : {sums}"
+
+#: olladesk/mail_jobs.py:368
+#, python-brace-format
+msgid "{amount} (mail: {n})"
+msgstr "{amount} (e-mails : {n})"
+
+#: olladesk/mail_jobs.py:371
+#, python-brace-format
+msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
+msgstr "D’autres e-mails correspondent à la recherche mais sont restés hors du travail (maximum {max}) : {n}"
+
+#: olladesk/mail_jobs.py:373
+msgid "non riuscita"
+msgstr "échoué"
+
+#: olladesk/mail_jobs.py:373
+msgid "non trattata"
+msgstr "non traité"
+
+#: olladesk/mail_jobs.py:373
+msgid "saltata"
+msgstr "ignoré"
+
+#: olladesk/mail_jobs.py:374
+msgid "da controllare"
+msgstr "à vérifier"
+
+#: olladesk/mail_jobs.py:375
+msgid "hai rifiutato il salvataggio"
+msgstr "vous avez refusé l’enregistrement"
+
+#: olladesk/mail_jobs.py:376
+msgid "data"
+msgstr "date"
+
+#: olladesk/mail_jobs.py:376
+msgid "importo"
+msgstr "montant"
+
+#: olladesk/mail_jobs.py:383
+#, python-brace-format
+msgid "non presente nel testo: {fields}"
+msgstr "introuvable dans le texte : {fields}"
+
 #: olladesk/mail_tools.py:223
-#: olladesk/widgets/chat_area.py:1169
+#: olladesk/widgets/chat_area.py:1178
 msgid "Scrivere file"
 msgstr "Écrire des fichiers"
 
-#: olladesk/mail_tools.py:549
-#: olladesk/widgets/chat_area.py:947
+#: olladesk/mail_tools.py:556
+#: olladesk/widgets/chat_area.py:956
 #: olladesk/widgets/message.py:50
-#: olladesk/web/app.js:851
+#: olladesk/web/app.js:876
 #, python-brace-format
 msgid "Casella: {name}"
 msgstr "Boîte : {name}"
 
-#: olladesk/mail_tools.py:550
+#: olladesk/mail_tools.py:557
 #, python-brace-format
 msgid "Cartella: {folder}"
 msgstr "Dossier : {folder}"
 
-#: olladesk/mail_tools.py:551
+#: olladesk/mail_tools.py:558
 #, python-brace-format
 msgid "A: {to}"
 msgstr "À : {to}"
 
-#: olladesk/mail_tools.py:553
+#: olladesk/mail_tools.py:560
 #, python-brace-format
 msgid "Cc: {cc}"
 msgstr "Cc : {cc}"
 
-#: olladesk/mail_tools.py:554
-#: olladesk/write_tools.py:1108
+#: olladesk/mail_tools.py:561
+#: olladesk/write_tools.py:1109
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Objet : {subject}"
 
-#: olladesk/mail_tools.py:556
+#: olladesk/mail_tools.py:563
 #, python-brace-format
 msgid "In risposta a: «{subject}» — {sender}"
 msgstr "En réponse à : « {subject} » — {sender}"
 
-#: olladesk/mail_tools.py:923
+#: olladesk/mail_tools.py:943
 #, python-brace-format
 msgid "Il {date}, {sender} ha scritto:"
 msgstr "Le {date}, {sender} a écrit :"
 
-#: olladesk/mail_tools.py:964
+#: olladesk/mail_tools.py:984
 #, python-brace-format
 msgid "Dalla mail «{subject}» di {sender}, {date}"
 msgstr "De l'e-mail « {subject} » de {sender}, {date}"
 
-#: olladesk/main_window.py:1024
+#: olladesk/main_window.py:1028
 msgid "Livello di ragionamento non salvato: controlla lo spazio e i permessi del disco."
 msgstr "Niveau de raisonnement non enregistré : vérifiez l'espace libre et les permissions du disque."
 
-#: olladesk/main_window.py:1026
+#: olladesk/main_window.py:1030
 msgid "Questo modello non ha più il livello di ragionamento scelto."
 msgstr "Ce modèle n'a plus le niveau de raisonnement choisi."
 
-#: olladesk/main_window.py:1046
+#: olladesk/main_window.py:1050
 msgid "Mostra / nascondi"
 msgstr "Afficher / masquer"
 
-#: olladesk/main_window.py:1050
+#: olladesk/main_window.py:1054
 msgid "Esci"
 msgstr "Quitter"
 
-#: olladesk/main_window.py:1083
+#: olladesk/main_window.py:1087
 #, python-brace-format
 msgid ""
 "⚠ Il file delle impostazioni era illeggibile (non è JSON valido): OllaDesk è ripartito dalle impostazioni predefinite. Il file com'era è conservato in:\n"
@@ -851,7 +939,7 @@ msgstr ""
 "⚠ Le fichier des paramètres était illisible (JSON non valide) : OllaDesk est reparti des paramètres par défaut. Le fichier tel quel est conservé dans :\n"
 "{path}"
 
-#: olladesk/main_window.py:1092
+#: olladesk/main_window.py:1096
 #, python-brace-format
 msgid ""
 "\n"
@@ -860,15 +948,15 @@ msgstr ""
 "\n"
 "Le champ « Serveur Ollama » pointait vers le port {port}, celui de l'instance qui gérait le partage : il a été remis à {host}. Si votre Ollama utilise une autre adresse, modifiez-la dans les paramètres (Ctrl+,)."
 
-#: olladesk/main_window.py:1098
+#: olladesk/main_window.py:1102
 msgid "ℹ La condivisione dell'API Ollama in rete è stata rimossa: per usare OllaDesk dal telefono attiva la «Companion web» (voce «📱 Companion» della barra laterale, Ctrl+D), che chiede un abbinamento. Per i client di terze parti vedi il README (OLLAMA_HOST nel servizio di sistema)."
 msgstr "ℹ Le partage de l'API Ollama sur le réseau a été supprimé : pour utiliser OllaDesk depuis le téléphone, activez le « Companion web » (élément « 📱 Companion » de la barre latérale, Ctrl+D), qui demande une association. Pour les clients tiers, consultez le README (OLLAMA_HOST dans le service système)."
 
-#: olladesk/main_window.py:1117
+#: olladesk/main_window.py:1121
 msgid "(nessun indirizzo di rete trovato)"
 msgstr "(aucune adresse réseau trouvée)"
 
-#: olladesk/main_window.py:1119
+#: olladesk/main_window.py:1123
 #, python-brace-format
 msgid ""
 "Companion web attiva, sul telefono apri:\n"
@@ -879,7 +967,7 @@ msgstr ""
 "  {where}\n"
 "Cliquez pour associer un appareil (Ctrl+D)"
 
-#: olladesk/main_window.py:1126
+#: olladesk/main_window.py:1130
 #, python-brace-format
 msgid ""
 "⚠ Companion web non avviata: {detail}.\n"
@@ -888,37 +976,37 @@ msgstr ""
 "⚠ Companion web non démarré : {detail}.\n"
 "Choisissez un autre port dans la fenêtre « Companion » (Ctrl+D)."
 
-#: olladesk/main_window.py:1178
+#: olladesk/main_window.py:1182
 #, python-brace-format
 msgid "È disponibile OllaDesk {new} (in uso: {current})"
 msgstr "OllaDesk {new} est disponible (version utilisée : {current})"
 
-#: olladesk/main_window.py:1188
+#: olladesk/main_window.py:1192
 msgid "Aggiornamento di OllaDesk"
 msgstr "Mise à jour d'OllaDesk"
 
-#: olladesk/main_window.py:1191
+#: olladesk/main_window.py:1195
 #, python-brace-format
 msgid "È disponibile OllaDesk {new} (in uso: {current})."
 msgstr "OllaDesk {new} est disponible (version utilisée : {current})."
 
-#: olladesk/main_window.py:1194
+#: olladesk/main_window.py:1198
 msgid "Apri la pagina di download"
 msgstr "Ouvrir la page de téléchargement"
 
-#: olladesk/main_window.py:1195
+#: olladesk/main_window.py:1199
 msgid "Salta questa versione"
 msgstr "Ignorer cette version"
 
-#: olladesk/main_window.py:1196
+#: olladesk/main_window.py:1200
 msgid "Più tardi"
 msgstr "Plus tard"
 
-#: olladesk/main_window.py:1214
+#: olladesk/main_window.py:1218
 msgid "Attendi la fine della risposta (o premi ■ per interrompere) prima di aprire le impostazioni."
 msgstr "Attendez la fin de la réponse (ou appuyez sur ■ pour l'interrompre) avant d'ouvrir les paramètres."
 
-#: olladesk/main_window.py:1266
+#: olladesk/main_window.py:1270
 msgid "Resta attivo nella tray: clic sull'icona per mostrare o nascondere la finestra, «Esci» dal menu per chiudere."
 msgstr "Toujours actif dans la zone de notification : cliquez sur l'icône pour afficher ou masquer la fenêtre, « Quitter » dans le menu pour fermer."
 
@@ -1000,7 +1088,7 @@ msgid "Indirizzo del server…"
 msgstr "Adresse du serveur…"
 
 #: olladesk/main_window.py:477
-#: olladesk/web/app.js:689
+#: olladesk/web/app.js:714
 msgid "— nessun modello —"
 msgstr "— aucun modèle —"
 
@@ -1008,24 +1096,24 @@ msgstr "— aucun modèle —"
 msgid "Attendi la fine della risposta (o premi ■ per interrompere) prima di gestire i modelli."
 msgstr "Attendez la fin de la réponse (ou appuyez sur ■ pour l'interrompre) avant de gérer les modèles."
 
-#: olladesk/main_window.py:632
+#: olladesk/main_window.py:633
 msgid "⚠ Conversazione non leggibile dal disco: rimossa dall'elenco."
 msgstr "⚠ Conversation illisible sur le disque : retirée de la liste."
 
-#: olladesk/main_window.py:702
-#: olladesk/main_window.py:798
+#: olladesk/main_window.py:703
+#: olladesk/main_window.py:800
 msgid "🌐 Ricerca web in corso…"
 msgstr "🌐 Recherche web en cours…"
 
-#: olladesk/main_window.py:721
+#: olladesk/main_window.py:723
 msgid "Il PC sta già rispondendo in un'altra conversazione (forse dal telefono): attendi la fine oppure aprila e premi ■."
 msgstr "Le PC répond déjà dans une autre conversation (peut-être depuis le téléphone) : attendez la fin ou ouvrez-la et appuyez sur ■."
 
-#: olladesk/main_window.py:729
+#: olladesk/main_window.py:731
 msgid "Nessun modello selezionato: scegline uno dal selettore in alto, poi invia di nuovo."
 msgstr "Aucun modèle sélectionné : choisissez-en un dans le sélecteur en haut, puis renvoyez le message."
 
-#: olladesk/main_window.py:735
+#: olladesk/main_window.py:737
 msgid ""
 "Nessun modello disponibile.\n"
 "Scaricalo dalla sezione «Modelli» (Ctrl+M) o controlla che Ollama sia avviato."
@@ -1033,69 +1121,69 @@ msgstr ""
 "Aucun modèle disponible.\n"
 "Téléchargez-en un depuis la section « Modèles » (Ctrl+M) ou vérifiez qu'Ollama est lancé."
 
-#: olladesk/main_window.py:741
+#: olladesk/main_window.py:743
 #, python-brace-format
 msgid "Invio non possibile: {refusal}."
 msgstr "Envoi impossible : {refusal}."
 
-#: olladesk/main_window.py:829
+#: olladesk/main_window.py:832
 msgid "Il modello vuole eseguire un comando in un'altra conversazione e aspetta la tua conferma: aprila per vedere il comando."
 msgstr "Le modèle veut exécuter une commande dans une autre conversation et attend votre confirmation : ouvrez-la pour voir la commande."
 
-#: olladesk/main_window.py:833
+#: olladesk/main_window.py:836
 msgid "Il modello vuole aggiungere o cancellare un evento del calendario in un'altra conversazione e aspetta la tua conferma: aprila per vederlo."
 msgstr "Le modèle veut ajouter ou supprimer un événement du calendrier dans une autre conversation et attend votre confirmation : ouvrez-la pour le voir."
 
-#: olladesk/main_window.py:837
+#: olladesk/main_window.py:840
 msgid "Il modello vuole modificare un file in un'altra conversazione e aspetta la tua conferma: aprila per vedere la modifica."
 msgstr "Le modèle veut modifier un fichier dans une autre conversation et attend votre confirmation : ouvrez-la pour voir la modification."
 
-#: olladesk/main_window.py:853
+#: olladesk/main_window.py:856
 msgid "Attendi la fine della risposta in corso, poi annulla le modifiche."
 msgstr "Attendez la fin de la réponse en cours, puis annulez les modifications."
 
-#: olladesk/main_window.py:859
+#: olladesk/main_window.py:862
 msgid "Le modifiche di questa risposta non si possono più annullare."
 msgstr "Les modifications de cette réponse ne peuvent plus être annulées."
 
-#: olladesk/main_window.py:863
+#: olladesk/main_window.py:866
 msgid "Una risposta successiva ha cambiato gli stessi file: annulla prima le sue modifiche."
 msgstr "Une réponse suivante a modifié les mêmes fichiers : annulez d'abord ses modifications."
 
-#: olladesk/main_window.py:866
+#: olladesk/main_window.py:869
 #, python-brace-format
 msgid "Rimettere i file com'erano prima di questa risposta? Operazioni da annullare: {n}."
 msgstr "Remettre les fichiers comme ils étaient avant cette réponse ? Opérations à annuler : {n}."
 
-#: olladesk/main_window.py:869
+#: olladesk/main_window.py:872
 msgid "Questi file sono cambiati dopo la risposta: annullando perdi anche quelle modifiche."
 msgstr "Ces fichiers ont changé après la réponse : en annulant, vous perdez aussi ces modifications."
 
-#: olladesk/main_window.py:874
+#: olladesk/main_window.py:877
 #, python-brace-format
 msgid "I comandi eseguiti in questa risposta ({n}) non sono compresi: quello che hanno fatto resta."
 msgstr "Les commandes exécutées dans cette réponse ({n}) ne sont pas comprises : ce qu'elles ont fait reste."
 
-#: olladesk/main_window.py:877
-#: olladesk/main_window.py:879
+#: olladesk/main_window.py:880
+#: olladesk/main_window.py:882
 msgid "Annulla le modifiche"
 msgstr "Annuler les modifications"
 
-#: olladesk/main_window.py:880
+#: olladesk/main_window.py:883
 msgid "Lascia così"
 msgstr "Les garder"
 
-#: olladesk/main_window.py:889
+#: olladesk/main_window.py:892
 #, python-brace-format
 msgid "Non è stato possibile ripristinare: {files}."
 msgstr "Impossible de restaurer : {files}."
 
-#: olladesk/main_window.py:893
+#: olladesk/main_window.py:896
 #, python-brace-format
 msgid "Sono nel cestino del sistema, da cui puoi ripristinarli: {files}."
 msgstr "Ils sont dans la corbeille du système, d'où vous pouvez les restaurer : {files}."
 
-#: olladesk/main_window.py:955
+#: olladesk/main_window.py:959
 msgid ""
 "\n"
 "\n"
@@ -1372,43 +1460,43 @@ msgstr "limite de requêtes GitHub atteinte (60 par heure par adresse IP) : rée
 msgid "PC non raggiungibile: OllaDesk è aperto e sulla stessa rete?"
 msgstr "PC injoignable : OllaDesk est-il ouvert et sur le même réseau ?"
 
-#: olladesk/web/app.js:1019
+#: olladesk/web/app.js:1044
 #, python-brace-format
 msgid "Togli {name}"
 msgstr "Retirer {name}"
-
-#: olladesk/web/app.js:1063
-msgid "La conversazione è stata eliminata sul PC."
-msgstr "La conversation a été supprimée sur le PC."
 
 #: olladesk/web/app.js:108
 #, python-brace-format
 msgid "errore {status}"
 msgstr "erreur {status}"
 
-#: olladesk/web/app.js:1128
+#: olladesk/web/app.js:1088
+msgid "La conversazione è stata eliminata sul PC."
+msgstr "La conversation a été supprimée sur le PC."
+
+#: olladesk/web/app.js:1153
 msgid "Nuovo titolo della conversazione:"
 msgstr "Nouveau titre de la conversation :"
 
-#: olladesk/web/app.js:1142
+#: olladesk/web/app.js:1167
 msgid "↩ Ripristina"
 msgstr "↩ Restaurer"
 
-#: olladesk/web/app.js:1142
+#: olladesk/web/app.js:1167
 #: olladesk/web/index.html:31
 msgid "🗄 Archivia"
 msgstr "🗄 Archiver"
 
-#: olladesk/web/app.js:1159
+#: olladesk/web/app.js:1184
 msgid " La risposta in corso verrà interrotta."
 msgstr " La réponse en cours sera interrompue."
 
-#: olladesk/web/app.js:1160
+#: olladesk/web/app.js:1185
 msgid "Eliminare questa conversazione anche dal PC?"
 msgstr "Supprimer aussi cette conversation du PC ?"
 
 #: olladesk/web/app.js:12
-#: olladesk/web/app.js:553
+#: olladesk/web/app.js:578
 #, python-brace-format
 msgid "Elimina {name}"
 msgstr "Supprimer {name}"
@@ -1427,25 +1515,25 @@ msgstr "🧠 Réflexion"
 msgid "{name}: in attesa di conferma sul PC"
 msgstr "{name} : en attente de confirmation sur le PC"
 
-#: olladesk/web/app.js:315
-#: olladesk/web/app.js:316
+#: olladesk/web/app.js:338
+#: olladesk/web/app.js:339
 msgid "Copia il messaggio"
 msgstr "Copier le message"
 
-#: olladesk/web/app.js:363
+#: olladesk/web/app.js:386
 msgid "Copia automatica non disponibile: tieni premuto sul testo selezionato e scegli «Copia»."
 msgstr "Copie automatique indisponible : appuyez longuement sur le texte sélectionné et choisissez « Copier »."
 
-#: olladesk/web/app.js:385
+#: olladesk/web/app.js:408
 #, python-brace-format
 msgid "🌐 Fonti ({n})"
 msgstr "🌐 Sources ({n})"
 
-#: olladesk/web/app.js:432
+#: olladesk/web/app.js:456
 msgid "errore"
 msgstr "erreur"
 
-#: olladesk/web/app.js:433
+#: olladesk/web/app.js:457
 msgid ""
 "\n"
 "Verifica sul PC che Ollama sia avviato."
@@ -1453,94 +1541,94 @@ msgstr ""
 "\n"
 "Vérifiez sur le PC qu'Ollama est lancé."
 
-#: olladesk/web/app.js:471
-#: olladesk/web/app.js:900
+#: olladesk/web/app.js:495
+#: olladesk/web/app.js:925
 msgid "🌐 Ricerca web in corso"
 msgstr "🌐 Recherche web en cours"
 
-#: olladesk/web/app.js:487
+#: olladesk/web/app.js:512
 msgid "sta pensando"
 msgstr "réfléchit"
 
-#: olladesk/web/app.js:555
+#: olladesk/web/app.js:580
 msgid "Elimina dal disco del PC"
 msgstr "Supprimer du disque du PC"
 
-#: olladesk/web/app.js:555
+#: olladesk/web/app.js:580
 msgid "Il PC sta rispondendo"
 msgstr "Le PC est en train de répondre"
 
-#: olladesk/web/app.js:580
+#: olladesk/web/app.js:605
 #, python-brace-format
 msgid "Eliminazione di {name}"
 msgstr "Suppression de {name}"
 
-#: olladesk/web/app.js:580
+#: olladesk/web/app.js:605
 #, python-brace-format
 msgid "Scaricamento di {name}"
 msgstr "Téléchargement de {name}"
 
-#: olladesk/web/app.js:588
+#: olladesk/web/app.js:613
 #, python-brace-format
 msgid "✓ Eliminazione di {name} completata"
 msgstr "✓ Suppression de {name} terminée"
 
-#: olladesk/web/app.js:588
+#: olladesk/web/app.js:613
 #, python-brace-format
 msgid "✓ Scaricamento di {name} completato"
 msgstr "✓ Téléchargement de {name} terminé"
 
-#: olladesk/web/app.js:590
+#: olladesk/web/app.js:615
 #, python-brace-format
 msgid "⚠ Eliminazione di {name} non riuscita: {error}"
 msgstr "⚠ Échec de la suppression de {name} : {error}"
 
-#: olladesk/web/app.js:590
+#: olladesk/web/app.js:615
 #, python-brace-format
 msgid "⚠ Scaricamento di {name} non riuscito: {error}"
 msgstr "⚠ Échec du téléchargement de {name} : {error}"
 
-#: olladesk/web/app.js:664
+#: olladesk/web/app.js:689
 #, python-brace-format
 msgid "Eliminare definitivamente «{name}» dal disco del PC?"
 msgstr "Supprimer définitivement « {name} » du disque du PC ?"
 
-#: olladesk/web/app.js:689
+#: olladesk/web/app.js:714
 msgid "— Ollama non raggiungibile —"
 msgstr "— Ollama injoignable —"
 
-#: olladesk/web/app.js:705
+#: olladesk/web/app.js:730
 msgid "Ragionamento attivo"
 msgstr "Réflexion activée"
 
-#: olladesk/web/app.js:705
+#: olladesk/web/app.js:730
 msgid "Ragionamento spento"
 msgstr "Réflexion désactivée"
 
-#: olladesk/web/app.js:732
+#: olladesk/web/app.js:757
 #, python-brace-format
 msgid "Predefinito ({name})"
 msgstr "Par défaut ({name})"
 
-#: olladesk/web/app.js:812
+#: olladesk/web/app.js:837
 msgid "Ricerca web attiva"
 msgstr "Recherche web activée"
 
-#: olladesk/web/app.js:812
+#: olladesk/web/app.js:837
 #: olladesk/web/index.html:92
 msgid "Ricerca web spenta"
 msgstr "Recherche web désactivée"
 
-#: olladesk/web/app.js:831
+#: olladesk/web/app.js:856
 #: olladesk/web/index.html:104
 msgid "Invia"
 msgstr "Envoyer"
 
-#: olladesk/web/app.js:852
+#: olladesk/web/app.js:877
 msgid "Il modello può cercare e leggere le tue mail; bozze e «letto» si confermano sul PC. Si cambia dal PC."
 msgstr "Le modèle peut chercher et lire vos e-mails ; les brouillons et « lu » se confirment sur le PC. À modifier sur le PC."
 
-#: olladesk/web/app.js:857
+#: olladesk/web/app.js:882
 msgid "Il modello può leggere i tuoi appuntamenti; aggiunte e cancellazioni si confermano sul PC. Si cambia dal PC."
 msgstr "Le modèle peut lire vos rendez-vous ; les ajouts et les suppressions se confirment sur le PC. À changer depuis le PC."
 
@@ -1771,7 +1859,7 @@ msgstr ""
 #: olladesk/widgets/about.py:116
 #: olladesk/widgets/settings_dialog.py:405
 #: olladesk/widgets/settings_dialog.py:104
-#: olladesk/web/app.js:850
+#: olladesk/web/app.js:875
 msgid "Posta"
 msgstr "Messagerie"
 
@@ -1792,7 +1880,7 @@ msgstr ""
 #: olladesk/widgets/about.py:127
 #: olladesk/widgets/settings_dialog.py:462
 #: olladesk/widgets/settings_dialog.py:105
-#: olladesk/web/app.js:856
+#: olladesk/web/app.js:881
 msgid "Calendario"
 msgstr "Calendrier"
 
@@ -1861,7 +1949,7 @@ msgstr ""
 "• Pour un signalement : Paramètres → Info → « Copier les informations système »."
 
 #: olladesk/widgets/about.py:175
-#: olladesk/web/app.js:919
+#: olladesk/web/app.js:944
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr "Nouvelle conversation"
@@ -2089,7 +2177,7 @@ msgid "Account in cui finiscono gli eventi nuovi. Il modello legge gli appuntame
 msgstr "Compte où vont les nouveaux événements. Le modèle lit les rendez-vous de tous les comptes."
 
 #: olladesk/widgets/calendar_settings.py:309
-#: olladesk/widgets/chat_area.py:976
+#: olladesk/widgets/chat_area.py:985
 #: olladesk/widgets/settings_dialog.py:479
 msgid "predefinito"
 msgstr "par défaut"
@@ -2152,88 +2240,88 @@ msgstr "Nom d'utilisateur :"
 msgid "Password:"
 msgstr "Mot de passe :"
 
-#: olladesk/widgets/chat_area.py:1029
+#: olladesk/widgets/chat_area.py:1038
 msgid "Calendario: acceso"
 msgstr "Calendrier : activé"
 
-#: olladesk/widgets/chat_area.py:1029
+#: olladesk/widgets/chat_area.py:1038
 msgid "Calendario: spento"
 msgstr "Calendrier : désactivé"
 
-#: olladesk/widgets/chat_area.py:1030
+#: olladesk/widgets/chat_area.py:1039
 msgid "Con il calendario acceso il modello può leggere i tuoi appuntamenti. Con la tua conferma può aggiungerne di nuovi e cancellarne uno: non può modificarli."
 msgstr "Avec le calendrier activé, le modèle peut lire vos rendez-vous. Avec votre confirmation, il peut en ajouter de nouveaux et en supprimer un : il ne peut pas les modifier."
 
-#: olladesk/widgets/chat_area.py:1069
+#: olladesk/widgets/chat_area.py:1078
 msgid "min"
 msgstr "min"
 
-#: olladesk/widgets/chat_area.py:1074
+#: olladesk/widgets/chat_area.py:1083
 msgid "Ragionamento: acceso"
 msgstr "Raisonnement : activé"
 
-#: olladesk/widgets/chat_area.py:1076
+#: olladesk/widgets/chat_area.py:1085
 #, python-brace-format
 msgid "Livello: {name}"
 msgstr "Niveau : {name}"
 
-#: olladesk/widgets/chat_area.py:1077
+#: olladesk/widgets/chat_area.py:1086
 msgid "I modelli che sanno farlo ragionano prima di rispondere e il pensiero è visibile in chat."
 msgstr "Les modèles qui le permettent raisonnent avant de répondre et leur réflexion est visible dans la conversation."
 
-#: olladesk/widgets/chat_area.py:1080
+#: olladesk/widgets/chat_area.py:1089
 msgid "Ragionamento al minimo"
 msgstr "Raisonnement au minimum"
 
-#: olladesk/widgets/chat_area.py:1081
+#: olladesk/widgets/chat_area.py:1090
 msgid "Questo modello non può smettere di ragionare: da spento usa il suo livello più basso."
 msgstr "Ce modèle ne peut pas cesser de raisonner : désactivé, il utilise son niveau le plus bas."
 
-#: olladesk/widgets/chat_area.py:1084
+#: olladesk/widgets/chat_area.py:1093
 msgid "Ragionamento: spento"
 msgstr "Raisonnement : désactivé"
 
-#: olladesk/widgets/chat_area.py:1085
+#: olladesk/widgets/chat_area.py:1094
 msgid "La richiesta chiede al modello di rispondere senza ragionare."
 msgstr "La requête demande au modèle de répondre sans raisonner."
 
-#: olladesk/widgets/chat_area.py:1092
-#: olladesk/web/app.js:716
+#: olladesk/widgets/chat_area.py:1101
+#: olladesk/web/app.js:741
 msgid "Basso"
 msgstr "Bas"
 
-#: olladesk/widgets/chat_area.py:1092
-#: olladesk/web/app.js:716
+#: olladesk/widgets/chat_area.py:1101
+#: olladesk/web/app.js:741
 msgid "Medio"
 msgstr "Moyen"
 
-#: olladesk/widgets/chat_area.py:1092
-#: olladesk/web/app.js:716
+#: olladesk/widgets/chat_area.py:1101
+#: olladesk/web/app.js:741
 msgid "Minimo"
 msgstr "Minimal"
 
-#: olladesk/widgets/chat_area.py:1093
-#: olladesk/web/app.js:717
+#: olladesk/widgets/chat_area.py:1102
+#: olladesk/web/app.js:742
 msgid "Alto"
 msgstr "Élevé"
 
-#: olladesk/widgets/chat_area.py:1093
-#: olladesk/web/app.js:717
+#: olladesk/widgets/chat_area.py:1102
+#: olladesk/web/app.js:742
 msgid "Massimo"
 msgstr "Maximal"
 
-#: olladesk/widgets/chat_area.py:1093
-#: olladesk/web/app.js:717
+#: olladesk/widgets/chat_area.py:1102
+#: olladesk/web/app.js:742
 msgid "Molto alto"
 msgstr "Très élevé"
 
-#: olladesk/widgets/chat_area.py:1099
+#: olladesk/widgets/chat_area.py:1108
 #, python-brace-format
 msgid "Predefinito del modello ({name})"
 msgstr "Valeur par défaut du modèle ({name})"
 
-#: olladesk/widgets/chat_area.py:1100
-#: olladesk/web/app.js:732
+#: olladesk/widgets/chat_area.py:1109
+#: olladesk/web/app.js:757
 msgid "Predefinito del modello"
 msgstr "Valeur par défaut du modèle"
 
@@ -2241,49 +2329,49 @@ msgstr "Valeur par défaut du modèle"
 msgid "Documenti e immagini (*.txt *.md *.py *.json *.csv *.log *.yaml *.yml *.pdf *.doc *.docx *.docm *.xls *.xlsx *.xlsm *.odt *.ods *.png *.jpg *.jpeg *.webp *.gif);;Tutti i file (*)"
 msgstr "Documents et images (*.txt *.md *.py *.json *.csv *.log *.yaml *.yml *.pdf *.doc *.docx *.docm *.xls *.xlsx *.xlsm *.odt *.ods *.png *.jpg *.jpeg *.webp *.gif);;Tous les fichiers (*)"
 
-#: olladesk/widgets/chat_area.py:1165
+#: olladesk/widgets/chat_area.py:1174
 msgid "Il modello risponde come sempre."
 msgstr "Le modèle répond comme d'habitude."
 
-#: olladesk/widgets/chat_area.py:1165
+#: olladesk/widgets/chat_area.py:1174
 msgid "Strumenti spenti"
 msgstr "Outils désactivés"
 
-#: olladesk/widgets/chat_area.py:1166
+#: olladesk/widgets/chat_area.py:1175
 msgid "Solo lettura"
 msgstr "Lecture seule"
 
-#: olladesk/widgets/chat_area.py:1167
+#: olladesk/widgets/chat_area.py:1176
 msgid "Il modello può leggere le cartelle e i file allegati alla conversazione e, con la ricerca web accesa, cercare da solo sul web."
 msgstr "Le modèle peut lire les dossiers et fichiers joints à la conversation et, avec la recherche web activée, chercher seul sur le web."
 
-#: olladesk/widgets/chat_area.py:1170
+#: olladesk/widgets/chat_area.py:1179
 msgid "Come «Solo lettura», e in più il modello può creare e modificare file di testo nelle cartelle e nei file allegati. Ogni modifica va confermata."
 msgstr "Comme « Lecture seule », et le modèle peut en plus créer et modifier des fichiers texte dans les dossiers et fichiers joints. Chaque modification doit être confirmée."
 
-#: olladesk/widgets/chat_area.py:1172
+#: olladesk/widgets/chat_area.py:1181
 msgid "Accesso completo"
 msgstr "Accès complet"
 
-#: olladesk/widgets/chat_area.py:1173
+#: olladesk/widgets/chat_area.py:1182
 msgid "Come «Scrivere file», e in più il modello può spostare, rinominare e cancellare file (nel cestino) ed eseguire comandi della shell con i tuoi permessi. Ogni modifica e ogni comando vanno confermati."
 msgstr "Comme « Écrire des fichiers », et le modèle peut aussi déplacer, renommer et supprimer des fichiers (dans la corbeille) et exécuter des commandes du shell avec vos droits. Vous confirmez chaque modification et chaque commande."
 
-#: olladesk/widgets/chat_area.py:1196
+#: olladesk/widgets/chat_area.py:1205
 #, python-brace-format
 msgid "Strumenti: {level}"
 msgstr "Outils : {level}"
 
-#: olladesk/widgets/chat_area.py:1219
-#: olladesk/web/app.js:827
+#: olladesk/widgets/chat_area.py:1228
+#: olladesk/web/app.js:852
 msgid "Interrompi"
 msgstr "Interrompre"
 
-#: olladesk/widgets/chat_area.py:1228
+#: olladesk/widgets/chat_area.py:1237
 msgid "Invio: invia · Shift+Invio: a capo"
 msgstr "Entrée : envoyer · Maj+Entrée : nouvelle ligne"
 
-#: olladesk/widgets/chat_area.py:1230
+#: olladesk/widgets/chat_area.py:1239
 msgid "Ctrl+Invio: invia · Invio: a capo"
 msgstr "Ctrl+Entrée : envoyer · Entrée : nouvelle ligne"
 
@@ -2313,7 +2401,7 @@ msgstr ""
 "Les niveaux bas répondent généralement plus vite."
 
 #: olladesk/widgets/chat_area.py:426
-#: olladesk/widgets/chat_area.py:1219
+#: olladesk/widgets/chat_area.py:1228
 msgid "Invia messaggio"
 msgstr "Envoyer le message"
 
@@ -2398,92 +2486,92 @@ msgstr "Prépare-moi un plan pour une présentation de dix minutes"
 msgid "Riassumi le caratteristiche principali di Debian"
 msgstr "Résume les principales caractéristiques de Debian"
 
-#: olladesk/widgets/chat_area.py:798
-msgid "📄  File…"
-msgstr "📄  Fichiers…"
-
-#: olladesk/widgets/chat_area.py:799
-msgid "📁  Cartella…"
-msgstr "📁  Dossier…"
-
 #: olladesk/widgets/chat_area.py:80
 msgid "Come trovo quali processi occupano più memoria su Linux?"
 msgstr "Comment trouver les processus qui utilisent le plus de mémoire sous Linux ?"
 
-#: olladesk/widgets/chat_area.py:804
-msgid "Allega cartella"
-msgstr "Joindre un dossier"
+#: olladesk/widgets/chat_area.py:807
+msgid "📄  File…"
+msgstr "📄  Fichiers…"
 
-#: olladesk/widgets/chat_area.py:809
-msgid "Allega file"
-msgstr "Joindre des fichiers"
+#: olladesk/widgets/chat_area.py:808
+msgid "📁  Cartella…"
+msgstr "📁  Dossier…"
 
 #: olladesk/widgets/chat_area.py:81
 msgid "Spiegami come funzionano i servizi di systemd"
 msgstr "Explique-moi comment fonctionnent les services systemd"
 
-#: olladesk/widgets/chat_area.py:814
-msgid "⚠ Tipi di file non supportati: "
-msgstr "⚠ Types de fichiers non pris en charge : "
+#: olladesk/widgets/chat_area.py:813
+msgid "Allega cartella"
+msgstr "Joindre un dossier"
+
+#: olladesk/widgets/chat_area.py:818
+msgid "Allega file"
+msgstr "Joindre des fichiers"
 
 #: olladesk/widgets/chat_area.py:82
 msgid "Come libero spazio su disco in modo sicuro su Linux?"
 msgstr "Comment libérer de l'espace disque en toute sécurité sous Linux ?"
 
+#: olladesk/widgets/chat_area.py:823
+msgid "⚠ Tipi di file non supportati: "
+msgstr "⚠ Types de fichiers non pris en charge : "
+
 #: olladesk/widgets/chat_area.py:85
 msgid "Un mattone pesa un chilo più mezzo mattone: quanto pesa un mattone?"
 msgstr "Une brique pèse un kilo plus une demi-brique : combien pèse une brique ?"
-
-#: olladesk/widgets/chat_area.py:852
-msgid "Rimuovi allegato"
-msgstr "Retirer la pièce jointe"
 
 #: olladesk/widgets/chat_area.py:86
 msgid "Quali sono i pro e i contro di lavorare da casa?"
 msgstr "Quels sont les avantages et les inconvénients du télétravail ?"
 
+#: olladesk/widgets/chat_area.py:861
+msgid "Rimuovi allegato"
+msgstr "Retirer la pièce jointe"
+
 #: olladesk/widgets/chat_area.py:87
 msgid "Confronta SQLite e PostgreSQL per una piccola applicazione"
 msgstr "Compare SQLite et PostgreSQL pour une petite application"
-
-#: olladesk/widgets/chat_area.py:872
-#: olladesk/web/app.js:845
-msgid "Condivisi in questa chat:"
-msgstr "Partagés dans cette conversation :"
-
-#: olladesk/widgets/chat_area.py:875
-#: olladesk/web/app.js:863
-msgid "Il modello può cercare e leggere qui con i 🔧 in ogni messaggio della chat."
-msgstr "Le modèle peut chercher et lire ici avec les outils 🔧 dans chaque message de la conversation."
-
-#: olladesk/widgets/chat_area.py:877
-#: olladesk/web/app.js:864
-msgid "Con i 🔧 spenti il modello non rilegge queste voci: le ha viste solo nel messaggio in cui le hai allegate."
-msgstr "Avec les outils 🔧 désactivés, le modèle ne relit pas ces éléments : il ne les a vus que dans le message où vous les avez joints."
 
 #: olladesk/widgets/chat_area.py:88
 msgid "Stima quante parole si leggono in un anno leggendo mezz'ora al giorno"
 msgstr "Estime combien de mots on lit en un an en lisant une demi-heure par jour"
 
-#: olladesk/widgets/chat_area.py:892
+#: olladesk/widgets/chat_area.py:881
+#: olladesk/web/app.js:870
+msgid "Condivisi in questa chat:"
+msgstr "Partagés dans cette conversation :"
+
+#: olladesk/widgets/chat_area.py:884
+#: olladesk/web/app.js:888
+msgid "Il modello può cercare e leggere qui con i 🔧 in ogni messaggio della chat."
+msgstr "Le modèle peut chercher et lire ici avec les outils 🔧 dans chaque message de la conversation."
+
+#: olladesk/widgets/chat_area.py:886
+#: olladesk/web/app.js:889
+msgid "Con i 🔧 spenti il modello non rilegge queste voci: le ha viste solo nel messaggio in cui le hai allegate."
+msgstr "Avec les outils 🔧 désactivés, le modèle ne relit pas ces éléments : il ne les a vus que dans le message où vous les avez joints."
+
+#: olladesk/widgets/chat_area.py:901
 msgid "Smetti di condividere con il modello"
 msgstr "Ne plus partager avec le modèle"
 
-#: olladesk/widgets/chat_area.py:944
+#: olladesk/widgets/chat_area.py:953
 msgid "Posta: accesa"
 msgstr "Messagerie : activée"
 
-#: olladesk/widgets/chat_area.py:944
+#: olladesk/widgets/chat_area.py:953
 msgid "Posta: spenta"
 msgstr "Messagerie : désactivée"
 
-#: olladesk/widgets/chat_area.py:950
+#: olladesk/widgets/chat_area.py:959
 msgid "Con la posta accesa il modello può cercare e leggere le tue mail. Con la tua conferma può segnarne una come letta o salvare una bozza: non può inviare, spostare o cancellare."
 msgstr "Avec le courrier activé, le modèle peut chercher et lire vos e-mails. Avec votre confirmation, il peut en marquer un comme lu ou enregistrer un brouillon : il ne peut ni envoyer, ni déplacer, ni supprimer."
 
-#: olladesk/widgets/chat_area.py:953
-#: olladesk/widgets/chat_area.py:1032
-#: olladesk/widgets/chat_area.py:1197
+#: olladesk/widgets/chat_area.py:962
+#: olladesk/widgets/chat_area.py:1041
+#: olladesk/widgets/chat_area.py:1206
 msgid "Vale per questa conversazione."
 msgstr "S'applique à cette conversation."
 
@@ -2533,12 +2621,12 @@ msgstr "Révoquer les appareils"
 
 #: olladesk/widgets/companion_dialog.py:183
 #: olladesk/widgets/model_manager.py:122
-#: olladesk/web/app.js:368
+#: olladesk/web/app.js:391
 msgid "Chiudi"
 msgstr "Fermer"
 
 #: olladesk/widgets/companion_dialog.py:217
-#: olladesk/widgets/message.py:441
+#: olladesk/widgets/message.py:461
 #: olladesk/widgets/settings_dialog.py:684
 msgid "Copiato ✓"
 msgstr "Copié ✓"
@@ -2731,19 +2819,19 @@ msgid "Esegui"
 msgstr "Exécuter"
 
 #: olladesk/widgets/message.py:331
-#: olladesk/web/app.js:291
+#: olladesk/web/app.js:313
 msgid "🌐 Ricerca web"
 msgstr "🌐 Recherche web"
 
-#: olladesk/widgets/message.py:397
+#: olladesk/widgets/message.py:417
 msgid "↶ Annulla le modifiche"
 msgstr "↶ Annuler les modifications"
 
-#: olladesk/widgets/message.py:398
+#: olladesk/widgets/message.py:418
 msgid "Rimette i file com'erano prima di questa risposta"
 msgstr "Remet les fichiers comme ils étaient avant cette réponse"
 
-#: olladesk/widgets/message.py:415
+#: olladesk/widgets/message.py:435
 msgid "Copia messaggio"
 msgstr "Copier le message"
 
@@ -2752,100 +2840,100 @@ msgstr "Copier le message"
 msgid "Il modello vuole rinominare {path} in {name}"
 msgstr "Le modèle veut renommer {path} en {name}"
 
-#: olladesk/widgets/message.py:441
-msgid "Copia"
-msgstr "Copier"
-
-#: olladesk/widgets/message.py:441
-msgid "codice"
-msgstr "code"
-
 #: olladesk/widgets/message.py:46
 #, python-brace-format
 msgid "Il modello vuole spostare {path} in {target}"
 msgstr "Le modèle veut déplacer {path} vers {target}"
 
-#: olladesk/widgets/message.py:467
-msgid "📋  Copia messaggio"
-msgstr "📋  Copier le message"
+#: olladesk/widgets/message.py:461
+msgid "Copia"
+msgstr "Copier"
 
-#: olladesk/widgets/message.py:469
-msgid "Seleziona tutto"
-msgstr "Tout sélectionner"
+#: olladesk/widgets/message.py:461
+msgid "codice"
+msgstr "code"
 
 #: olladesk/widgets/message.py:48
 #, python-brace-format
 msgid "Il modello vuole segnare come letta la mail {path}"
 msgstr "Le modèle veut marquer l'e-mail {path} comme lu"
 
+#: olladesk/widgets/message.py:487
+msgid "📋  Copia messaggio"
+msgstr "📋  Copier le message"
+
+#: olladesk/widgets/message.py:489
+msgid "Seleziona tutto"
+msgstr "Tout sélectionner"
+
 #: olladesk/widgets/message.py:52
 #, python-brace-format
 msgid "Il modello vuole eseguire un comando nella cartella {path}"
 msgstr "Le modèle veut exécuter une commande dans le dossier {path}"
 
-#: olladesk/widgets/message.py:522
+#: olladesk/widgets/message.py:542
 msgid "Pensiero"
 msgstr "Réflexion"
 
-#: olladesk/widgets/message.py:522
+#: olladesk/widgets/message.py:542
 msgid "sta pensando…"
 msgstr "réfléchit…"
-
-#: olladesk/widgets/message.py:540
-#, python-brace-format
-msgid "Il modello sta preparando uno strumento… ({secs} s). Se dura troppo, interrompi con ■."
-msgstr "Le modèle prépare un outil… ({secs} s). Si cela dure trop, arrêtez avec ■."
 
 #: olladesk/widgets/message.py:55
 #, python-brace-format
 msgid "Il modello vuole salvare una bozza nella casella {path} (non verrà inviata)"
 msgstr "Le modèle veut enregistrer un brouillon dans la boîte {path} (il ne sera pas envoyé)"
 
-#: olladesk/widgets/message.py:553
+#: olladesk/widgets/message.py:560
+#, python-brace-format
+msgid "Il modello sta preparando uno strumento… ({secs} s). Se dura troppo, interrompi con ■."
+msgstr "Le modèle prépare un outil… ({secs} s). Si cela dure trop, arrêtez avec ■."
+
+#: olladesk/widgets/message.py:573
 msgid "(nessuna risposta)"
 msgstr "(aucune réponse)"
-
-#: olladesk/widgets/message.py:579
-#, python-brace-format
-msgid "{name}: attende la tua conferma"
-msgstr "{name} : attend votre confirmation"
 
 #: olladesk/widgets/message.py:58
 #, python-brace-format
 msgid "Il modello vuole aggiungere un evento al calendario {name}"
 msgstr "Le modèle veut ajouter un événement au calendrier {name}"
 
-#: olladesk/widgets/message.py:581
+#: olladesk/widgets/message.py:599
+#, python-brace-format
+msgid "{name}: attende la tua conferma"
+msgstr "{name} : attend votre confirmation"
+
+#: olladesk/widgets/message.py:601
 #: olladesk/web/app.js:273
 #, python-brace-format
 msgid "{name} in corso…"
 msgstr "{name} en cours…"
 
-#: olladesk/widgets/message.py:583
+#: olladesk/widgets/message.py:603
 #: olladesk/web/app.js:274
 #, python-brace-format
 msgid "Strumenti usati ({n})"
 msgstr "Outils utilisés ({n})"
 
-#: olladesk/widgets/message.py:591
-#: olladesk/web/app.js:279
-msgid "annullata"
-msgstr "annulée"
-
-#: olladesk/widgets/message.py:591
-#: olladesk/web/app.js:278
-msgid "rifiutata"
-msgstr "refusée"
-
-#: olladesk/widgets/message.py:592
-#: olladesk/web/app.js:280
-msgid "fermato"
-msgstr "arrêtée"
-
 #: olladesk/widgets/message.py:61
 #, python-brace-format
 msgid "Il modello vuole cancellare un evento dal calendario {name}"
 msgstr "Le modèle veut supprimer un événement du calendrier {name}"
+
+#: olladesk/widgets/message.py:611
+#: olladesk/web/app.js:279
+msgid "annullata"
+msgstr "annulée"
+
+#: olladesk/widgets/message.py:611
+#: olladesk/web/app.js:278
+msgid "rifiutata"
+msgstr "refusée"
+
+#: olladesk/widgets/message.py:612
+#: olladesk/web/app.js:280
+msgid "fermato"
+msgstr "arrêtée"
 
 #: olladesk/widgets/message.py:64
 #, python-brace-format
@@ -2857,19 +2945,16 @@ msgstr "Le modèle veut enregistrer une pièce jointe d'e-mail dans {path}"
 msgid "Il modello vuole spostare nel cestino {path}"
 msgstr "Le modèle veut mettre {path} à la corbeille"
 
-#: olladesk/widgets/message.py:674
-msgid "Si aprono nel browser"
-msgstr "Elles s'ouvrent dans le navigateur"
-
 #: olladesk/widgets/message.py:68
 #, python-brace-format
 msgid "Il modello vuole creare la cartella {path}"
 msgstr "Le modèle veut créer le dossier {path}"
 
-#: olladesk/widgets/message.py:680
+#: olladesk/widgets/message.py:687
+#: olladesk/web/app.js:304
 #, python-brace-format
-msgid "{arrow} 🌐 Fonti ({n})"
-msgstr "{arrow} 🌐 Sources ({n})"
+msgid "Mail da ricontrollare ({n})"
+msgstr "E-mails à revérifier ({n})"
 
 #: olladesk/widgets/message.py:70
 #, python-brace-format
@@ -2881,12 +2966,21 @@ msgstr "Le modèle veut créer {path}"
 msgid "Il modello vuole riscrivere {path}"
 msgstr "Le modèle veut réécrire {path}"
 
+#: olladesk/widgets/message.py:721
+msgid "Si aprono nel browser"
+msgstr "Elles s'ouvrent dans le navigateur"
+
+#: olladesk/widgets/message.py:727
+#, python-brace-format
+msgid "{arrow} 🌐 Fonti ({n})"
+msgstr "{arrow} 🌐 Sources ({n})"
+
 #: olladesk/widgets/message.py:73
 #, python-brace-format
 msgid "Il modello vuole modificare {path}"
 msgstr "Le modèle veut modifier {path}"
 
-#: olladesk/widgets/message.py:780
+#: olladesk/widgets/message.py:828
 msgid "Nascondi questa nota"
 msgstr "Masquer cette note"
 
@@ -3955,17 +4049,17 @@ msgstr "Diminuer la valeur (maintenir pour défiler)"
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr "Augmenter la valeur (maintenir pour défiler)"
 
-#: olladesk/write_tools.py:1106
+#: olladesk/write_tools.py:1107
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Pièce jointe : {name} ({size})"
 
-#: olladesk/write_tools.py:1107
+#: olladesk/write_tools.py:1108
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "De : {sender}"
 
-#: olladesk/write_tools.py:1109
+#: olladesk/write_tools.py:1110
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Date : {date}"

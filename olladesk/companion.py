@@ -35,7 +35,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
 
-from . import __version__, config, context, file_tools, netinfo, tools, web_search
+from . import __version__, config, context, file_tools, mail_jobs, netinfo, tools, web_search
 from . import i18n
 from .i18n import _
 from .md import md_to_html
@@ -549,6 +549,9 @@ def render_message(m: dict, sources: list[dict] | None = None) -> dict | None:
         calls = phone_tools(tools.calls_view(m.get("tool_rounds")))
         if calls:
             out["tools"] = calls
+        job = mail_jobs.report_view(m.get("mail_job"))
+        if job:
+            out["job"] = job
     return out
 
 
@@ -598,6 +601,7 @@ class EventHub(QObject):
         self._engine = engine
         self._busy = engine.busy()
         self._active = engine.active_chat_id() or ""
+        self._job_sent: dict | None = None     # ultimo avanzamento mandato
         e = engine
         e.busy_changed.connect(self._on_busy)
         e.user_message_added.connect(
@@ -607,8 +611,7 @@ class EventHub(QObject):
         e.generation_started.connect(lambda cid: self._push(cid, "start", {}))
         e.text_chunk.connect(lambda cid, t: self._push(cid, "text", t))
         e.think_chunk.connect(lambda cid, t: self._push(cid, "think", t))
-        e.tool_activity.connect(
-            lambda cid, _ev: self._push(cid, "tools", phone_tools(engine.partial_tools())))
+        e.tool_activity.connect(self._on_tool_activity)
         e.generation_finished.connect(self._on_finished)
         e.notice.connect(lambda cid, text: self._push(cid, "notice", {"text": text}))
         e.chats_changed.connect(lambda: self._push("", "chats", {}))
@@ -621,7 +624,15 @@ class EventHub(QObject):
         e.shared_changed.connect(lambda cid: self._push(cid, "shared", {}))
         e.user_message_added.connect(lambda cid, _m: self._push(cid, "shared", {}))
 
+    def _on_tool_activity(self, chat_id: str, _event: dict) -> None:
+        self._push(chat_id, "tools", phone_tools(self._engine.partial_tools()))
+        job = mail_jobs.progress_view(self._engine.job_progress())
+        if job != self._job_sent:       # molte chiamate non cambiano il conto
+            self._job_sent = job
+            self._push(chat_id, "job", job)
+
     def _on_finished(self, chat_id: str, outcome: str, stats: str, err: str) -> None:
+        self._job_sent = None
         # arriva prima del salvataggio della risposta: l'ultimo messaggio è
         # ancora quello dell'utente, con i risultati della ricerca web
         chat = self._engine.chat(chat_id)
@@ -638,6 +649,7 @@ class EventHub(QObject):
             # Ollama ha risposto con un errore: è acceso, inutile dire di avviarlo
             "replied": server_replied(err),
             "sources": sources, "tools": phone_tools(calls),
+            "job": mail_jobs.report_view(self._engine.job_report()),
             # fermata senza testo ma con un'azione fatta: la bolla resta
             "kept": self._engine.keeps_answer(),
         })
@@ -691,6 +703,7 @@ class _StreamState:
         self.text = ""
         self.think = ""
         self.tools: list[dict] = []
+        self.job: dict | None = None
         self.dirty = False
         self.last_sent = 0.0
 
@@ -1132,6 +1145,8 @@ class _Handler(BaseHTTPRequestHandler):
             data["thinking_html"] = md_to_html(st.think, *_MD_COLORS)
         if st.tools:
             data["tools"] = st.tools
+        if st.job:
+            data["job"] = st.job
         self._sse("answer", data)
         st.dirty = False
         st.last_sent = time.monotonic()
@@ -1156,14 +1171,19 @@ class _Handler(BaseHTTPRequestHandler):
                 st.tools = data
                 st.dirty = True
             return
+        if kind == "job":
+            if st.active:
+                st.job = data
+                st.dirty = True
+            return
         if kind == "start":
             st.active, st.text, st.think, st.dirty = True, "", "", False
-            st.tools = []
+            st.tools, st.job = [], None
         elif kind == "done":
             if new and st.active and st.dirty:
                 self._flush_answer(st)
             st.active, st.text, st.think, st.dirty = False, "", "", False
-            st.tools = []
+            st.tools, st.job = [], None
         if not new:
             if kind == "notice" and notices_after is not None and seq > notices_after:
                 # avviso del proprio invio, che la copia della chat non contiene.

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import (__version__, app_update, calendar_account, companion, config, icons,
-               mail_account, theme, tools, updater, web_search)
+               mail_account, mail_jobs, theme, tools, updater, web_search)
 from .i18n import _
 from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint
 from .ollama_client import shutdown_workers
@@ -573,6 +573,7 @@ class MainWindow(QMainWindow):
                 m["role"], m.get("display", m.get("content", "")), m.get("ts"),
                 m.get("attachments"), bool(m.get("web")), m.get("stats"),
                 thinking=m.get("thinking", ""), sources=sources, tool_calls=calls,
+                job=mail_jobs.report_view(m.get("mail_job")) if is_answer else None,
                 undo_index=i if is_answer and m.get("undo")
                 and self.engine.has_undo(chat["id"], m) else None,
             )
@@ -708,6 +709,7 @@ class MainWindow(QMainWindow):
         calls = self.engine.partial_tools()
         if calls:
             self.chat_area.stream_tool_calls(calls)
+            self.chat_area.stream_job(mail_jobs.progress_view(self.engine.job_progress()))
         if text:
             self.chat_area.stream_text(text)
         change = self.engine.pending_change()
@@ -817,6 +819,7 @@ class MainWindow(QMainWindow):
     def _on_tool_activity(self, chat_id: str, _event: dict) -> None:
         if self._viewing(chat_id):
             self.chat_area.stream_tool_calls(self.engine.partial_tools())
+            self.chat_area.stream_job(mail_jobs.progress_view(self.engine.job_progress()))
 
     def _on_change_requested(self, chat_id: str, view: dict) -> None:
         # anche con la finestra in secondo piano: la risposta è ferma finché
@@ -936,6 +939,7 @@ class MainWindow(QMainWindow):
         # sempre, anche vuoto: dopo uno stop nel primo giro il blocco
         # restava su «… in corso» in una risposta ormai ferma
         self.chat_area.stream_tool_calls(calls)
+        self.chat_area.stream_job(mail_jobs.report_view(self.engine.job_report()))
         if calls:
             urls = {s["url"] for s in sources}
             sources += [s for s in web_search.tool_sources(calls) if s["url"] not in urls]

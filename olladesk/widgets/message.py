@@ -365,6 +365,26 @@ class MessageWidget(QFrame):
         self.quiet_label.hide()
         inner.addWidget(self.quiet_label)
 
+        # -- lavoro su molte mail: avanzamento, poi il resoconto (0.11, L4) --
+        self._job_rows: list[str] = []
+        self._job_expanded = False
+        self.job_label = QLabel(self)
+        self.job_btn = QToolButton(self)
+        self.job_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.job_btn.clicked.connect(self._on_job_toggle)
+        self.job_rows = QLabel(self)
+        for lab in (self.job_label, self.job_rows):
+            # mittenti e oggetti li scrivono altri: solo testo
+            lab.setTextFormat(Qt.TextFormat.PlainText)
+            lab.setWordWrap(True)
+            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._style_job()
+        for part in (self.job_label, self.job_btn, self.job_rows):
+            part.hide()
+        inner.addWidget(self.job_label)
+        inner.addWidget(self.job_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        inner.addWidget(self.job_rows)
+
         # -- fonti della ricerca web, richiudibili (sotto al contenuto) ----
         self._sources: list[dict] = []
         self._sources_expanded = False
@@ -654,6 +674,33 @@ class MessageWidget(QFrame):
             f"color: {self._think_color}; font-family: monospace;"
         )
 
+    def set_job(self, view: dict | None) -> None:
+        """Lavoro su molte mail (`mail_jobs.progress_view`, `report_view`)."""
+        self._job_rows = list((view or {}).get("rows") or [])
+        self.job_label.setText((view or {}).get("text") or "")
+        self.job_label.setVisible(bool(view))
+        self.job_rows.setText("\n".join("• " + r for r in self._job_rows))
+        self._sync_job_widgets()
+
+    def _sync_job_widgets(self) -> None:
+        arrow = "▾" if self._job_expanded else "▸"
+        self.job_btn.setText(_("Mail da ricontrollare ({n})").format(n=len(self._job_rows))
+                             + f" {arrow}")
+        self.job_btn.setVisible(bool(self._job_rows))
+        self.job_rows.setVisible(bool(self._job_rows) and self._job_expanded)
+
+    def _on_job_toggle(self) -> None:
+        self._job_expanded = not self._job_expanded
+        self._sync_job_widgets()
+
+    def _style_job(self) -> None:
+        self.job_btn.setStyleSheet(
+            "QToolButton { border: none; background: transparent; "
+            f"color: {self._think_color}; padding: 0; }}"
+        )
+        for lab in (self.job_label, self.job_rows):
+            lab.setStyleSheet(f"color: {self._think_color};")
+
     def set_sources(self, sources: list[dict]) -> None:
         """Fonti della ricerca web (web_search.web_sources), richiuse."""
         self._sources = list(sources or [])
@@ -705,6 +752,7 @@ class MessageWidget(QFrame):
             f"color: {self._think_color}; padding: 0; }}"
         )
         self._style_tools()
+        self._style_job()
         if self._sources:
             expanded = self._sources_expanded
             self.set_sources(self._sources)   # riscrive il colore del dominio

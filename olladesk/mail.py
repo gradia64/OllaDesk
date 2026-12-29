@@ -921,6 +921,12 @@ class Mailbox:
         match = [(part, n) for part, n in found if n == wanted] or \
                 [(part, n) for part, n in found if n.lower() == wanted.lower()]
         if not match:
+            # i modelli riscrivono i doppi spazi come uno solo: vale se il nome
+            # resta uno (prove del 2026-12-29, un giro perso ogni volta)
+            near = [(part, n) for part, n in found
+                    if " ".join(n.split()).lower() == " ".join(wanted.split()).lower()]
+            match = near if len(near) == 1 else []
+        if not match:
             raise AttachmentNotFound(f"no attachment named {wanted!r} in this message",
                                      [n for _part, n in found])
         part, wanted = match[0]      # il nome vero, non come l'ha scritto il modello

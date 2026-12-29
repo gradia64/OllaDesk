@@ -271,6 +271,12 @@ details.tools pre.result {
   font-size: 12px;
 }
 
+.job { margin-top: 8px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.job .head { white-space: pre-line; }
+.job summary { cursor: pointer; margin-top: 4px; }
+.job ul { margin: 6px 0 0; padding-left: 20px; }
+.job li { margin: 3px 0; }
+
 details.sources {
   margin-top: 8px;
   font-size: 14px;

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import re
 
+from .i18n import _, language
+
 START = "start_mail_job"
 MARK = "mark_mails"
 JOB_TOOLS = frozenset({START, MARK})
@@ -28,6 +30,8 @@ MAX_TEXT = 60_000        # testo tenuto per controllare importi e date
 
 TODO, DONE, SKIPPED, FAILED = "todo", "done", "skipped", "failed"
 FIELDS = ("supplier", "date", "amount", "number")
+REFUSED = "the user refused to save it"
+UNFINISHED = "not finished after two attempts"
 
 _NUMBER = re.compile(r"\d+(?:[.,' \u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?(?!\d)")
 _DAY = re.compile(r"(?<!\d)(\d{1,4})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)")
@@ -180,7 +184,7 @@ class MailJob:
 
     def refused(self, item: dict) -> None:
         if not item["saved"]:
-            item["state"], item["why"] = SKIPPED, "the user refused to save it"
+            item["state"], item["why"] = SKIPPED, REFUSED
 
     def save_failed(self, item: dict, why: str) -> None:
         item["errors"] += 1
@@ -249,7 +253,7 @@ class MailJob:
         for i in left:
             i["tries"] += 1
             if i["tries"] >= MAX_TRIES:
-                i["state"], i["why"] = FAILED, "not finished after two attempts"
+                i["state"], i["why"] = FAILED, UNFINISHED
         if room:
             self.size = max(MIN_GROUP, self.size // 2)
         if self._idle >= MAX_IDLE:
@@ -258,14 +262,14 @@ class MailJob:
             self._pick()
 
     def count(self, state: str) -> int:
-        return sum(i["state"] == state for i in self.items.values())
+        return sum(i["state"] == state for i in list(self.items.values()))
 
-    def sums(self) -> str:
-        """Somme degli importi registrati, per valuta: Inkling e Nanbeige le
-        sbagliavano. Fuori quelli da controllare e i lavori che salvano soltanto:
+    def amounts(self) -> dict[str, list[int]]:
+        """Importi registrati in centesimi, per valuta: a sommarli Inkling e
+        Nanbeige sbagliavano. Fuori quelli da controllare e i lavori che salvano soltanto:
         due importi scritti di passaggio sembravano il totale."""
         out: dict[str, list[int]] = {}
-        for i in self.items.values():
+        for i in list(self.items.values()):
             amount = i["data"].get("amount")
             asked = i["extract"] or not i["save_to"]
             value = (cents(amount) if asked and i["state"] == DONE
@@ -273,16 +277,114 @@ class MailJob:
             if value is not None:
                 sign = -1 if re.match(r"\W*-", amount) else 1
                 out.setdefault(_currency(amount), []).append(sign * value)
-        return "; ".join(f"{sum(v) / 100:.2f} {cur} ({len(v)} messages)" for cur, v in out.items())
+        return out
 
-    def files(self) -> str:
+    def sums(self) -> str:
+        return "; ".join(f"{sum(v) / 100:.2f} {cur} ({len(v)} messages)"
+                         for cur, v in self.amounts().items())
+
+    def file_counts(self) -> tuple[int, int]:
         """I file scritti ora e quelli che c'erano già: con il solo «32 done» il
         modello diceva «32 salvati» e quelli nuovi erano 6 (2026-12-29)."""
-        saved = [s for i in self.items.values() for s in i["saved"]]
+        saved = [s for i in list(self.items.values()) for s in list(i["saved"])]
         old = sum(s.endswith(" (already there)") for s in saved)
-        return f"{len(saved) - old} new files saved, {old} files were already there" if saved else ""
+        return len(saved) - old, old
+
+    def files(self) -> str:
+        new, old = self.file_counts()
+        return f"{new} new files saved, {old} files were already there" if new or old else ""
 
     def totals(self) -> str:
         return (f"{len(self.items)} messages in all: {self.count(DONE)} done, "
                 f"{self.count(SKIPPED)} skipped, {self.count(FAILED)} failed, "
                 f"{self.count(TODO)} left")
+
+    # ----------------------------------------------------- per l'utente (L4)
+    # Li legge l'interfaccia mentre il thread dei tool lavora: sempre su copie.
+
+    def progress(self) -> dict | None:
+        """A che punto è il lavoro in corso, None se non c'è."""
+        if not self.active:
+            return None
+        items, group = list(self.items.values()), list(self.group)
+        ids = {id(i) for i in group}
+        after = sum(i["state"] == TODO and id(i) not in ids for i in items)
+        return {"group": self.number, "groups": self.number + -(-after // self.size),
+                "handled": sum(i["state"] != TODO for i in items), "total": len(items)}
+
+    def report(self) -> dict | None:
+        """Il resoconto da salvare con la risposta: numeri e mail da
+        ricontrollare. Non dipende da ciò che scrive il modello."""
+        items = list(self.items.values())
+        if not items:
+            return None
+        new, old = self.file_counts()
+        rows = []
+        for i in items:
+            if i["state"] == DONE and not i["check"]:
+                continue
+            r = i["mail"]
+            rows.append({"date": str(r.get("date") or "")[:10], "from": str(r.get("from") or "")[:80],
+                         "subject": str(r.get("subject") or "")[:120], "state": i["state"],
+                         "why": i["why"], "check": list(i["check"])})
+        return {"total": len(items), "done": self.count(DONE), "skipped": self.count(SKIPPED),
+                "failed": self.count(FAILED), "left": self.count(TODO), "new_files": new,
+                "old_files": old, "left_out": self.left_out,
+                "sums": [[cur, sum(v), len(v)] for cur, v in self.amounts().items()],
+                "rows": rows}
+
+
+def progress_view(progress: dict | None) -> dict | None:
+    """{"text", "rows"} per la bolla e il telefono durante il lavoro."""
+    if not progress:
+        return None
+    return {"text": "📬 " + _("Gruppo {group} di {groups} · mail trattate: {handled} su {total}").format(
+        **progress), "rows": []}
+
+
+def _money(amount: int, currency: str) -> str:
+    text = f"{amount / 100:.2f}"
+    if language() != "en":
+        text = text.replace(".", ",")
+    return text if currency == _currency("") else f"{text} {currency}"
+
+
+def report_view(report: object) -> dict | None:
+    """Il resoconto salvato, nella lingua dell'interfaccia: {"text", "rows"}.
+    None se manca o è malformato (chat modificata a mano)."""
+    try:
+        if not report or not report["total"]:
+            return None
+        parts = [_("Mail trovate: {n}").format(n=report["total"]),
+                 _("fatte: {n}").format(n=report["done"])]
+        for key, label in (("skipped", _("saltate: {n}")), ("failed", _("non riuscite: {n}")),
+                           ("left", _("non trattate: {n}")), ("new_files", _("file nuovi: {n}")),
+                           ("old_files", _("file già presenti: {n}"))):
+            if report[key]:
+                parts.append(label.format(n=report[key]))
+        text = "📬 " + " · ".join(parts)
+        if report["sums"]:
+            text += "\n" + _("Somma degli importi letti: {sums}").format(sums="; ".join(
+                _("{amount} (mail: {n})").format(amount=_money(int(a), str(cur)), n=n)
+                for cur, a, n in report["sums"]))
+        if report["left_out"]:
+            text += "\n" + _("Altre mail corrispondono alla ricerca ma sono rimaste fuori dal "
+                             "lavoro (massimo {max}): {n}").format(max=MAX_MAILS, n=report["left_out"])
+        states = {SKIPPED: _("saltata"), FAILED: _("non riuscita"), TODO: _("non trattata"),
+                  DONE: _("da controllare")}
+        known = {REFUSED: _("hai rifiutato il salvataggio"), UNFINISHED: ""}
+        fields = {"amount": _("importo"), "date": _("data")}
+        rows = []
+        for r in report["rows"]:
+            why = known.get(r["why"], r["why"])
+            if r["state"] == FAILED:
+                why = ""        # il motivo tecnico è nel blocco degli strumenti
+            if r["state"] == DONE:
+                why = _("non presente nel testo: {fields}").format(
+                    fields=", ".join(fields.get(c, c) for c in r["check"]))
+            what = states[r["state"]] + (f": {why}" if why else "")
+            rows.append(" · ".join(x for x in (r["date"], r["from"], r["subject"]) if x)
+                        + f" — {what}")
+        return {"text": text, "rows": rows}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None

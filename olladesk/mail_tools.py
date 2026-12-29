@@ -270,14 +270,16 @@ def job_board(job: mail_jobs.MailJob) -> str:
             where = (f"in {first['save_to']}/, in the subfolder the user asked for"
                      if first["subfolders"] else f"directly in {first['save_to']}/")
             steps.append(f"- save its document with save_mail_attachment {where}, without opening "
-                         "the message;")
+                         "the message; do it even if the file seems to be there already: OllaDesk "
+                         "compares the two and never saves a copy;")
         if first["extract"]:
             steps.append("- read what you need (read_mail_attachment, read_mail), then record "
                          "supplier, date and amount with mark_mails;")
         elif not first["save_to"]:
             steps.append("- read what you need, then call mark_mails with status done;")
         steps.append("- if it is not what the user asked for, or it has nothing to save, call "
-                     "mark_mails with status skipped and the reason.")
+                     "mark_mails with status skipped and a short reason in the user's language: the "
+                     "user reads it.")
         head = (f"MAIL JOB, group {job.number}. {job.totals()}.\n"
                 f"Task: {_cut('; '.join(job.tasks) or 'as the user asked', 600)}\n"
                 + "\n".join(steps) + "\nMake several calls together. When this group is finished "
@@ -306,8 +308,9 @@ def job_board(job: mail_jobs.MailJob) -> str:
             + (f"{left} more messages match but were not part of the job: tell the user.\n"
                if left else "")
             + "Now do what is left of the user's request, then write the final answer with these "
-            "EXACT numbers. Name the messages skipped, failed or not handled and why; do not list "
-            "again the ones that went well if they are many.\n" + untrusted("\n".join(lines)))
+            "EXACT numbers, in a few lines. OllaDesk shows the user the counts and the list of the "
+            "messages skipped or failed, with the reasons, right below your answer: do not list "
+            "them again, name only the ones the user should look at.\n" + untrusted("\n".join(lines)))
 
 
 def query_filters(query: str, gmail: bool) -> tuple[str, dict]:

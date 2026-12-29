@@ -285,6 +285,28 @@ function setTools(target, calls) {
   target.toolsList.replaceChildren(...rows);
 }
 
+// lavoro su molte mail: avanzamento, alla fine il resoconto. Mittenti e
+// oggetti li scrivono altri: solo testo (mai innerHTML)
+function setJob(target, job) {
+  if (!job) {
+    if (target.job) { target.job.remove(); target.job = null; }
+    return;
+  }
+  if (!target.job) {
+    target.job = el("div", "job");
+    target.body.after(target.job);
+  }
+  const parts = [el("div", "head", job.text)];
+  if (job.rows && job.rows.length) {
+    const d = el("details", "");
+    const list = el("ul");
+    for (const r of job.rows) list.append(el("li", "", r));
+    d.append(el("summary", "", trf("Mail da ricontrollare ({n})", { n: job.rows.length })), list);
+    parts.push(d);
+  }
+  target.job.replaceChildren(...parts);
+}
+
 function renderMessage(m) {
   const box = el("div", "msg " + m.role);
   const chips = [];
@@ -301,6 +323,7 @@ function renderMessage(m) {
   const parts = { box, body };
   setThinking(parts, m.thinking_html);
   setTools(parts, m.tools);
+  setJob(parts, m.job);
   addSources(box, m.sources);
   if (m.notice) box.append(el("div", "note", m.notice));   // perché è finita così
   addFoot(box, () => m.text, [fmtTime(m.ts), m.stats].filter(Boolean).join(" · "));
@@ -424,6 +447,7 @@ function finishPending(d) {
   } else {
     if (!p.hasText) p.body.replaceChildren();   // via «sta pensando»
     setTools(p, d.tools || []);
+    setJob(p, d.job);
     addSources(p.box, d.sources);
     addFoot(p.box, () => p.raw,
       [fmtTime(d.ts || Date.now() / 1000), d.stats].filter(Boolean).join(" · "));
@@ -483,6 +507,7 @@ function openStream(id, after, noticesAfter) {
     p.hasText = !!d.html;
     setThinking(p, d.thinking_html);
     setTools(p, d.tools);
+    setJob(p, d.job);
     if (!p.hasText && d.thinking_html) {
       p.body.replaceChildren(el("span", "muted typing", tr("sta pensando")));
     }

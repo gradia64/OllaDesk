@@ -1151,6 +1151,128 @@ def test_mail_job():
     assert len(board) < mail_tools.MAX_RESULT_CHARS and "[…" not in board
 
 
+def test_attachment_name_spaces():
+    """Un nome con il doppio spazio si trova anche se il modello ne scrive uno,
+    purché resti uno solo (prove del 2026-12-29)."""
+    import imaplib
+    from email.message import EmailMessage
+
+    from fake_imap import FakeImap
+    from olladesk import mail
+    srv = FakeImap()
+    orig = mail._Session._open
+    mail._Session._open = lambda self: imaplib.IMAP4("127.0.0.1", srv.port, timeout=5)
+    box = mail.Mailbox(mail.Account(address=FakeImap.USER, host="imap.gmail.com",
+                                    password=FakeImap.PASSWORD))
+    try:
+        for names in (("Fattura 5  Rossi.pdf",), ("a  b.pdf", "a   b.pdf")):
+            m = EmailMessage()
+            m["From"], m["Subject"], m["Date"] = "n@x.example", "Doc", "Mon, 01 Jun 2026 10:00:00 +0000"
+            m["To"] = FakeImap.USER
+            m.set_content("x")
+            for name in names:
+                m.add_attachment(name.encode(), maintype="application", subtype="pdf", filename=name)
+            srv.add(m.as_bytes())
+        one, two = (str(x.all_uid) for x in srv.messages[-2:])
+        folder = "[Gmail]/Tutti i messaggi"
+        a = box.attachment_file(one, "fattura 5 Rossi.pdf", folder)
+        assert (a["name"], a["data"]) == ("Fattura 5  Rossi.pdf", b"Fattura 5  Rossi.pdf"), a
+        assert box.attachment_file(two, "a  b.pdf", folder)["data"] == b"a  b.pdf"
+        for uid, name in ((two, "a b.pdf"), (one, "Fattura 5Rossi.pdf")):
+            try:
+                box.attachment_file(uid, name, folder)
+                raise AssertionError(name)
+            except mail.AttachmentNotFound as e:
+                assert e.names
+    finally:
+        box.close()
+        srv.close()
+        mail._Session._open = orig
+
+
+def test_mail_job_report():
+    """L4: avanzamento e resoconto li scrive OllaDesk, non il modello."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import companion, mail_jobs
+    from olladesk.widgets.message import MessageWidget
+    j = mail_jobs.MailJob()
+    assert j.progress() is None and j.report() is None
+    j.add("P", [{"uid": str(n), "date": f"2026-06-{n + 1:02d} 10:00", "from": f"N{n} <n@x.example>",
+                 "subject": "Fattura <b>x</b>", "snippet": "Totale 12,50 €"} for n in range(18)],
+          save_to="F", extract=True)
+    assert j.progress() == {"group": 1, "groups": 3, "handled": 0, "total": 18}
+    items = list(j.items.values())
+    for n, it in enumerate(items[:8]):
+        if n == 0:
+            j.mark(it, {"status": "skipped", "reason": "preventivo"})
+        elif n == 1:
+            j.refused(it)
+        else:
+            j.saved(it, f"F/{n}.pdf", already=n == 2)
+            entry = {"status": "done", "amount": "99,00 €" if n == 3 else "12,50 €"}
+            j.mark(it, entry)
+            j.mark(it, entry)          # l'importo che non c'è resta «da controllare»
+    j.advance()
+    assert j.progress() == {"group": 2, "groups": 3, "handled": 8, "total": 18}
+    text = mail_jobs.progress_view(j.progress())["text"]
+    assert "Gruppo 2 di 3 · mail trattate: 8 su 18" in text, text
+    r = json.loads(json.dumps(j.report()))        # come lo si rilegge dalla chat
+    assert (r["done"], r["skipped"], r["failed"], r["left"]) == (6, 2, 0, 10), r
+    assert (r["new_files"], r["old_files"]) == (5, 1) and r["sums"] == [["EUR", 6250, 5]], r
+    v = mail_jobs.report_view(r)
+    assert "Mail trovate: 18 · fatte: 6 · saltate: 2 · non trattate: 10 · file nuovi: 5 · " \
+           "file già presenti: 1" in v["text"], v
+    assert "62,50 EUR (mail: 5)" in v["text"] and "non riuscite" not in v["text"], v
+    assert len(v["rows"]) == 2 + 1 + 10
+    assert v["rows"][0].startswith("2026-06-01 · N0 ") and v["rows"][0].endswith("saltata: preventivo")
+    assert v["rows"][1].endswith("saltata: hai rifiutato il salvataggio")
+    assert v["rows"][2].endswith("da controllare: non presente nel testo: importo")
+    # chat modificata a mano: niente resoconto, mai un errore
+    for bad in (None, {}, [], "x", 3, {"total": 2}, {**r, "sums": [1]}, {**r, "rows": [{}]},
+                {**r, "rows": None}):
+        assert mail_jobs.report_view(bad) is None, bad
+    # bolla: numeri sempre visibili, elenco richiuso, solo testo
+    QApplication.instance() or QApplication([])
+    w = MessageWidget("assistant", "ok")
+    assert w.job_label.isHidden() and w.job_btn.isHidden()
+    w.set_job(mail_jobs.progress_view({"group": 2, "groups": 3, "handled": 8, "total": 18}))
+    assert not w.job_label.isHidden() and w.job_btn.isHidden()
+    w.set_job(v)
+    assert "(13)" in w.job_btn.text() and w.job_rows.isHidden()
+    w.job_btn.click()
+    assert not w.job_rows.isHidden() and "Fattura <b>x</b>" in w.job_rows.text()
+    assert w.job_rows.textFormat() == Qt.TextFormat.PlainText
+    w.refresh_theme("light", False)
+    assert not w.job_rows.isHidden()
+    w.set_job(None)
+    assert w.job_label.isHidden() and w.job_btn.isHidden() and w.job_rows.isHidden()
+    w.deleteLater()
+    # telefono
+    out = companion.render_message({"role": "assistant", "content": "ok", "mail_job": r})
+    assert out["job"] == v
+    assert "job" not in companion.render_message({"role": "assistant", "content": "ok"})
+    # l'avanzamento passa nella risposta in costruzione e sparisce alla fine
+    sent = []
+
+    class Phone(companion._Handler):
+        def __init__(self):
+            pass
+
+        def _sse(self, kind, data, seq=None):
+            sent.append((kind, data))
+    phone, st = Phone(), companion._StreamState()
+    step = mail_jobs.progress_view({"group": 2, "groups": 3, "handled": 8, "total": 18})
+    phone._handle_event((1, "c", "start", {}), "c", 0, st)
+    phone._handle_event((2, "c", "job", step), "c", 0, st)
+    phone._flush_answer(st)
+    assert sent[-1][0] == "answer" and sent[-1][1]["job"] == step, sent
+    phone._handle_event((3, "c", "job", None), "c", 0, st)
+    phone._flush_answer(st)
+    assert "job" not in sent[-1][1], sent
+
+
 def test_mail_job_tools():
     """L2: gli strumenti sulla casella finta; una seconda ricerca nello stesso
     lavoro tiene la cartella, e senza file salvato una mail non è fatta."""

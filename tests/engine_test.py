@@ -1721,9 +1721,33 @@ try:
             {"name": "mark_mails", "arguments": {"messages": [
                 {"uid": "1005", "status": "skipped", "reason": "doppione"}]}}]]
     n0 = len(payloads)
+    steps = []
+
+    def _step(_cid, _ev):
+        p = engine.job_progress()
+        if p and p not in steps:
+            steps.append(p)
+    engine.tool_activity.connect(_step)
+    hub = companion.EventHub(engine)                         # il telefono vede lo stesso
+    seen_q = hub.subscribe()[0]
+    ends = []
+    _end = lambda *a: ends.append(engine.job_report())  # noqa: E731
+    engine.generation_finished.connect(_end)
     cj = engine.send(None, "salva le fatture", "finto", mail=True, tools="write",
                      attachments=att)
     assert wait_until(lambda: not engine.busy(), 20000)
+    engine.tool_activity.disconnect(_step)
+    engine.generation_finished.disconnect(_end)
+    # «gruppo 2 di 3» appena il gruppo cambia
+    assert {"group": 2, "groups": 3, "handled": 8, "total": 20} in steps, steps
+    assert {(p["group"], p["groups"]) for p in steps} == {(1, 3), (2, 3), (3, 3)}, steps
+    assert engine.job_progress() is None and engine.job_report() is None
+    events = [seen_q.get() for _i in range(seen_q.qsize())]
+    jobs = [e[3] for e in events if e[2] == "job"]
+    assert any(d and "Gruppo 2 di 3" in d["text"] for d in jobs), jobs
+    assert all(a != b for a, b in zip(jobs, jobs[1:])), jobs  # mai due uguali di fila
+    done = next(e[3] for e in events if e[2] == "done")
+    assert "fatte: 19 · saltate: 1" in done["job"]["text"] and len(done["job"]["rows"]) == 1, done
     sent = payloads[n0:]
     assert len(sent) == 6, len(sent)
     names = [{t["function"]["name"] for t in p["tools"]} for p in sent]
@@ -1748,6 +1772,17 @@ try:
     last = config.load_chat(cj)["messages"][-1]
     calls = [c for r in last["tool_rounds"] for c in r["calls"]]
     assert len(calls) == 2 + 1 + 20 and last["undo"]
+    # il resoconto è quello di OllaDesk, e il modello non lo riceve mai
+    r = last["mail_job"]
+    assert ends == [r] and (r["total"], r["done"], r["skipped"], r["new_files"]) == (20, 19, 1, 19), r
+    assert [x["why"] for x in r["rows"]] == ["doppione"], r
+    fake.script = []
+    n0 = len(payloads)
+    engine.send(cj, "grazie", "finto")
+    assert wait_until(lambda: not engine.busy(), 20000)
+    assert payloads[n0:] and "new_files" not in str(payloads[n0:])
+    assert not any("mail_job" in m for p in payloads[n0:] for m in p["messages"])
+    assert "mail_job" not in config.load_chat(cj)["messages"][-1]
     assert next(c for c in calls if c["name"] == "start_mail_job")["result"] == end
     engine.delete_chat(cj)
 

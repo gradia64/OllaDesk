@@ -598,6 +598,7 @@ class ChatArea(QWidget):
         sources: list[dict] | None = None,
         tool_calls: list[dict] | None = None,
         undo_index: int | None = None,
+        job: dict | None = None,
     ) -> MessageWidget:
         w = MessageWidget(
             role, text, ts, self.show_ts, self.theme_name, attachments, web, self,
@@ -607,6 +608,8 @@ class ChatArea(QWidget):
             # risposta con modifiche ai file ancora annullabili
             w.set_undo_available(True)
             w.undoRequested.connect(lambda i=undo_index: self.undoRequested.emit(i))
+        if job:
+            w.set_job(job)
         if stats:
             w.set_stats(stats)
         self._apply_widths(w)
@@ -666,6 +669,12 @@ class ChatArea(QWidget):
         """Chiamate dei tool della risposta in corso (elenco completo)."""
         if self._stream_widget is not None:
             self._stream_widget.set_tool_calls(calls)
+            QTimer.singleShot(0, self, self._follow_stream)
+
+    def stream_job(self, view: dict | None) -> None:
+        """Lavoro su molte mail: avanzamento, alla fine il resoconto."""
+        if self._stream_widget is not None:
+            self._stream_widget.set_job(view)
             QTimer.singleShot(0, self, self._follow_stream)
 
     def stream_quiet(self, secs: int) -> None:
