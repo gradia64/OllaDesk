@@ -253,6 +253,8 @@ class _Files:
                 return "is a dependency or cache folder: not shared."
             if context._ignored(sub, dir_here, rules):
                 return "is excluded by .gitignore: not shared."
+            if last and not dir_here and i and context.is_backup(parts[i - 1], name):
+                return "is a safety copy made by OllaDesk: not shared."
             if last and not dir_here and context._looks_secret(name):
                 return "looks like a credentials file: not shared."
         return ""
@@ -320,7 +322,8 @@ def make_tools(shared: list[Shared], read_log: list[str] | None = None,
                     or files.private(s, (prefix + e.name).split("/"))
                     or (is_dir and e.name in context.FOLDER_SKIP_DIRS)
                     or context._ignored(prefix + e.name, is_dir, rules)
-                    or (not is_dir and context._looks_secret(e.name))):
+                    or (not is_dir and (context._looks_secret(e.name)
+                                        or context.is_backup(real.name, e.name)))):
                 hidden += 1
                 continue
             if is_dir:

@@ -31,6 +31,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -38,12 +39,13 @@ from pathlib import Path
 
 from . import context, document, spreadsheet
 from .file_tools import Shared, _Files, _label_path
-from .i18n import _
+from .i18n import _, language
 from .tools import Tool, ToolError
 
 MAX_WRITE_BYTES = 512 * 1024     # dimensione massima di un file scritto
 MAX_SHEET_BYTES = 5 * 1024 * 1024   # foglio di calcolo costruito o sostituito
 MAX_TWIN_FILES = 20_000   # file guardati cercando una copia identica
+MAX_BACKUPS = 10          # copie di sicurezza tenute per ogni file
 MAX_DIFF_LINES = 400             # righe del diff mostrate per la conferma
 DIFF_CUT_MARK = "[... "          # inizio dell'ultima riga di un diff tagliato
 MAX_REPLY_CONTEXT = 3            # righe di contesto nella risposta di edit_file
@@ -92,7 +94,69 @@ DOCUMENT_EXTS = frozenset({".docx", ".docm", ".doc", ".odt", ".rtf", ".pdf", ".p
 
 
 def sheet_replaced() -> str:
-    return _("(il file esistente viene sostituito per intero)") + "\n"
+    return (_("(il file esistente viene sostituito per intero)") + "\n"
+            + _("(prima OllaDesk ne salva una copia in «{folder}»)").format(folder=backup_dir())
+            + "\n")
+
+
+def backup_dir() -> str:
+    return context.BACKUP_DIRS.get(language(), context.BACKUP_DIRS["en"])
+
+
+def _backup_stem(stem: str) -> str:
+    """Il nome con la data non deve superare i 255 byte."""
+    return stem.encode("utf-8")[:200].decode("utf-8", "ignore")
+
+
+def save_backup(root: Path, parts, name: str, data: bytes, mode: int) -> Path:
+    """Copia di `data` in «Copie di sicurezza» accanto al file, riletta e
+    confrontata; OSError se non riesce. Non sovrascrive mai."""
+    stem, ext = _backup_stem(Path(name).stem), Path(name).suffix
+    now = time.localtime()
+    minute, second = time.strftime("%Y-%m-%d %H.%M", now), time.strftime("%Y-%m-%d %H.%M.%S", now)
+    folder = backup_dir()
+    dfd, _created = _open_dir(root, (*parts, folder), create=True)
+    try:
+        for stamp in (minute, second, *(f"{second}-{n}" for n in range(2, 10))):
+            copy = f"{stem} ({stamp}){ext}"
+            try:
+                fd = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                             | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+            except FileExistsError:
+                continue
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(data)
+                    fh.flush()
+                    os.fchmod(fh.fileno(), mode & 0o666)
+                    os.fsync(fh.fileno())
+                if _read_at(dfd, copy) != data:
+                    raise OSError("the copy is different from the file")
+            except BaseException:
+                try:
+                    os.unlink(copy, dir_fd=dfd)
+                except OSError:
+                    pass
+                raise
+            return root.joinpath(*parts, folder, copy)
+        raise FileExistsError("too many copies in the same second")
+    finally:
+        os.close(dfd)
+
+
+def prune_backups(copy: Path, name: str, trash: Callable[[Path], object]) -> None:
+    """Tiene le ultime MAX_BACKUPS copie di `name`; le altre nel cestino. Solo
+    file con il nome dato da OllaDesk; se il cestino non va, restano."""
+    stem, ext = _backup_stem(Path(name).stem), Path(name).suffix
+    pattern = re.compile(rf"^{re.escape(stem)} \(({context.BACKUP_STAMP})\){re.escape(ext)}$")
+    try:
+        found = sorted((m.group(1), n) for n in os.listdir(copy.parent)
+                       if (m := pattern.match(n)))
+        for _stamp, n in found[:-MAX_BACKUPS]:
+            if n != copy.name and stat.S_ISREG((copy.parent / n).lstat().st_mode):
+                trash(copy.parent / n)
+    except OSError:
+        pass
 
 
 def binary_refusal(label: str, suffix: str) -> str:
@@ -856,10 +920,25 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         apply_data(s, raw, real, label, old.encode("utf-8") if old is not None else None,
                    data, kind, _diff(label, old or "", new))
 
+    # file binari già scritti in questa risposta: la copia di sicurezza è dello
+    # stato di prima della risposta, una sola volta
+    backed_up: set[Path] = set()
+
+    def back_up(root: Path, parts, real: Path, label: str, old: bytes) -> Path:
+        try:
+            return save_backup(root, parts, real.name, old, real.stat().st_mode)
+        except OSError as e:
+            raise ToolError(f"the safety copy of '{label}' could not be saved "
+                            f"({e.strerror or e}), so the file was NOT changed. Tell the "
+                            "user.") from None
+
     def apply_data(s: Shared, raw, real: Path, label: str, old: bytes | None, data: bytes,
-                   kind: str, diff: str) -> None:
+                   kind: str, diff: str, backup: bool = False) -> str:
         """Conferma e scrittura atomica di `data` al posto di `old` (None:
-        file nuovo); `diff` è ciò che l'utente vede nella scheda."""
+        file nuovo); `diff` è ciò che l'utente vede nella scheda. Con `backup`
+        prima si salva una copia di `old`: se non riesce non si scrive. Il
+        testo restituito dice al modello dov'è la copia."""
+        copy: Path | None = None
         ask(Change(kind, label, real, diff))
         again(raw, real)
         root, parts = dir_of(s, real)
@@ -881,12 +960,21 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 # il file è ancora quello del diff mostrato all'utente?
                 if now != old:
                     raise changed(label)
+                if backup and old is not None and real not in backed_up:
+                    copy = back_up(root, parts, real, label, old)
                 jr.remember(real, label, now)
                 _atomic_write_at(dfd, real.name, data)
+                if backup:
+                    backed_up.add(real)
             except OSError as e:
                 raise ToolError(f"cannot write '{label}': {e.strerror or e}") from None
             finally:
                 os.close(dfd)
+            if copy is None:
+                return ""
+            prune_backups(copy, real.name, trash_fn)
+        return (f" OllaDesk first saved a safety copy of the previous file: "
+                f"{copy.parent.name}/{copy.name}, next to it.")
 
     def write_file(args: dict) -> str:
         raw = args.get("path")
@@ -986,13 +1074,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         view = spreadsheet.preview(sheets)
         # la scheda di conferma è per l'utente: al posto del vecchio contenuto
         before = sheet_replaced() if old is not None else ""
-        apply_data(s, raw, real, label, old, data, "replace" if old is not None else "create",
-                   _diff(label, before, view))
+        note = apply_data(s, raw, real, label, old, data,
+                          "replace" if old is not None else "create",
+                          _diff(label, before, view), backup=True)
         rows = sum(len(sh["rows"]) for sh in sheets)
         verb = "Replaced" if old is not None else "Created"
         return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
                 f"{rows} rows). Formulas are saved as written: the program that opens the "
-                "file calculates them.")
+                f"file calculates them.{note}")
 
     def write_document(args: dict) -> str:
         raw = args.get("path")
@@ -1015,10 +1104,11 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         check_parent(s, real, label)
         # la scheda mostra il Markdown che diventa il documento
         before = sheet_replaced() if old is not None else ""
-        apply_data(s, raw, real, label, old, data, "replace" if old is not None else "create",
-                   _diff(label, before, document.preview(content)))
+        note = apply_data(s, raw, real, label, old, data,
+                          "replace" if old is not None else "create",
+                          _diff(label, before, document.preview(content)), backup=True)
         verb = "Replaced" if old is not None else "Created"
-        return f"{verb} {label} ({len(data) // 1024 or 1} KB) from the Markdown text."
+        return f"{verb} {label} ({len(data) // 1024 or 1} KB) from the Markdown text.{note}"
 
     def existing_binary(real: Path, label: str) -> bytes | None:
         """Contenuto di un file binario da sostituire per intero (per l'annullamento)."""

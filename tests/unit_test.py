@@ -4260,7 +4260,11 @@ def test_write_spreadsheet():
         out, err = call(path="doc/sub/conti.xlsx", sheets=[{"name": "X", "rows": [["solo"]]}],
                         header=False)
         assert not err and out.startswith("Replaced"), out
-        assert seen[-1].kind == "replace" and write_tools.sheet_replaced().strip() in seen[-1].diff
+        assert seen[-1].kind == "replace"
+        for line in write_tools.sheet_replaced().splitlines():
+            assert "-" + line in seen[-1].diff
+        # nato in questa risposta: nessuna copia di sicurezza
+        assert "safety copy" not in out and len(list((root / "sub").iterdir())) == 2
         assert (root / "sub" / "conti.xlsx").read_bytes() != before
         journal.undo([root])
         assert not (root / "sub" / "conti.xlsx").exists() and not (root / "sub").exists()
@@ -4290,6 +4294,128 @@ def test_write_spreadsheet():
     assert clean[0]["name"] == "a_b_c_" + "x" * 25 and clean[0]["rows"] == [["", "True", 3]]
     assert spreadsheet.ods_formula('=IF(A1>1,"a, b",B$2)') == 'of:=IF([.A1]>1;"a, b";[.B$2])'
     assert spreadsheet.col_name(0) == "A" and spreadsheet.col_name(27) == "AB"
+
+
+def test_write_backup():
+    """F4 (0.11): prima di sostituire un foglio o un documento OllaDesk ne salva
+    una copia accanto; senza copia non scrive."""
+    import re as _re
+
+    from olladesk import context, file_tools, tools, write_tools
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])      # serve a write_document
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        folder = root / "Copie di sicurezza"
+        root.mkdir()
+        trashed, seen = [], []
+
+        def trash(path):
+            trashed.append(path.name)
+            path.unlink()
+
+        def answer(shared=None):
+            """Una risposta nuova: registro e strumenti suoi."""
+            jr = write_tools.WriteJournal()
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                shared or [file_tools.Shared("doc", root, True)],
+                lambda ch: seen.append(ch) or True, jr, full=True, trash=trash))
+            return jr, lambda tool_, **a: tools.run_call(reg, {"name": tool_, "arguments": a})
+
+        def sheet(v):
+            return [{"name": "A", "rows": [["Voce"], [v]]}]
+        f = root / "indice.xlsx"
+        _jr, call = answer()
+        assert not call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheet("uno"))[1]
+        first = f.read_bytes()
+        os.chmod(f, 0o640)
+        jr, call = answer()
+        out, err = call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheet("due"))
+        assert not err and "saved a safety copy" in out and "Copie di sicurezza/indice (" in out, out
+        assert "copia in «Copie di sicurezza»" in seen[-1].diff
+        copies = list(folder.iterdir())
+        assert len(copies) == 1 and copies[0].read_bytes() == first
+        assert _re.fullmatch(r"indice \(\d{4}-\d\d-\d\d \d\d\.\d\d\)\.xlsx", copies[0].name)
+        assert copies[0].stat().st_mode & 0o777 == 0o640
+        # una sola copia per risposta, dello stato di prima
+        out, err = call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheet("tre"))
+        assert not err and "safety copy" not in out and len(list(folder.iterdir())) == 1
+        assert not jr.undo([root]) and f.read_bytes() == first      # la copia resta
+        assert list(folder.iterdir()) == copies
+        # la risposta dopo ne fa un'altra, anche nello stesso minuto
+        _jr, call = answer()
+        assert not call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheet("due"))[1]
+        assert len(list(folder.iterdir())) == 2
+
+        # le copie non si vedono, non si allegano, non si toccano
+        name = copies[0].name
+        shared = [file_tools.Shared("doc", root, True)]
+        files = file_tools._Files(shared)
+        assert "safety copy" in files.excluded(shared[0], ["Copie di sicurezza", name], False)
+        assert [r for r, _p in context.folder_files(root)[0]] == ["indice.xlsx"]
+        for tool_, args in (("write_spreadsheet", {"path": f"doc/Copie di sicurezza/{name}",
+                                                   "sheets": sheet("x")}),
+                            ("delete_file", {"path": f"doc/Copie di sicurezza/{name}"}),
+                            ("delete_file", {"path": "doc/Copie di sicurezza"}),
+                            ("move_file", {"source": "doc/Copie di sicurezza",
+                                           "destination": "doc/altro"})):
+            out, err = call(tool_, **args)
+            assert err and "safety copy" in out, (tool_, args, out)
+        reg = tools.ToolRegistry(file_tools.make_tools(shared))
+        out, err = tools.run_call(reg, {"name": "list_files",
+                                        "arguments": {"path": "doc/Copie di sicurezza"}})
+        assert not err and name not in out, out
+        out, err = tools.run_call(reg, {"name": "read_file",
+                                        "arguments": {"path": f"doc/Copie di sicurezza/{name}"}})
+        assert err and "safety copy" in out, out
+        # una cartella dell'utente con lo stesso nome resta visibile
+        assert not files.excluded(shared[0], ["Copie di sicurezza", "mio.xlsx"], False)
+        assert not files.excluded(shared[0], ["Altro", name], False)
+
+        # se ne tengono dieci: le più vecchie nel cestino, mai i file dell'utente
+        for n in range(12):
+            (folder / f"indice (2020-01-{n + 1:02} 10.00).xlsx").write_bytes(b"x")
+        (folder / "indice (vecchio).xlsx").write_bytes(b"x")
+        (folder / "altro (2019-01-01 10.00).xlsx").write_bytes(b"x")
+        _jr, call = answer()
+        assert not call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheet("sei"))[1]
+        assert sorted(trashed) == [f"indice (2020-01-{n:02} 10.00).xlsx" for n in range(1, 6)]
+        assert len(list(folder.iterdir())) == write_tools.MAX_BACKUPS + 2
+
+        # un documento, da un file allegato da solo: la copia sta accanto
+        d = root / "solo" / "lettera.docx"
+        d.parent.mkdir()
+        d.write_bytes(b"prima")
+        _jr, call = answer([file_tools.Shared("lettera.docx", d, False)])
+        out, err = call("write_document", path="lettera.docx", content="nuovo")
+        assert not err and "safety copy" in out, out
+        copy, = (d.parent / "Copie di sicurezza").iterdir()
+        assert copy.read_bytes() == b"prima"
+
+        # senza copia non si scrive: la cartella è un link o un file
+        for n, block in enumerate(("link", "file")):
+            sub = root / f"no{n}"
+            sub.mkdir()
+            g = sub / "a.ods"
+            g.write_bytes(b"originale")
+            if block == "link":
+                (sub / "Copie di sicurezza").symlink_to(tmp)
+            else:
+                (sub / "Copie di sicurezza").write_text("x")
+            jr, call = answer()
+            out, err = call("write_spreadsheet", path=f"doc/no{n}/a.ods", sheets=sheet("x"))
+            assert err and "NOT changed" in out and g.read_bytes() == b"originale", out
+            assert not jr
+        # un file di testo ha già il diff e l'annullamento
+        (root / "nota.txt").write_text("a\n")
+        out, err = answer()[1]("write_file", path="doc/nota.txt", content="b\n")
+        assert not err and "safety copy" not in out
+        # nome lunghissimo: la copia riesce lo stesso
+        long = root / ("è" * 122 + ".xlsx")
+        long.write_bytes(b"x")
+        out, err = answer()[1]("write_spreadsheet", path=f"doc/{long.name}", sheets=sheet("x"))
+        assert not err and "safety copy" in out, out
 
 
 def test_write_document():

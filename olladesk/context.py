@@ -371,6 +371,20 @@ def _looks_secret(name: str) -> bool:
     return any(fnmatch.fnmatchcase(low, p) for p in SECRET_NAME_PATTERNS)
 
 
+# copie di sicurezza di fogli e documenti (`write_tools`), nelle cinque lingue
+# dell'interfaccia: chi cambia lingua ritrova quelle di prima
+BACKUP_DIRS = {"it": "Copie di sicurezza", "en": "Safety copies", "fr": "Copies de sécurité",
+               "de": "Sicherungskopien", "es": "Copias de seguridad"}
+BACKUP_STAMP = r"\d{4}-\d\d-\d\d \d\d\.\d\d(?:\.\d\d(?:-\d)?)?"
+_BACKUP_NAME = re.compile(rf"^.+ \({BACKUP_STAMP}\)\.[A-Za-z0-9]+$")
+
+
+def is_backup(folder: str, name: str) -> bool:
+    """Una copia fatta da OllaDesk: si riconosce dalla cartella e dalla data nel
+    nome, così una cartella dell'utente che si chiama uguale resta visibile."""
+    return folder in BACKUP_DIRS.values() and bool(_BACKUP_NAME.match(name))
+
+
 def folder_files(root: Path, deadline: float | None = None,
                  unsupported: list[str] | None = None,
                  ) -> tuple[list[tuple[str, Path]], dict[str, int]]:
@@ -437,6 +451,9 @@ def folder_files(root: Path, deadline: float | None = None,
                 continue
             if _ignored(rel, False, rules):
                 skip(_("cartelle di dipendenze, cache o .gitignore"))
+                continue
+            if is_backup(here.name, f):
+                skip(_("copie di sicurezza"))
                 continue
             if _looks_secret(f):
                 skip(_("possibili credenziali (allegale una per una)"))

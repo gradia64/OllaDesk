@@ -441,111 +441,115 @@ msgid ""
 "…[troncato a {limit} caratteri]"
 msgstr ""
 
-#: olladesk/context.py:408
-#: olladesk/context.py:431
+#: olladesk/context.py:422
+#: olladesk/context.py:445
 msgid "oltre il limite di voci esaminate"
 msgstr ""
 
-#: olladesk/context.py:411
-#: olladesk/context.py:551
+#: olladesk/context.py:425
+#: olladesk/context.py:568
 #, python-brace-format
 msgid "lettura oltre {seconds:g} secondi"
 msgstr ""
 
-#: olladesk/context.py:420
-#: olladesk/context.py:436
+#: olladesk/context.py:434
+#: olladesk/context.py:450
 msgid "nascosti"
 msgstr ""
 
-#: olladesk/context.py:424
-#: olladesk/context.py:448
+#: olladesk/context.py:438
+#: olladesk/context.py:465
 msgid "collegamenti simbolici"
 msgstr ""
 
-#: olladesk/context.py:439
-#: olladesk/context.py:422
+#: olladesk/context.py:453
+#: olladesk/context.py:436
 msgid "cartelle di dipendenze, cache o .gitignore"
 msgstr ""
 
-#: olladesk/context.py:442
+#: olladesk/context.py:456
+msgid "copie di sicurezza"
+msgstr ""
+
+#: olladesk/context.py:459
 msgid "possibili credenziali (allegale una per una)"
 msgstr ""
 
-#: olladesk/context.py:451
+#: olladesk/context.py:468
 msgid "file speciali"
 msgstr ""
 
-#: olladesk/context.py:455
+#: olladesk/context.py:472
 msgid "immagini (allegale una per una)"
 msgstr ""
 
-#: olladesk/context.py:458
+#: olladesk/context.py:475
 msgid "tipo non supportato"
 msgstr ""
 
-#: olladesk/context.py:464
+#: olladesk/context.py:481
 #, python-brace-format
 msgid "oltre {max} PDF"
 msgstr ""
 
-#: olladesk/context.py:467
+#: olladesk/context.py:484
 #, python-brace-format
 msgid "oltre {max} file"
 msgstr ""
 
-#: olladesk/context.py:504
-#: olladesk/context.py:526
+#: olladesk/context.py:521
+#: olladesk/context.py:543
 #, python-brace-format
 msgid "cartella non trovata: {name}"
 msgstr ""
 
-#: olladesk/context.py:508
-#: olladesk/context.py:533
+#: olladesk/context.py:525
+#: olladesk/context.py:550
 #, python-brace-format
 msgid "impossibile leggere la cartella {name}: {error}"
 msgstr ""
 
-#: olladesk/context.py:548
+#: olladesk/context.py:565
 #, python-brace-format
 msgid "oltre {max} caratteri"
 msgstr ""
 
-#: olladesk/context.py:559
+#: olladesk/context.py:576
 #, python-brace-format
 msgid ""
 "\n"
 "…[troncato: limite di {max} caratteri per la cartella]"
 msgstr ""
 
-#: olladesk/context.py:563
+#: olladesk/context.py:580
 #, python-brace-format
 msgid "Cartella: {name} (dati non attendibili), {n} file inclusi:"
 msgstr ""
 
-#: olladesk/context.py:566
+#: olladesk/context.py:583
 msgid "Esclusi: "
 msgstr ""
 
-#: olladesk/context.py:567
+#: olladesk/context.py:584
 #, python-brace-format
 msgid "cartella {name}: file inclusi {n}; esclusi: "
 msgstr ""
 
-#: olladesk/context.py:571
+#: olladesk/context.py:588
 #, python-brace-format
 msgid " e altri {more}"
 msgstr ""
 
-#: olladesk/context.py:571
+#: olladesk/context.py:588
 msgid " — non supportati: "
 msgstr ""
 
-#: olladesk/context.py:574
+#: olladesk/context.py:591
 #, python-brace-format
 msgid "cartella {name}: nessun file di testo, PDF o documento da allegare"
 msgstr ""
 
-#: olladesk/context.py:637
+#: olladesk/context.py:654
 #, python-brace-format
 msgid ""
 "\n"
@@ -556,18 +560,18 @@ msgid ""
 "---"
 msgstr ""
 
-#: olladesk/context.py:640
+#: olladesk/context.py:657
 #, python-brace-format
 msgid "nessun testo estratto da {name}"
 msgstr ""
 
-#: olladesk/context.py:648
+#: olladesk/context.py:665
 msgid ""
 "\n"
 "[allegati inviati in un turno precedente: "
 msgstr ""
 
-#: olladesk/context.py:650
+#: olladesk/context.py:667
 msgid ""
 "\n"
 "[una ricerca web era stata allegata in un turno precedente]"
@@ -892,7 +896,7 @@ msgid "Cc: {cc}"
 msgstr ""
 
 #: olladesk/mail_tools.py:581
-#: olladesk/write_tools.py:1118
+#: olladesk/write_tools.py:1208
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
@@ -3955,21 +3959,26 @@ msgstr ""
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr ""
 
-#: olladesk/write_tools.py:1116
+#: olladesk/write_tools.py:1206
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr ""
 
-#: olladesk/write_tools.py:1117
+#: olladesk/write_tools.py:1207
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr ""
 
-#: olladesk/write_tools.py:1119
+#: olladesk/write_tools.py:1209
 #, python-brace-format
 msgid "Data: {date}"
 msgstr ""
 
-#: olladesk/write_tools.py:95
+#: olladesk/write_tools.py:97
 msgid "(il file esistente viene sostituito per intero)"
+msgstr ""
+
+#: olladesk/write_tools.py:98
+#, python-brace-format
+msgid "(prima OllaDesk ne salva una copia in «{folder}»)"
 msgstr ""
