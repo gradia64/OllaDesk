@@ -72,6 +72,7 @@ class MainWindow(QMainWindow):
         # conversazione visualizzata: None = pagina di benvenuto; un id non
         # ancora salvato è una conversazione nuova (nasce al primo messaggio)
         self._view_id: str | None = None
+        self._new_project = ""         # progetto in cui nascerà la chat nuova
         # chat in cui si è già avvisato che Ollama è altrove (✉, M6)
         self._mail_remote_warned: set[str] = set()
         self._calendar_remote_warned: set[str] = set()      # lo stesso per 📅
@@ -109,6 +110,7 @@ class MainWindow(QMainWindow):
         # avvio: pagina predefinita di benvenuto; le conversazioni salvate si
         # aprono solo se l'utente le sceglie dalla colonna di sinistra
         self._archive_idle_chats()
+        self.sidebar.set_projects(self.engine.projects())
         self.sidebar.set_chats(self.engine.chats(), None)
 
         self._status_timer = QTimer(self)
@@ -254,6 +256,11 @@ class MainWindow(QMainWindow):
         self.sidebar.chatRenamed.connect(self._rename_chat)
         self.sidebar.chatDeleted.connect(self._delete_chat)
         self.sidebar.chatArchived.connect(self._archive_chat)
+        self.sidebar.chatMoved.connect(self.engine.move_chat)
+        self.sidebar.projectCreated.connect(self._create_project)
+        self.sidebar.newChatInProject.connect(self._new_chat_in)
+        self.sidebar.projectRenamed.connect(self._rename_project)
+        self.sidebar.projectDeleted.connect(self._delete_project)
         self.sidebar.modelsRequested.connect(self._open_models)
         self.sidebar.companionRequested.connect(self._open_companion)
         self.sidebar.settingsRequested.connect(self.open_settings)
@@ -600,8 +607,22 @@ class MainWindow(QMainWindow):
     # durante una generazione si può navigare: la risposta continua in
     # background e si ritrova riaprendo la sua conversazione
 
+    def _set_new_project(self, project_id: str) -> None:
+        """Progetto in cui nascerà la prossima chat nuova ("" = nessuno)."""
+        name = next((p["name"] for p in self.engine.projects() if p["id"] == project_id), "")
+        self._new_project = project_id if name else ""
+        self.sidebar.set_new_chat_project(self._new_project)
+        self.chat_area.set_new_chat_project(name)
+
+    def _new_chat_in(self, project_id: str) -> None:
+        """«+» accanto a un progetto."""
+        self._new_chat()
+        self._set_new_project(project_id)
+        self.sidebar.set_chats(self.engine.chats(), None)
+
     def _new_chat(self) -> None:
         self._view_id = None
+        self._set_new_project("")
         # come all'avvio: nessun modello scelto, il selettore torna al
         # segnaposto invece di tenere quello dell'ultima chat vista
         # (senza modelli installati resta la voce «— nessun modello —»)
@@ -624,6 +645,7 @@ class MainWindow(QMainWindow):
             self.engine.delete_chat(chat_id)
             if self._view_id == chat_id:
                 self._view_id = None
+                self._set_new_project("")
                 self.chat_area.clear_messages()
                 self.chat_area.set_tools("off")
                 self.chat_area.set_mail(False)
@@ -633,6 +655,7 @@ class MainWindow(QMainWindow):
             self.chat_area.add_system_note(_("⚠ Conversazione non leggibile dal disco: rimossa dall'elenco."))
             return
         self._view_id = chat_id
+        self._set_new_project("")
         self._render_chat(chat)
         if self._viewing_active():
             self._show_partial()
@@ -663,10 +686,36 @@ class MainWindow(QMainWindow):
         self.engine.set_archived(chat_id, archived)
         self.sidebar.set_chats(self.engine.chats(), self._view_id)
 
+    def _create_project(self, name: str, chat_id: str) -> None:
+        project = self.engine.create_project(name)
+        if project is None:
+            self._project_failed()
+        elif chat_id:
+            self.engine.move_chat(chat_id, project)
+
+    def _rename_project(self, project_id: str, name: str) -> None:
+        if self.engine.rename_project(project_id, name):
+            return
+        same = config.project_name(name).casefold()
+        if any(p["name"].casefold() == same for p in self.engine.projects()):
+            QMessageBox.information(self, _("Rinomina progetto"),
+                                    _("C'è già un progetto con questo nome."))
+        else:
+            self._project_failed()
+
+    def _delete_project(self, project_id: str) -> None:
+        if not self.engine.delete_project(project_id):
+            self._project_failed()
+
+    def _project_failed(self) -> None:
+        QMessageBox.warning(self, _("Progetti"), _("Impossibile salvare i progetti su disco: "
+                                                   "spazio esaurito o permessi mancanti?"))
+
     def _delete_chat(self, chat_id: str) -> None:
         self.engine.delete_chat(chat_id)
         if self._view_id == chat_id:
             self._view_id = None
+            self._set_new_project("")
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
             self.chat_area.set_mail(False)
@@ -755,6 +804,7 @@ class MainWindow(QMainWindow):
             mail=self.chat_area.mail_active(),
             mailbox=self.chat_area.mail_account_id(),
             calendar=self.chat_area.calendar_active(),
+            project=self._new_project,
         )
 
     def _on_stop(self) -> None:
@@ -763,6 +813,9 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------- eventi del motore
 
     def _on_chats_changed(self) -> None:
+        self.sidebar.set_projects(self.engine.projects())
+        if self._new_project:
+            self._set_new_project(self._new_project)    # rinominato o eliminato intanto
         self.sidebar.set_chats(self.engine.chats(), self._view_id)
 
     def _on_chat_deleted(self, chat_id: str) -> None:
@@ -770,6 +823,7 @@ class MainWindow(QMainWindow):
         # che non esiste più
         if self._view_id == chat_id:
             self._view_id = None
+            self._set_new_project("")
             self.chat_area.clear_messages()
             self.chat_area.set_tools("off")
             self.chat_area.set_mail(False)

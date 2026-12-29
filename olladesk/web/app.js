@@ -170,6 +170,12 @@ $("pair-form").addEventListener("submit", (ev) => {
 
 let listActive = null;     // conversazione che sta rispondendo (elenco)
 let listTimer = null;
+let listProject = "";      // progetto aperto nell'elenco ("" = elenco principale)
+let listWanted = 0;        // aperture dell'elenco: vale solo l'ultima
+let projectOf = {};        // conversazione → progetto, per il pallino sulla cartella
+let chatProject = "";      // progetto della conversazione aperta: lì torna ‹
+
+const projectHash = (id) => (id ? "#/p/" + encodeURIComponent(id) : "");
 
 function chatLink(c) {
   const a = el("a");
@@ -184,15 +190,38 @@ function chatLink(c) {
   return li;
 }
 
+function projectLink(p) {
+  const a = el("a");
+  a.href = projectHash(p.id);
+  a.dataset.project = p.id;
+  const t = el("span", "t", "📁 " + p.name);
+  t.prepend(el("span", "badge", "● "));
+  a.append(t, el("span", "m", String(p.count)));
+  const li = el("li");
+  li.append(a);
+  return li;
+}
+
 function renderList(data) {
+  const open = data.projects.find((p) => p.id === listProject);
+  if (listProject && !open) {
+    // progetto eliminato sul PC: le sue chat sono nell'elenco principale
+    listProject = "";
+    history.replaceState(null, "", location.pathname);
+  }
+  showListBar(open);
+  projectOf = Object.fromEntries(data.chats.map((c) => [c.id, c.project]));
   // le archiviate in fondo, in un riquadro chiuso: fuori dall'elenco, non perse
-  const main = data.chats.filter((c) => !c.archived);
-  const archived = data.chats.filter((c) => c.archived);
+  const main = data.chats.filter((c) => !c.archived && c.project === listProject);
+  const archived = open ? [] : data.chats.filter((c) => c.archived);
+  $("project-list").replaceChildren(...(open ? [] : data.projects.map(projectLink)));
+  $("project-list").hidden = Boolean(open) || data.projects.length === 0;
+  $("project-empty").hidden = !open || main.length > 0;
   $("chat-list").replaceChildren(...main.map(chatLink));
   $("archive-list").replaceChildren(...archived.map(chatLink));
   $("archive-sum").textContent = trf("🗄 Archivio ({n})", { n: archived.length });
   $("archive").hidden = archived.length === 0;
-  $("list-empty").hidden = data.chats.length > 0;
+  $("list-empty").hidden = data.chats.length > 0 || data.projects.length > 0;
   listActive = data.active;
   markActive();
 }
@@ -202,12 +231,29 @@ function markActive() {
   for (const a of document.querySelectorAll("#chat-list a, #archive-list a")) {
     a.classList.toggle("active", a.dataset.id === listActive);
   }
+  const project = (listActive && projectOf[listActive]) || null;
+  for (const a of document.querySelectorAll("#project-list a")) {
+    a.classList.toggle("active", a.dataset.project === project);
+  }
 }
 
-async function showList() {
+// barra in alto dell'elenco: in un progetto il suo nome e ‹; lì ＋ crea la
+// chat nel progetto
+function showListBar(project) {
+  $("title").textContent = project ? project.name : "OllaDesk";
+  $("back").hidden = !project;
+  $("models-btn").hidden = Boolean(project);
+}
+
+async function showList(project) {
+  const here = viewNow;
+  const want = ++listWanted;
   const data = await api("/api/chats");
-  renderList(data);
+  // aperta un'altra vista, o un altro elenco, prima della risposta
+  if (here !== viewNow || want !== listWanted) return;
+  listProject = project;
   show("list");
+  renderList(data);
   openListStream(data.seq);
 }
 
@@ -535,6 +581,7 @@ function openStream(id, after, noticesAfter) {
         const me = d.chats.find((c) => c.id === currentId);
         if (me) {
           $("title").textContent = me.title || tr("Conversazione");   // rinominata
+          chatProject = me.project;            // spostata in un altro progetto
           setArchived(me.archived === true);   // archiviata o ripristinata dal PC
         } else if (d.active !== currentId) chatGone();
       } catch (e) { /* riprova al prossimo evento */ }
@@ -910,6 +957,7 @@ async function showChat(id) {
   activeHere = false;
   currentId = id;
   $("title").textContent = chat.title || tr("Conversazione");
+  chatProject = chat.project;
   setArchived(chat.archived === true);
   $("chat-model").textContent = chat.model || "";
   $("messages").replaceChildren(...chat.messages.map(renderMessage));
@@ -932,17 +980,19 @@ async function showChat(id) {
   scrollToEnd();
 }
 
-async function showNewChat() {
+async function showNewChat(projectId) {
   closeStream();
   clearAtts();
   const here = viewNow;
-  await loadModels(null);
+  const [data] = await Promise.all([projectId ? api("/api/chats") : null, loadModels(null)]);
   if (here !== viewNow) return;
+  const project = data && data.projects.find((p) => p.id === projectId);
   viewNow++;
   activeHere = false;
   currentId = null;
+  chatProject = project ? project.id : "";
   $("title").textContent = tr("Nuova conversazione");
-  $("chat-model").textContent = "";
+  $("chat-model").textContent = project ? "📁 " + project.name : "";
   $("messages").replaceChildren();
   renderShared(null);
   show("chat");
@@ -964,6 +1014,7 @@ async function send() {
   // conversazione, e il messaggio resta di questa
   const here = viewNow;
   const chatId = currentId;
+  const project = chatProject;
   const model = $("model").value;
   const web = webOn();
   const think = thinkOn();
@@ -974,7 +1025,7 @@ async function send() {
     const wanted = levelWanted.get(model);
     // livello non salvato: l'avviso c'è già, e il testo resta da inviare
     if (wanted && !(await wanted.saved)) return;
-    const res = await post("/api/send", { chat_id: chatId, text, model, think, web, attachments: ids });
+    const res = await post("/api/send", { chat_id: chatId, text, model, think, web, project, attachments: ids });
     // quello che si è scritto intanto (anche in un'altra chat) non si tocca
     if ($("input").value.trim() === text) {
       $("input").value = "";
@@ -1115,11 +1166,13 @@ async function route() {
     return;
   }
   const m = location.hash.match(/^#\/c\/(.+)$/);
+  const p = location.hash.match(/^#\/p\/(.+)$/);
+  const n = location.hash.match(/^#\/new(?:\/(.+))?$/);
   try {
     if (m) await showChat(decodeURIComponent(m[1]));
-    else if (location.hash === "#/new") await showNewChat();
+    else if (n) await showNewChat(n[1] ? decodeURIComponent(n[1]) : "");
     else if (location.hash === "#/models") await showModels();
-    else await showList();
+    else await showList(p ? decodeURIComponent(p[1]) : "");
   } catch (e) {
     if (e instanceof Unauthorized) {
       show("pair");
@@ -1188,13 +1241,15 @@ $("m-delete").addEventListener("click", async () => {
   } catch (e) {
     if (e.status !== 404) { addNote(e.message, true); return; }
   }
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + projectHash(chatProject));
   route();
 });
 
-$("back").addEventListener("click", () => { location.hash = ""; });
+$("back").addEventListener("click", () => { location.hash = inChat ? projectHash(chatProject) : ""; });
 $("models-btn").addEventListener("click", () => { location.hash = "#/models"; });
-$("new-chat").addEventListener("click", () => { location.hash = "#/new"; });
+$("new-chat").addEventListener("click", () => {
+  location.hash = "#/new" + (listProject ? "/" + encodeURIComponent(listProject) : "");
+});
 $("refresh").addEventListener("click", route);
 window.addEventListener("hashchange", route);
 

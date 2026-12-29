@@ -822,6 +822,43 @@ def test_archive_flag_in_file_and_index():
         assert config.set_chat_archived("nessuna", True) is False
 
 
+def test_projects_storage():
+    """G1: progetti in projects.json, appartenenza nel file della chat."""
+    from olladesk import config
+    with _isolated_config():
+        assert config.load_projects() == []
+        assert config.project_name("  Fatture\n 2026\u202e ") == "Fatture 2026"
+        assert len(config.project_name("x" * 500)) == config.MAX_PROJECT_NAME
+        assert config.save_projects([{"id": "p1", "name": "Fatture", "created": 5}])
+        path = config.config_dir() / "projects.json"
+        path.write_text(json.dumps([{"id": "p1", "name": "Fatture", "altro": 1}, "x", {"id": "../a", "name": "b"},
+                                    {"id": "p2", "name": " "}, {"id": "p1", "name": "doppio"}, {"id": 3}]))
+        assert config.load_projects() == [{"id": "p1", "name": "Fatture", "altro": 1, "created": 0}]
+        # file rovinato: nessun progetto, ma il contenuto resta in una copia
+        path.write_text("[{rotto")
+        assert config.load_projects() == [] and config.save_projects([])
+        assert path.with_suffix(".json.bak").read_text() == "[{rotto"
+
+        for i, cid in enumerate(("c1", "c2")):
+            config.save_chat({"id": cid, "title": cid, "updated": i, "messages": []})
+        assert config.set_chat_project("c1", "p1") and not config.set_chat_project("nessuna", "p1")
+        want = {"c1": "p1", "c2": ""}
+
+        def index():
+            return {c["id"]: c["project"] for c in config.load_chats()}
+        assert index() == want and config.load_chat("c1")["updated"] == 0
+        ix = config.chats_dir() / "index.json"
+        ix.unlink()
+        assert index() == want
+        # indice scritto da una versione senza progetti: si rilegge dalle chat
+        ix.write_text(json.dumps([{k: v for k, v in e.items() if k != "project"}
+                                  for e in json.loads(ix.read_text())]))
+        assert index() == want and all("project" in e for e in json.loads(ix.read_text()))
+        assert config.set_chat_project("c1", "") and "project" not in config.load_chat("c1")
+        config.save_chat({"id": "c3", "project": ["x"], "messages": []})
+        assert index()["c3"] == ""
+
+
 def test_index_rebuilt_when_corrupt_or_missing():
     from olladesk import config
     with _isolated_config():
@@ -3493,6 +3530,115 @@ def test_sidebar_date_groups_and_search():
     assert sb.chat_ids() == [] and sb.list.item(0).text() == "Nessun risultato"
     sb.search.clear()
     assert sb.chat_ids() == ["a", "b", "c"]
+    sb.deleteLater()
+
+
+def test_sidebar_projects():
+    """G1: progetti sopra le chat, aperti e chiusi, ricerca, archivio, menu."""
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QMenu, QToolButton
+    from olladesk.widgets import sidebar
+    app = QApplication.instance() or QApplication([])
+    sb = sidebar.ChatSidebar()
+    sb.resize(248, 600)
+    sb.show()
+    t = time.time()
+    chats = [{"id": "a", "title": "Bollette gas", "updated": t, "project": "p1"},
+             {"id": "b", "title": "Ricetta", "updated": t - 5, "project": ""},
+             {"id": "c", "title": "Vecchia", "updated": t - 9, "project": "p1", "archived": True},
+             {"id": "d", "title": "Orfana", "updated": t - 7, "project": "sparito"}]
+    projects = [{"id": "p1", "name": "Fatture e ricevute del condominio 2026 MMMM", "count": 1},
+                {"id": "p2", "name": "Viaggi & altro", "count": 0}]
+    sb.set_projects(projects)
+    sb.set_chats(chats, None)
+    app.processEvents()
+
+    def row(pid):
+        return next(sb.list.item(i) for i in range(sb.list.count())
+                    if sb.list.item(i).data(sidebar.PROJECT_ROLE) == pid)
+
+    def texts():
+        return [sb.list.item(i).text().strip() for i in range(sb.list.count())]
+    # chiusi: prima i progetti, poi le chat; un progetto sparito non nasconde la chat
+    assert texts()[0] == "Progetti" and texts()[3] == "Oggi", texts()
+    assert sb.chat_ids() == ["b", "d"]
+    assert row("p1").text().endswith("…  (1)"), row("p1").text()
+    assert row("p1").toolTip() == projects[0]["name"]
+    width = sb.list.fontMetrics().horizontalAdvance(row("p1").text()) + sidebar.FOLDER_ICON_W + sidebar.ADD_BTN_W
+    assert width <= sb.list.viewport().width() and sb.list.horizontalScrollBar().maximum() == 0
+    picked = []
+    sb.chatSelected.connect(picked.append)
+    # clic veri: sul nome si apre, sul «+» si chiede una chat nuova lì
+    asked = []
+    sb.newChatInProject.connect(asked.append)
+
+    def click(pid, dx):
+        r = sb.list.visualItemRect(row(pid))
+        target = sb.list.viewport()
+        at = QPoint(r.left() + dx if dx > 0 else r.right() + dx, r.center().y())
+        w = target.childAt(at) or target
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        for kind, held in ((QEvent.Type.MouseButtonPress, left), (QEvent.Type.MouseButtonRelease, none)):
+            app.sendEvent(w, QMouseEvent(kind, QPointF(w.mapFrom(target, at)),
+                                         QPointF(target.mapToGlobal(at)), left, held,
+                                         Qt.KeyboardModifier.NoModifier))
+        app.processEvents()
+    plus = sb.list.itemWidget(row("p1")).findChild(QToolButton)
+    assert "Fatture e ricevute" in plus.toolTip()
+    click("p1", -16)
+    assert asked == ["p1"] and sb.chat_ids() == ["b", "d"], (asked, sb.chat_ids())
+    sb.set_new_chat_project("p2")
+    sb.set_chats(chats, None)
+    assert sb.list.currentItem() is row("p2") and "Nessuna conversazione" in texts()
+    sb.set_new_chat_project("")
+    click("p2", 40)
+    assert asked == ["p1"] and "Nessuna conversazione" not in texts() and sb.list.currentItem() is None
+    click("p1", 40)
+    assert sb.chat_ids() == ["a", "b", "d"] and not picked
+    sb._on_clicked(row("p2"))
+    assert "Nessuna conversazione" in texts()
+    sb._on_clicked(row("p1"))
+    sb._on_clicked(row("p2"))
+    assert sb.chat_ids() == ["b", "d"]
+    # la chat aperta si vede, ma il suo progetto si può richiudere
+    sb.set_chats(chats, "a")
+    assert sb.chat_ids() == ["a", "b", "d"] and sb.list.currentItem().data(256) == "a"
+    sb._on_clicked(row("p1"))
+    sb.set_chats(chats, "a")
+    assert sb.chat_ids() == ["b", "d"]
+    # ricerca: per titolo dentro i progetti, o per nome del progetto
+    sb.search.setText("gas")
+    assert sb.chat_ids() == ["a"] and texts()[:2] == ["Progetti", row("p1").text()]
+    sb.search.setText("ricetta")
+    assert sb.chat_ids() == ["b"] and "Progetti" not in texts()
+    sb.search.setText("CONDOMINIO")
+    assert sb.chat_ids() == ["a"]
+    sb.search.setText("niente")
+    assert texts() == ["Nessun risultato"]
+    sb.search.clear()
+    sb.archive_btn.click()
+    assert sb.chat_ids() == ["c"] and "Progetti" not in texts()
+    sb.archive_btn.click()
+    # menu «Sposta in un progetto»
+    moved, created = [], []
+    sb.chatMoved.connect(lambda c, p: moved.append((c, p)))
+    sb.projectCreated.connect(lambda n, c: created.append((n, c)))
+    sb._ask_name = lambda *_a: "Nuovo"
+    menu = QMenu()
+    acts = {a.text(): a for a in sb._move_menu(menu, "a").actions()}
+    assert not acts[projects[0]["name"]].isEnabled() and "Viaggi && altro" in acts
+    acts["Viaggi && altro"].trigger()
+    acts["Togli dal progetto"].trigger()
+    acts["Nuovo progetto…"].trigger()
+    assert moved == [("a", "p2"), ("a", "")] and created == [("Nuovo", "a")]
+    assert "Togli dal progetto" not in [a.text() for a in sb._move_menu(menu, "b").actions()]
+    # solo progetti, nessuna chat
+    sb.set_projects(projects[1:])
+    sb.set_chats([], None)
+    assert texts() == ["Progetti", "Viaggi & altro  (0)"]
     sb.deleteLater()
 
 

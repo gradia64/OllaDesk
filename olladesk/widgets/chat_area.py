@@ -525,7 +525,16 @@ class ChatArea(QWidget):
         lay.addWidget(title)
         lay.addSpacing(6)
         lay.addWidget(sub)
-        lay.addSpacing(22)
+        # chat nuova creata dentro un progetto: si vede prima di scrivere
+        self.project_label = QLabel(w)
+        self.project_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.project_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self.project_label.setWordWrap(True)
+        self.project_label.setStyleSheet("font-weight: 600;")
+        self.project_label.hide()
+        lay.addSpacing(10)
+        lay.addWidget(self.project_label)
+        lay.addSpacing(12)
 
         # pulsanti degli esempi: il testo cambia (refresh_suggestions), i
         # pulsanti restano
@@ -541,6 +550,12 @@ class ChatArea(QWidget):
         self.refresh_suggestions()
         lay.addStretch(3)
         return w
+
+    def set_new_chat_project(self, name: str) -> None:
+        """Progetto in cui nascerà la chat nuova ("" = nessuno)."""
+        self.project_label.setText(
+            "📁 " + _("Nuova chat nel progetto «{name}»").format(name=name) if name else "")
+        self.project_label.setVisible(bool(name))
 
     def set_suggestions_visible(self, visible: bool) -> None:
         """Esempi della pagina iniziale mostrati o no (Impostazioni)."""

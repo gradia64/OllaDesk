@@ -296,6 +296,59 @@ assert wait_until(lambda: not win.sidebar.showing_archive() and "chat_a" in side
 assert "archived" not in config.load_chat("chat_a")
 print("6. archivio dal telefono, PC aggiornato OK")
 
+# ------------------------------- 6b. progetti (G1): si vedono dal telefono
+
+win.sidebar.projectCreated.emit("Fatture", "chat_a")
+pid = engine.projects()[0]["id"]
+st, data = h.get_json("/api/chats", TOKEN)
+assert st == 200 and [(p["id"], p["name"], p["count"]) for p in data["projects"]] == [(pid, "Fatture", 1)]
+assert next(c for c in data["chats"] if c["id"] == "chat_a")["project"] == pid
+assert all(c["project"] == "" for c in data["chats"] if c["id"] != "chat_a")
+assert h.get_json("/api/chats/chat_a", TOKEN)[1]["project"] == pid
+win._open_chat("chat_a")
+assert "chat_a" in sidebar_ids()
+win.sidebar.projectDeleted.emit(pid)
+st, data = h.get_json("/api/chats", TOKEN)
+assert data["projects"] == [] and all(c["project"] == "" for c in data["chats"])
+assert h.get_json("/api/chats/chat_a", TOKEN)[1]["project"] == "" and "chat_a" in sidebar_ids()
+# «+» accanto a un progetto: la chat nuova nasce lì; se il progetto sparisce
+# prima dell'invio, o si apre un'altra chat, nasce nell'elenco generale
+pid = engine.create_project("Viaggi")
+label = win.chat_area.project_label
+
+
+def new_from_pc(text):
+    win.chat_area.input.setPlainText(text)
+    win.chat_area._emit_send()
+    assert wait_until(lambda: win._view_id and not engine.busy())
+    return config.load_chat(win._view_id).get("project", "")
+
+
+model_at = max(win.model_combo.findData("finto"), 0)
+win.sidebar.newChatInProject.emit(pid)
+assert win._view_id is None and "Viaggi" in label.text() and not label.isHidden()
+engine.rename_project(pid, "Vacanze")
+assert "Vacanze" in label.text()
+win.model_combo.setCurrentIndex(model_at)
+assert new_from_pc("volo") == pid and win._view_id in sidebar_ids()
+win._new_chat()
+assert label.isHidden()
+win.model_combo.setCurrentIndex(model_at)
+assert new_from_pc("altro") == ""
+win.sidebar.newChatInProject.emit(pid)
+win._open_chat("chat_a")
+assert win._new_project == "" and label.isHidden()
+st, res = h.post_json("/api/send", {"text": "dal telefono", "model": "finto", "project": pid}, TOKEN)
+assert st == 200 and wait_until(lambda: not engine.busy()), res
+assert config.load_chat(res["chat_id"])["project"] == pid
+for bad in ("../x", ["p"], 3):
+    assert h.post_json("/api/send", {"text": "x", "model": "finto", "project": bad}, TOKEN)[0] == 400
+win.sidebar.newChatInProject.emit(pid)
+engine.delete_project(pid)
+assert win._new_project == "" and label.isHidden()
+win._open_chat("chat_a")
+print("6b. progetti sul PC e sul telefono OK")
+
 # ------------------------------- 7. livello degli strumenti (T2, 0.5 W1)
 
 from olladesk import tools as tools_mod  # noqa: E402

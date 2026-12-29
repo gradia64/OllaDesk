@@ -154,6 +154,11 @@ main {
 
 .list .m { font-size: 13px; color: var(--muted); }
 
+/* progetti: sopra le altre conversazioni, con il numero di chat */
+#project-list { margin-bottom: 14px; }
+#project-list a { display: flex; align-items: baseline; gap: 8px; }
+#project-list .t { flex: 1; min-width: 0; font-weight: 600; }
+
 /* conversazioni archiviate: in fondo all'elenco, chiuse */
 details.archive { margin-top: 14px; }
 details.archive summary { cursor: pointer; padding: 8px 4px; color: var(--muted); }

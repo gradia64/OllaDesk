@@ -68,9 +68,17 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   days, Older) and a search field (Ctrl+K) filters the titles, ignoring case
   and accents, in the archive too. Long titles are shortened with "…" to the
   actual column width.
+- **Projects**: conversations on the same topic go into a folder at the top of
+  the sidebar, above the others. Create one with 📁+ next to "New chat" or from a
+  chat (right-click → "Move to a project"), start a new chat in it
+  with the + next to its name, rename or delete it with a right-click: deleting a project does not delete its chats, which go back to the
+  list. Search also finds the chats inside projects and shows which one they are
+  in. The chats of a project do not read each other, and moving one changes
+  neither its permissions nor its folders. On the phone the projects are at the
+  top of the list: ＋ inside a project starts a chat in it, the rest is done on the PC.
 - **Conversation archive** (right-click → "Archive"): the chat leaves the
-  list without being deleted and is found again via "🗄 N" next to "New
-  chat", at the top of the sidebar, from which it can be opened or restored. Writing a
+  list without being deleted and is found again via "🗄 N" next to the
+  search field, at the top of the sidebar, from which it can be opened or restored. Writing a
   new message in an archived chat brings it back into the list. Optional
   automatic archiving on startup of chats with no messages for a given number
   of days (Settings → General, off by default).
@@ -589,6 +597,7 @@ Everything is saved in `$XDG_CONFIG_HOME/olladesk` (by default
 | `settings.json` | GUI settings (the API key and the mail password travel in KDE's keyring, if available) |
 | `model_params.json` | Parameter profiles per model |
 | `chats/index.json` | Conversation index (metadata only) |
+| `projects.json` | Projects (id and name); which project a chat belongs to is in the chat file |
 | `chats/<id>.json` | One conversation per file: saving a message doesn't rewrite the archive |
 | `attachments/` | Images pasted from the clipboard (private folder, permissions 700) |
 

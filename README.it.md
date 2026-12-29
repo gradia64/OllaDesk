@@ -71,9 +71,18 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   (Ctrl+K) filtra i titoli, senza distinguere maiuscole e accenti, anche
   nell'archivio. I titoli lunghi si accorciano con «…» alla larghezza reale
   della colonna.
+- **Progetti**: le conversazioni sullo stesso argomento stanno in una cartella in
+  cima alla barra laterale, sopra le altre. Si crea con 📁+ accanto a «Nuova
+  chat» o da una chat (tasto destro → «Sposta in un progetto»), una
+  chat nuova si apre lì dentro con il + accanto al nome, e il progetto si rinomina o si
+  elimina con il tasto destro: eliminare un progetto non elimina le sue chat, che
+  tornano nell'elenco. La ricerca trova anche le chat nei progetti e mostra in
+  quale sono. Le chat di un progetto non si leggono tra loro, e spostarne una non
+  ne cambia i permessi né le cartelle. Sul telefono i progetti stanno in cima
+  all'elenco: ＋ dentro un progetto crea lì la chat, il resto si fa dal PC.
 - **Archivio delle conversazioni** (tasto destro → «Archivia»): la chat esce
-  dall'elenco senza essere eliminata e si ritrova con «🗄 N» accanto a «Nuova
-  chat», in cima alla barra laterale, da cui si apre o si ripristina. Scrivere un
+  dall'elenco senza essere eliminata e si ritrova con «🗄 N» accanto al campo
+  di ricerca, in cima alla barra laterale, da cui si apre o si ripristina. Scrivere un
   nuovo messaggio in una chat archiviata la riporta nell'elenco. Facoltativa
   l'archiviazione automatica all'avvio delle chat senza messaggi da un certo
   numero di giorni (Impostazioni → Generale, spenta di default).
@@ -608,6 +617,7 @@ Tutto è salvato in `$XDG_CONFIG_HOME/olladesk` (di default
 | `settings.json`     | Impostazioni della GUI (la chiave API e la password della posta viaggiano nel portachiavi di KDE, se disponibile) |
 | `model_params.json` | Profili di parametri per modello   |
 | `chats/index.json`  | Indice delle conversazioni (solo metadati) |
+| `projects.json`     | Progetti (id e nome); a quale progetto appartiene una chat sta nel file della chat |
 | `chats/<id>.json`   | Una conversazione per file: salvare un messaggio non riscrive l'archivio |
 | `attachments/`      | Immagini incollate dagli appunti (cartella privata, permessi 700) |
 

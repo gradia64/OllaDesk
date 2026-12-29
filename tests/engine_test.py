@@ -387,6 +387,48 @@ for c in list(engine.chats()):
 assert not any(c["archived"] for c in engine.chats())
 print("8a. archivio: flag, ripresa, archiviazione automatica OK")
 
+# progetti (G1): la chat in memoria e il file restano allineati, i permessi e
+# la data non cambiano, eliminare un progetto non elimina le chat
+def project(chat_id):
+    return next(c for c in engine.chats() if c["id"] == chat_id)["project"]
+
+
+before = dict(engine.chat(cid))
+on_disk = next(c["id"] for c in engine.chats() if c["id"] != cid)
+engine._cache.pop(on_disk, None)
+p1 = engine.create_project("  Fatture ")
+p2 = engine.create_project("Viaggi")
+assert p1 and p2 and engine.create_project("fatture") == p1 and engine.create_project("  ") is None
+assert engine.move_chat(cid, p1) and engine.move_chat(on_disk, p1)
+assert not engine.move_chat(cid, "nessuno") and project(cid) == project(on_disk) == p1
+assert config.load_chat(cid)["project"] == config.load_chat(on_disk)["project"] == p1
+after = dict(engine.chat(cid))
+assert after.pop("project") == p1 and after == before
+engine.send(cid, "ancora", "finto")
+assert wait_until(lambda: not engine.busy())
+assert project(cid) == p1 and config.load_chat(cid)["project"] == p1
+assert [(p["name"], p["count"]) for p in engine.projects()][0] in (("Fatture", 2), ("Viaggi", 0))
+engine.set_archived(on_disk, True)
+assert {p["name"]: p["count"] for p in engine.projects()} == {"Fatture": 1, "Viaggi": 0}
+engine.set_archived(on_disk, False)
+# una chat nuova può nascere in un progetto; su una che c'è già non conta
+born = engine.send(None, "nel progetto", "finto", project=p2)
+assert wait_until(lambda: not engine.busy())
+assert project(born) == p2 == config.load_chat(born)["project"]
+engine.send(born, "ancora", "finto", project=p1)
+assert wait_until(lambda: not engine.busy()) and project(born) == p2
+lost = engine.send(None, "progetto sparito", "finto", project="sparito")
+assert wait_until(lambda: not engine.busy())
+assert project(lost) == "" and "project" not in config.load_chat(lost)
+assert not engine.rename_project(p1, "VIAGGI") and not engine.rename_project("nessuno", "x")
+assert engine.rename_project(p1, "Ricevute") and engine.rename_project(p1, "ricevute")
+assert {p["name"] for p in config.load_projects()} == {"ricevute", "Viaggi"}
+n = len(engine.chats())
+assert engine.delete_project(p1) and engine.delete_project(p2) and engine.projects() == []
+assert len(engine.chats()) == n and project(cid) == project(on_disk) == ""
+assert "project" not in config.load_chat(cid) and "project" not in config.load_chat(on_disk)
+print("8a2. progetti: creazione, spostamento, eliminazione senza perdere chat OK")
+
 # cartella come contesto: un solo allegato, espanso nel testo per Ollama
 folder = os.path.join(tempfile.mkdtemp(), "progetto")
 os.makedirs(os.path.join(folder, "src"))

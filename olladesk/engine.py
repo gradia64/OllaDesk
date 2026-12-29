@@ -170,6 +170,7 @@ class ChatEngine(QObject):
         super().__init__(parent)
         self.settings = settings
         self._chats: list[dict] = config.load_chats()
+        self._projects: list[dict] = config.load_projects()
         self._cache: dict[str, dict] = {}     # conversazioni già caricate
         self._workers = WorkerRegistry()
         self._worker: ChatWorker | None = None
@@ -761,9 +762,7 @@ class ChatEngine(QObject):
                   'esaurito o permessi mancanti?'),
             )
         # tiene allineato l'elenco in memoria (ordine e titolo nella sidebar)
-        entry = {"id": chat["id"], "title": chat.get("title", _("Conversazione")),
-                 "model": chat.get("model", ""), "updated": chat.get("updated", 0),
-                 "archived": chat.get("archived") is True}
+        entry = config.index_entry(chat)
         self._chats = [e for e in self._chats if e["id"] != chat["id"]] + [entry]
         self.chats_changed.emit()
 
@@ -794,6 +793,83 @@ class ChatEngine(QObject):
             config.set_chat_archived(chat_id, archived)
         self._chats = config.load_chats()
         self.chats_changed.emit()
+
+    # -- progetti: raggruppano le chat, che non si leggono tra loro
+
+    def projects(self) -> list[dict]:
+        """Progetti dal più recente per attività: {"id", "name", "count",
+        "updated"}, dove `count` sono le chat fuori dall'archivio."""
+        out = []
+        for p in self._projects:
+            chats = [c for c in self._chats if c.get("project") == p["id"]]
+            out.append({"id": p["id"], "name": p["name"],
+                        "count": sum(not c.get("archived") for c in chats),
+                        "updated": max([c.get("updated", 0) for c in chats] or [p["created"]])})
+        return sorted(out, key=lambda p: p["updated"], reverse=True)
+
+    def _project_named(self, name: str) -> dict | None:
+        return next((p for p in self._projects if p["name"].casefold() == name.casefold()), None)
+
+    def _store_projects(self, projects: list[dict]) -> bool:
+        if not config.save_projects(projects):
+            return False
+        self._projects = projects
+        self.chats_changed.emit()
+        return True
+
+    def create_project(self, name: str) -> str | None:
+        """Id del progetto nuovo, o di quello che ha già questo nome; None se il
+        nome è vuoto o il salvataggio fallisce."""
+        name = config.project_name(name)
+        if not name:
+            return None
+        same = self._project_named(name)
+        if same is not None:
+            return same["id"]
+        new = {"id": config.new_chat_id(), "name": name, "created": config.now()}
+        return new["id"] if self._store_projects([*self._projects, new]) else None
+
+    def rename_project(self, project_id: str, name: str) -> bool:
+        """False se il nome è vuoto o di un altro progetto, o non si salva."""
+        name = config.project_name(name)
+        same = self._project_named(name)
+        if not name or (same is not None and same["id"] != project_id) \
+                or not any(p["id"] == project_id for p in self._projects):
+            return False
+        return self._store_projects([{**p, "name": name} if p["id"] == project_id else p
+                                     for p in self._projects])
+
+    def delete_project(self, project_id: str) -> bool:
+        """Elimina il progetto; le sue chat tornano nell'elenco, nessuna si perde."""
+        if not self._store_projects([p for p in self._projects if p["id"] != project_id]):
+            return False
+        for chat_id in [c["id"] for c in self._chats if c.get("project") == project_id]:
+            self._set_project(chat_id, "")
+        self._chats = config.load_chats()
+        self.chats_changed.emit()
+        return True
+
+    def move_chat(self, chat_id: str, project_id: str) -> bool:
+        """Mette una chat in un progetto, o fuori con "". Permessi, cartelle e
+        data della chat non cambiano."""
+        if project_id and not any(p["id"] == project_id for p in self._projects):
+            return False
+        self._set_project(chat_id, project_id)
+        self._chats = config.load_chats()
+        self.chats_changed.emit()
+        return True
+
+    def _set_project(self, chat_id: str, project_id: str) -> None:
+        cached = self._cache.get(chat_id)
+        if cached is None:
+            config.set_chat_project(chat_id, project_id)
+            return
+        # come per rename_chat: vale la copia in memoria
+        if project_id:
+            cached["project"] = project_id
+        else:
+            cached.pop("project", None)
+        self._persist(cached)
 
     def archive_idle(self, days: int, now: float | None = None) -> int:
         """Archivia le conversazioni senza messaggi da `days` giorni; quante."""
@@ -1143,7 +1219,8 @@ class ChatEngine(QObject):
     def send(self, chat_id: str | None, text: str, model: str, *,
              attachments=(), web: bool = False, think: bool = True,
              tools: bool | str | None = None, mail: bool | None = None,
-             mailbox: str | None = None, calendar: bool | None = None) -> str | None:
+             mailbox: str | None = None, calendar: bool | None = None,
+             project: str = "") -> str | None:
         """Aggiunge un messaggio utente e avvia la risposta.
 
         `chat_id` è una conversazione esistente o un id nuovo (`new_chat_id`):
@@ -1161,6 +1238,9 @@ class ChatEngine(QObject):
         configurato (`mail_available`). `mailbox` è l'id della casella scelta
         per la chat ("" o None: quella salvata; se non c'è, la predefinita,
         che dalla prima risposta con la posta resta quella della chat).
+
+        `project` è il progetto in cui nasce una conversazione nuova; su una
+        che c'è già non conta (si sposta con `move_chat`).
         """
         if self.busy() or self._closed or self.send_refusal(model):
             return None
@@ -1210,6 +1290,7 @@ class ChatEngine(QObject):
             "mail_account": mailbox,
             "calendar": calendar,
             "web_tool": web_tool,
+            "project": project,
         }
         self._active_id = chat_id
         pre_search = web and not web_tool
@@ -1319,6 +1400,8 @@ class ChatEngine(QObject):
                 "updated": config.now(),
                 "messages": [],
             }
+            if any(x["id"] == p.get("project") for x in self._projects):
+                chat["project"] = p["project"]
             self._cache[chat_id] = chat
 
         ts = config.now()

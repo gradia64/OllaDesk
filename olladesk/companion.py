@@ -340,13 +340,16 @@ def chat_index(engine, hub) -> dict:
     `seq` è l'ultimo evento già compreso: lo stream globale riparte da lì.
     `active` è la conversazione che sta rispondendo, se c'è.
     """
+    projects = engine.projects()
+    known = {p["id"] for p in projects}
     items = [
         {"id": c["id"], "title": c.get("title", ""), "model": c.get("model", ""),
-         "updated": c.get("updated", 0), "archived": c.get("archived") is True}
+         "updated": c.get("updated", 0), "archived": c.get("archived") is True,
+         "project": c.get("project") if c.get("project") in known else ""}
         for c in engine.chats()
     ]
     items.sort(key=lambda c: c["updated"], reverse=True)
-    return {"chats": items, "seq": hub.seq(),
+    return {"chats": items, "projects": projects, "seq": hub.seq(),
             "active": engine.active_chat_id() if engine.busy() else None}
 
 
@@ -365,6 +368,8 @@ def chat_snapshot(engine, hub, chat_id: str) -> dict | None:
     snap["state"] = engine.phase() if active else None
     if not engine.calendar_available():     # account tolto: 📅 resta nella chat ma non vale
         snap.pop("calendar", None)
+    if not any(p["id"] == snap.get("project") for p in engine.projects()):
+        snap.pop("project", None)
     snap["mailbox"] = engine.mailbox_name(snap) if snap.get("mail") else ""
     return snap
 
@@ -406,7 +411,7 @@ def models_info(engine) -> dict:
 
 
 def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: bool,
-             attachments: list[dict] = (), web: bool = False):
+             attachments: list[dict] = (), web: bool = False, project: str = ""):
     """Thread principale: invio dal telefono.
 
     Restituisce (200, chat_id, seq) oppure (stato HTTP, messaggio, None).
@@ -426,7 +431,7 @@ def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: boo
         return 404, _("conversazione inesistente: è stata eliminata sul PC?"), None
     seq = hub.seq()
     cid = engine.send(chat_id or engine.new_chat_id(), text, model, think=think,
-                      attachments=list(attachments), web=web)
+                      attachments=list(attachments), web=web, project=project)
     if cid is None:
         return busy
     return 200, cid, seq
@@ -564,6 +569,7 @@ def render_chat(chat: dict) -> dict:
         "id": chat.get("id"), "title": chat.get("title", ""),
         "model": chat.get("model", ""), "updated": chat.get("updated", 0),
         "archived": chat.get("archived") is True,
+        "project": chat.get("project", ""),      # per tornare al suo elenco
         "messages": msgs,
         # cartelle e file condivisi, in sola lettura: solo i nomi, mai i
         # percorsi del PC
@@ -995,12 +1001,18 @@ class _Handler(BaseHTTPRequestHandler):
             ):
                 self._error(400, _("conversazione non valida"))
                 return
+            # progetto di una chat nuova; se intanto è stato eliminato, la chat
+            # nasce nell'elenco generale
+            project = data.get("project") or ""
+            if project and not (isinstance(project, str) and re.fullmatch(_CHAT_ID, project)):
+                self._error(400, _("progetto non valido"))
+                return
             atts = self.ctx.uploads.take(ids)
             if atts is None:
                 self._error(400, _("allegato sconosciuto o scaduto: caricalo di nuovo"))
                 return
             ok, res = self._main(web_send, self.ctx.engine, self.ctx.hub, chat_id,
-                                 text.strip(), model, think, atts, web)
+                                 text.strip(), model, think, atts, web, project)
             if not ok or res[0] != 200:
                 self.ctx.uploads.give_back(atts)
             if not ok:

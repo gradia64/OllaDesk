@@ -402,7 +402,14 @@ def _migrate_legacy_chats() -> None:
         pass
 
 
-def _index_entry(chat: dict) -> dict:
+def chat_project(chat: dict) -> str:
+    """Id del progetto scritto nella conversazione, o "". Può essere di un
+    progetto che non c'è più: chi legge lo confronta con `load_projects`."""
+    value = chat.get("project")
+    return value if isinstance(value, str) and re.fullmatch(CHAT_ID_PATTERN, value) else ""
+
+
+def index_entry(chat: dict) -> dict:
     return {
         "id": chat["id"],
         "title": chat.get("title", _("Conversazione")),
@@ -410,6 +417,7 @@ def _index_entry(chat: dict) -> dict:
         "updated": chat.get("updated", 0),
         # nel file della chat, non solo qui: _rebuild_index lo ritrova
         "archived": chat.get("archived") is True,
+        "project": chat_project(chat),
     }
 
 
@@ -434,7 +442,7 @@ def _rebuild_index() -> list[dict]:
             continue
         chat = load_chat(f.stem)
         if chat is not None:
-            index.append(_index_entry(chat))
+            index.append(index_entry(chat))
     _write_json(_chats_index_path(), index)
     return index
 
@@ -449,6 +457,13 @@ def load_chats() -> list[dict]:
     if not _chats_index_path().exists():
         _migrate_legacy_chats()
     out = _load_index()
+    if any("project" not in e for e in out):
+        # voci scritte da una versione senza progetti (prima della 0.11, o dopo
+        # un ritorno indietro): il progetto è rimasto nel file della chat
+        for e in out:
+            if "project" not in e:
+                e["project"] = chat_project(load_chat(e["id"]) or {})
+        _write_json(_chats_index_path(), out)
     out.sort(key=lambda c: c.get("updated", 0), reverse=True)
     return out
 
@@ -476,7 +491,7 @@ def save_chat(chat: dict) -> bool:
     if not _write_json(path, chat):
         return False
     index = [e for e in _load_index() if e.get("id") != chat_id]
-    index.append(_index_entry(chat))
+    index.append(index_entry(chat))
     return _write_json(_chats_index_path(), index)
 
 
@@ -503,6 +518,63 @@ def set_chat_archived(chat_id: str, archived: bool) -> bool:
     else:
         chat.pop("archived", None)
     return save_chat(chat)
+
+
+def set_chat_project(chat_id: str, project_id: str) -> bool:
+    """Mette la conversazione in un progetto ("" = fuori), nel file E nell'indice."""
+    chat = load_chat(chat_id)
+    if chat is None:
+        return False
+    if project_id:
+        chat["project"] = project_id
+    else:
+        chat.pop("project", None)
+    return save_chat(chat)
+
+
+# ------------------------------------------------------------ progetti
+# Un progetto raggruppa le conversazioni sullo stesso argomento. L'elenco sta
+# in projects.json; l'appartenenza nel file di ogni chat (campo "project"),
+# così un indice ricostruito la ritrova.
+
+MAX_PROJECT_NAME = 80
+
+
+def project_name(text: object) -> str:
+    """Nome di progetto su una riga, senza caratteri di controllo; "" se vuoto."""
+    clean = "".join(ch if ch.isprintable() else " " for ch in str(text or ""))
+    return " ".join(clean.split())[:MAX_PROJECT_NAME].strip()
+
+
+def _projects_path() -> Path:
+    return config_dir() / "projects.json"
+
+
+def load_projects() -> list[dict]:
+    """Progetti ({"id", "name", "created"}); le voci non valide si saltano."""
+    data = _read_json(_projects_path(), [])
+    out, seen = [], set()
+    for p in data if isinstance(data, list) else []:
+        if not isinstance(p, dict):
+            continue
+        pid, name = chat_project({"project": p.get("id")}), project_name(p.get("name"))
+        if pid and name and pid not in seen:
+            seen.add(pid)
+            created = p.get("created")
+            out.append({**p, "id": pid, "name": name,
+                        "created": created if isinstance(created, (int, float)) else 0})
+    return out
+
+
+def save_projects(projects: list[dict]) -> bool:
+    path = _projects_path()
+    if path.exists() and not isinstance(_read_json(path, None), list):
+        # file rovinato: i nomi che contiene non vanno persi del tutto
+        try:
+            path.replace(path.with_suffix(".json.bak"))
+        except OSError:
+            return False
+    return _write_json(path, projects)
 
 
 def _attachment_path(p: object) -> Path | None:
