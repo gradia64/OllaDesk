@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from . import mail_jobs
 from .i18n import _
 from email.utils import getaddresses
 
@@ -97,6 +98,11 @@ NO_SAVE_NOTE = (
 )
 # S3: nella prova del 2026-12-27 il modello aveva capito di non poter salvare i
 # PDF, ma l'aveva scritto solo nel ragionamento
+JOB_NOTE = (
+    " To save, read or list MANY messages (more than 8, or all those of a period) call "
+    "start_mail_job first: OllaDesk searches them, gives them to you a few at a time and keeps "
+    "count, so nothing is forgotten."
+)
 CANNOT_NOTE = (
     " If a part of the request cannot be done with your tools, or a call failed, say it in "
     "the answer itself, not only in your reasoning: what was not done and why."
@@ -116,7 +122,7 @@ MOVED_NOTE = (
 
 MAIL_TOOL_NAMES = frozenset({"search_mail", "read_mail", "read_mail_attachment",
                              "list_mail_folders", "mark_mail_read", "save_mail_draft",
-                             "save_mail_attachment"})
+                             "save_mail_attachment", *mail_jobs.JOB_TOOLS})
 _UID = re.compile(r"^    uid (\d+)", re.MULTILINE)   # righe di format_results
 
 
@@ -215,7 +221,7 @@ def mail_note(account: Account, name: str = "", can_save: bool = False) -> str:
         else account.address
     return (MAIL_NOTE.format(address=label) + (GMAIL_NOTE if is_gmail(account) else "")
             + (SAVE_NOTE if can_save else NO_SAVE_NOTE.format(level=_("Scrivere file")))
-            + CANNOT_NOTE)
+            + JOB_NOTE + CANNOT_NOTE)
 
 
 def untrusted(text: str) -> str:
@@ -235,6 +241,73 @@ def _cut(text: str, limit: int) -> str:
 _QUERY_DAY = re.compile(r"(?<![\w-])(since|after|before):[\"']?(\d{4})[-/](\d{1,2})[-/](\d{1,2})"
                         r"[\"']?(?!\S)", re.I)
 _QUERY_UNREAD = re.compile(r"(?<!\S)unread_only(?:[:=]true)?(?!\S)", re.I)
+
+
+def _short_from(r: dict) -> str:
+    name = r["from"].replace("·", "-")
+    return _cut(name.partition(" <")[0].strip('" ') or name, 60)
+
+
+def job_board(job: mail_jobs.MailJob) -> str:
+    """Lo stato di un lavoro, come risultato di start_mail_job: il motore lo
+    riscrive a ogni gruppo. Alla fine elenca tutte le mail."""
+    lines = []
+    if not job.over:
+        for i in job.group:
+            if i["state"] != mail_jobs.TODO:
+                continue
+            r = i["mail"]
+            extra = [x for x in (_shown_files(r), r.get("snippet")) if x]
+            if i["saved"]:
+                extra.insert(0, "already saved, still to mark")
+            if i["blank"]:
+                extra.insert(0, "sender and subject could not be read: open it with read_mail")
+            lines.append(f"- uid {i['uid']} · {r['date']} · {_cut(r['from'].replace('·', '-'), 100)}"
+                         f" · {_cut(r['subject'], 120)}" + "".join(f" · {x}" for x in extra))
+        first = job.group[0]
+        steps = ["For each message of this group:"]
+        if first["save_to"]:
+            where = (f"in {first['save_to']}/, in the subfolder the user asked for"
+                     if first["subfolders"] else f"directly in {first['save_to']}/")
+            steps.append(f"- save its document with save_mail_attachment {where}, without opening "
+                         "the message;")
+        if first["extract"]:
+            steps.append("- read what you need (read_mail_attachment, read_mail), then record "
+                         "supplier, date and amount with mark_mails;")
+        elif not first["save_to"]:
+            steps.append("- read what you need, then call mark_mails with status done;")
+        steps.append("- if it is not what the user asked for, or it has nothing to save, call "
+                     "mark_mails with status skipped and the reason.")
+        head = (f"MAIL JOB, group {job.number}. {job.totals()}.\n"
+                f"Task: {_cut('; '.join(job.tasks) or 'as the user asked', 600)}\n"
+                + "\n".join(steps) + "\nMake several calls together. When this group is finished "
+                "OllaDesk gives you the next one here: do NOT search again, do NOT write the final "
+                "answer yet.")
+        return head + "\n" + untrusted("\n".join(lines))
+    for n, i in enumerate(job.items.values(), 1):
+        r, what = i["mail"], []
+        if i["saved"]:
+            what.append("saved " + ", ".join(i["saved"]))
+        what += [f"{k} {v}" + (" (NOT found in the text, to be checked)" if k in i["check"] else "")
+                 for k, v in i["data"].items()]
+        if i["state"] != mail_jobs.DONE:
+            what.append({"todo": "NOT handled"}.get(i["state"], i["state"].upper()))
+        if i["why"]:
+            what.append(i["why"])
+        about = "" if i["data"] else f" · {_cut(r['subject'], 60)}"
+        lines.append(_cut(f"[{n}] {r['date'][:10]} · {_short_from(r)}{about} · {'; '.join(what)}",
+                          (MAX_RESULT_CHARS - 1500) // len(job.items)))
+    left, sums, files = job.left_out, job.sums(), job.files()
+    return (f"MAIL JOB finished. {job.totals()}.\n"
+            + (f"{files}: tell the user both numbers, do not call saved what was already there.\n"
+               if files else "")
+            + (f"Sum of the recorded amounts, computed by OllaDesk: {sums}. Use it, do not add "
+               "them up yourself.\n" if sums else "")
+            + (f"{left} more messages match but were not part of the job: tell the user.\n"
+               if left else "")
+            + "Now do what is left of the user's request, then write the final answer with these "
+            "EXACT numbers. Name the messages skipped, failed or not handled and why; do not list "
+            "again the ones that went well if they are many.\n" + untrusted("\n".join(lines)))
 
 
 def query_filters(query: str, gmail: bool) -> tuple[str, dict]:
@@ -584,11 +657,15 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     # per un uid trovato in tutta la posta.
     found: dict[str, list[str]] = {}   # uid → cartelle, l'ultima ricerca in fondo
 
+    job = box.job = mail_jobs.MailJob()
+
     def guard():
         used[0] += 1
         if used[0] > MAX_CALLS:
+            more = "" if job.items else (f" If messages are left to work on, call "
+                                         f"{mail_jobs.START}: it has no such limit.")
             raise ToolError(f"mail tool limit reached ({MAX_CALLS} calls in this answer): "
-                            "answer now with what you found.")
+                            "answer now with what you found." + more)
 
     def search(args: dict) -> str:
         guard()
@@ -607,12 +684,22 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                 limit=limit)
         except MailError as e:
             raise ToolError(str(e)) from None
+        remember(folder, results)
         out = format_results(folder, results, box.matched, box.shown)
         if not results and re.search(r"(?<![\w:/-])(?:19|20)\d\d(?![\w/-])", query):
             # «EFarma fatture 2026» non trovava nulla (prova del 2026-12-29)
             out += ("\nThe year in the query was searched as a word in the text: search again "
                     "without it, and use since and before for the dates.")
         box.shown |= listed_uids(out)      # non quelle oltre il tetto di `untrusted`
+        if len(results) > mail_jobs.GROUP and not job.items:
+            out += (f"\nTo save, open or list the data of all these messages call "
+                    f"{mail_jobs.START} now, with the same search: do not go through them one by one.")
+        if moved:
+            out += (f"\nThese are the messages in {account.address}, the current mailbox. The "
+                    "messages in earlier answers are in the OTHER mailbox: leave them out.")
+        return out
+
+    def remember(folder: str, results: list[dict]) -> None:
         for r in results:
             log.extend((r.get("from", ""), r.get("subject", ""), r.get("snippet", ""),
                         ", ".join(r.get("attachments") or [])))
@@ -622,10 +709,93 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             if folder in seen:
                 seen.remove(folder)
             seen.append(folder)
-        if moved:
-            out += (f"\nThese are the messages in {account.address}, the current mailbox. The "
-                    "messages in earlier answers are in the OTHER mailbox: leave them out.")
-        return out
+
+    def start_job(args: dict) -> str:
+        # fuori dal conteggio: è la via d'uscita quando le chiamate sono finite
+        starts[0] += 1
+        if starts[0] > MAX_CALLS:
+            raise ToolError("too many attempts to start a job: answer now with what you found.")
+        save_to = str(args.get("save_to") or "").strip().strip("/")
+        if save_to and save_to.split("/")[0] not in job.save_labels:
+            where = ", ".join(x + "/" for x in job.save_labels)
+            raise ToolError(f"save_to must start with a shared folder: {where}." if where else
+                            "files cannot be saved in this conversation: leave save_to out.")
+        try:
+            query, extra = query_filters(str(args.get("query") or ""), is_gmail(account))
+            folder, results = box.search(
+                query=query, folder=str(args.get("folder") or ""),
+                sender=str(args.get("from_address") or ""),
+                since=args.get("since") or extra.get("since"),
+                before=args.get("before") or extra.get("before"),
+                limit=mail_jobs.MAX_MAILS, cap=mail_jobs.MAX_MAILS)
+        except MailError as e:
+            raise ToolError(str(e)) from None
+        if not results:
+            raise ToolError("no message matches this search: nothing to work on. Try other words, "
+                            "with since and before for the dates.")
+        remember(folder, results)
+        how = {"save_to": save_to, "subfolders": args.get("subfolders") is True,
+               "extract": args.get("extract") is True}
+        if job.items:
+            # altre mail nello stesso lavoro: ciò che la chiamata non ripete resta
+            # come prima. Nanbeige la seconda volta non passava la cartella, e una
+            # mail risultava fatta senza il suo file (prova del 2026-12-29)
+            before = next(reversed(job.items.values()))
+            how = {k: v if args.get(k) not in (None, "") else before[k] for k, v in how.items()}
+        new = job.add(folder, results, task=" ".join(str(args.get("task") or "").split()), **how)
+        job.left_out += max(0, box.matched - len(results))
+        if not new:
+            raise ToolError("all these messages are already in the job: go on with its group.")
+        return job_board(job)
+
+    def mark_mails(args: dict) -> str:
+        entries = args.get("messages")
+        if isinstance(entries, dict):
+            entries = [entries]
+        if not job.items:
+            raise ToolError(f"there is no job: call {mail_jobs.START} first.")
+        if not isinstance(entries, list) or not entries:
+            raise ToolError("messages must be a list of objects with uid and status.")
+        out = []
+        for e in entries:
+            uid = str(e.get("uid") or "").strip() if isinstance(e, dict) else ""
+            item = job.get(folder_of({"uid": uid})[1], uid) if uid else None
+            out.append(job.mark(item, e) if item is not None
+                       else f"uid {uid or '?'}: not a message of this job.")
+        return "\n".join(out)
+
+    def save_in_job(run):
+        """save_mail_attachment che aggiorna la lista e salva dove dice il lavoro."""
+        def save(args: dict) -> str:
+            from .write_tools import Rejected
+            uid, folder = folder_of(args)
+            item = job.get(folder, uid)
+            if item is None:
+                return run(args)
+            try:
+                args = {**args, "path": job.target(item, args.get("path"))}
+            except ValueError as e:
+                raise ToolError(str(e)) from None
+            try:
+                out = run(args)
+            except Rejected:
+                job.refused(item)
+                raise
+            except ToolError as e:
+                job.save_failed(item, str(e).split(". ")[0][:200])
+                raise
+            already = out.startswith("Already there: ")
+            label = (out[15:].split(" is the same file", 1)[0] if already
+                     else re.sub(r"^Saved (.*) \([^()]* KB\): .*$", r"\1", out, flags=re.S))
+            job.saved(item, label, already)
+            return out
+        return save
+    box.save_in_job = save_in_job
+
+    def new_group() -> None:
+        used[0] = saves[0] = 0
+        box.shown.clear()
+    box.new_group = new_group
 
     def folder_of(args: dict) -> tuple[str, str]:
         uid = str(args.get("uid") or "").strip()
@@ -663,6 +833,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         if m["folder"] not in seen:
             seen.append(m["folder"])
         known.update(_addresses(m["from"], m["to"], m["cc"], m["reply_to"]))
+        job.add_text(m["folder"], str(m["uid"]), m["text"])
         out = format_message(m)
         if confirm is not None and m.get("unread"):
             # Inkling 2 Mini, alla richiesta «leggimi la mail…», non lo faceva
@@ -684,7 +855,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         except MailError as e:
             raise ToolError(str(e)) from None
 
-    saves = [0]
+    saves, starts = [0], [0]
 
     def fetch_file(args: dict) -> dict:
         """L'allegato originale per save_mail_attachment (write_tools)."""
@@ -699,6 +870,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         guard()
         a = get_attachment(args, box.attachment)
         log.append(a["text"])
+        job.add_text(a["folder"], str(a["uid"]), a["text"] or "")
         head = (f"Attachment: {a['name']} ({a['size'] // 1024 + 1} KB) · message uid {a['uid']} "
                 f"in {a['folder']}")
         if a["note"]:
@@ -835,6 +1007,50 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                     f"Maximum results, 1-{MAX_RESULTS}. Default 10; use {MAX_RESULTS} to work on "
                     "all the messages of a period.")},
             }, "required": ["query"]},
+        ),
+        Tool(
+            name=mail_jobs.START,
+            description=("Start a job on MANY messages (save their attachments, read their amounts, "
+                         "list them): OllaDesk searches them, gives them to you in small groups and "
+                         f"keeps the list. Up to {mail_jobs.MAX_MAILS} messages. Use it instead of "
+                         "search_mail when there are more than 8; call it again only to add the "
+                         "messages of another search."),
+            run=start_job, stop=box.abort, read_only=False,
+            parameters={"type": "object", "properties": {
+                "task": {"type": "string", "description": (
+                    "What to do with each message, complete: also how to name files and folders.")},
+                "query": {"type": "string", "description": "As in search_mail."},
+                "from_address": {"type": "string", "description": "As in search_mail."},
+                "since": {"type": "string", "description": "YYYY-MM-DD, included."},
+                "before": {"type": "string", "description": "YYYY-MM-DD, not included."},
+                "folder": {"type": "string", "description": "Mail folder, as in search_mail."},
+                "save_to": {"type": "string", "description": (
+                    "Only if the user wants the attachments saved: the shared folder to save them "
+                    "in, exactly the one the user named.")},
+                "subfolders": {"type": "boolean", "description": (
+                    "True only if the user asked for subfolders inside save_to (per supplier, per "
+                    "month). Default false.")},
+                "extract": {"type": "boolean", "description": (
+                    "True only if the user asked for data of each message, like amounts or dates "
+                    "to list or add up. Not for saving files. Default false.")},
+            }, "required": ["task", "query"]},
+        ),
+        Tool(
+            name=mail_jobs.MARK,
+            description=("Record the outcome of messages of the current job, several in one call. "
+                         "Copy amounts and dates exactly from what you read, never guess them."),
+            run=mark_mails, read_only=False,
+            parameters={"type": "object", "properties": {
+                "messages": {"type": "array", "items": {"type": "object", "properties": {
+                    "uid": {"type": "string"},
+                    "status": {"type": "string", "enum": ["done", "skipped"]},
+                    "reason": {"type": "string", "description": "Why skipped, or a short note."},
+                    "supplier": {"type": "string"},
+                    "date": {"type": "string", "description": "Date of the document, YYYY-MM-DD."},
+                    "amount": {"type": "string", "description": "Total with its currency."},
+                    "number": {"type": "string", "description": "Number of the document."},
+                }, "required": ["uid", "status"]}},
+            }, "required": ["messages"]},
         ),
         Tool(
             name="read_mail",

@@ -214,6 +214,8 @@ TOOL_LABELS = {
     "save_mail_attachment": N_("salvataggio allegato"),
     "mark_mail_read": N_("email segnata come letta"),
     "save_mail_draft": N_("bozza email"),
+    "start_mail_job": N_("lavoro su più email"),
+    "mark_mails": N_("email completate"),
     "list_mail_folders": N_("cartelle della posta"),
     "list_events": N_("lettura calendario"),
     "add_event": N_("nuovo evento"),

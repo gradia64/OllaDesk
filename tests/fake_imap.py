@@ -127,6 +127,8 @@ class FakeImap:
 
     # ------------------------------------------------------------ dati
 
+    text_first = False
+
     def add(self, raw: bytes, folder: str = "INBOX", seen: bool = False,
             labels: list[str] | None = None) -> Msg:
         if folder not in self.folders:
@@ -374,6 +376,8 @@ class FakeImap:
             lim = re.search(r"BODY\.PEEK\[TEXT\]<0\.(\d+)>", items)
             body = body[:int(lim.group(1))] if lim else body
             literals.append(("BODY[TEXT]<0>" if lim else "BODY[TEXT]", body))
+        if self.text_first:          # l'ordine dei pezzi lo decide il server
+            literals.reverse()
         if "BODY.PEEK[]" in items:
             literals.append(("BODY[]", m.raw))
         elif re.search(r"(?<!PEEK)BODY\[\]|RFC822(?![.]SIZE)", items):

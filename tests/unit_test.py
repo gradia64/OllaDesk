@@ -1025,12 +1025,177 @@ def test_mail_list_compact():
         out, err = call("search_mail", query="Ricevuta", limit=50)
         assert not err and "6 messages" in out, out
         assert out.count("it may have other attachments") == 4, out
+        # il server può mandare il testo prima delle intestazioni: senza metterle
+        # in ordine la mail arrivava senza mittente né oggetto (prova del 2026-12-29)
+        box.shown.clear()
+        srv.text_first = True
+        out, err = call("search_mail", query="Ricevuta", limit=50)
+        assert not err and " · Shop <s@shop.example> · Ricevuta 0" in out, out
+        assert "(no subject)" not in out and "] ? ·" not in out, out
+        srv.text_first = False
         # un anno come parola non trova nulla: il risultato lo spiega
         out, err = call("search_mail", query="Ricevuta 2031")
         assert "No messages found" in out and "use since and before" in out, out
         assert not srv.written()
     finally:
         mail.FETCH_BATCH, mail.FETCH_TOTAL, mail.PARTIAL_TEXT = old
+        box.close()
+        srv.close()
+
+
+def test_mail_job():
+    """L2 (0.11): stato delle mail, importi e date controllati sul testo letto."""
+    from olladesk import mail_jobs, mail_tools
+    from olladesk.mail_jobs import cents, has_amount, has_date
+
+    assert [cents(x) for x in ("1.284,00 €", "1,284.00", "10,4", 10.4, "EUR 97", "$5.30", "", None)] \
+        == [128400, 128400, 1040, 1040, 9700, 530, None, None]
+    assert has_amount("1284,00", "Totale 1.284,00 euro") and has_amount("5.30 USD", "pagato 5,30 $")
+    assert not has_amount("25,40", "Totale 125,40") and not has_amount("12", "Totale 12,50")
+    for text in ("del 22.12.2026", "22/12/26", "2026-12-22", "22 dicembre 2026", "December 22, 2026",
+                 "22 de diciembre de 2026", "22. Dezember 2026", "le 22 décembre 2026"):
+        assert has_date("2026-12-22", text), text
+    assert not has_date("2026-12-22", "23/12/2026") and not has_date("ieri", "22/12/2026")
+
+    def job(n, **kw):
+        j = mail_jobs.MailJob()
+        j.add("P", [{"uid": str(i), "date": "2026-06-01 10:00", "from": f"N{i} <n@x.example>",
+                     "subject": f"Fattura {i}", "snippet": "", "attachments": ["f.pdf"]}
+                    for i in range(n)], task="t", **kw)
+        return j
+
+    # la cartella la decide il lavoro
+    j = job(1, save_to="F/2026")
+    it = j.group[0]
+    assert [j.target(it, p) for p in ("F/2026/a.pdf", "F/fatture/a.pdf", "F/2026/", "F/2026", "")] \
+        == ["F/2026/a.pdf", "F/2026/a.pdf", "F/2026/", "F/2026/", "F/2026/"]
+    j = job(1, save_to="F", subfolders=True)
+    assert j.target(j.group[0], "F/Negozio/a.pdf") == "F/Negozio/a.pdf"
+    try:
+        j.target(j.group[0], "Altra/a.pdf")
+        raise AssertionError("fuori dalla cartella")
+    except ValueError:
+        pass
+
+    # salvare e registrare: finita solo con entrambi
+    j = job(2, save_to="F", extract=True)
+    a, b = j.group
+    assert "no attachment was saved" in j.mark(a, {"status": "done", "reason": "senza importo"})
+    j.saved(a, "F/a.pdf")
+    assert a["state"] == "done" and not j.group_done()
+    j.refused(b)
+    assert j.group_done() and "refused" in b["why"]
+    # importo e data che non sono nel testo: prima si chiede, poi si segnalano
+    j = job(1, extract=True)
+    it = j.group[0]
+    e = {"status": "done", "amount": "99,00", "date": "2026-05-30", "supplier": "N0"}
+    assert "NOT recorded" in j.mark(it, e) and it["state"] == "todo"
+    j.add_text("P", "0", "Data 30/05/2026 Totale 90,00")
+    out = j.mark(it, e)
+    assert "amount to be checked" in out and it["check"] == ["amount"], out
+    j.advance()
+    assert j.over and "amount 99,00 (NOT found in the text, to be checked)" in mail_tools.job_board(j)
+    assert "Sum of" not in mail_tools.job_board(j)            # da controllare: fuori dalla somma
+    # senza file da salvare serve l'importo, o una nota; le somme le fa il codice
+    j = job(4)
+    a, b, c, d = j.group
+    assert "NOT recorded" in j.mark(a, {"status": "done", "supplier": "N0"}) and a["state"] == "todo"
+    for it, amount in ((a, "1.284,50 €"), (b, "0,10 EUR"), (c, "5,30 $")):
+        j.add_text("P", it["uid"], "Totale 1.284,50 e 0,10 e 5,30")
+        assert j.mark(it, {"status": "done", "amount": amount}).endswith("done."), amount
+    assert j.mark(d, {"status": "done", "reason": "solo un saluto"}).endswith("done.")
+    j.advance()
+    assert "1284.60 EUR (2 messages); 5.30 USD (1 messages)" in mail_tools.job_board(j)
+    # senza motivo non si salta
+    j = job(1)
+    assert "give the reason" in j.mark(j.group[0], {"status": "skipped"})
+
+    # nuovi e già presenti si contano a parte; importi non chiesti, niente somma
+    j = mail_jobs.MailJob()
+    j.add("P", [{"uid": str(n), "date": "2026-06-01 10:00", "from": "N", "subject": "Fattura",
+                 "snippet": "Totale 12,50 €"} for n in range(3)], save_to="Fatture")
+    for n, it in enumerate(list(j.items.values())):
+        j.saved(it, f"Fatture/{n}.pdf", already=n > 0)
+        j.mark(it, {"status": "done", "amount": "12,50 €"})
+    j.advance()
+    end = mail_tools.job_board(j)
+    assert "1 new files saved, 2 files were already there" in end, end
+    assert "MAIL JOB finished" in end and "Sum of" not in end, end
+
+    # una mail arrivata senza intestazioni non si salta senza aprirla
+    j = mail_jobs.MailJob()
+    j.add("P", [{"uid": "7", "date": "?", "from": "", "subject": "(no subject)", "snippet": ""}])
+    it = j.group[0]
+    assert "open it with read_mail" in mail_tools.job_board(j)
+    skip = {"status": "skipped", "reason": "senza mittente"}
+    assert "NOT recorded" in j.mark(it, skip) and it["state"] == "todo"
+    j.add_text("P", "7", "contenuto")
+    assert "skipped" in j.mark(it, skip) and it["state"] == "skipped"
+
+    # gruppi, ripresa e fine
+    j = job(20, save_to="F")
+    assert len(j.group) == 8
+    j.saved(j.group[0], "F/0.pdf")
+    j.stall(room=True)
+    assert j.size == 4 and [i["uid"] for i in j.group] == ["1", "2", "3", "4"] and j.active
+    j.stall()
+    assert j.count("failed") == 4 and j.active               # due tentativi per mail
+    j.stall()
+    assert j.over and j.count("todo") > 0
+    j = job(120)
+    assert len(j.items) == 100 and j.left_out == 20
+    assert "20 more messages match" not in mail_tools.job_board(j)
+    j.over = True
+    board = mail_tools.job_board(j)
+    assert "20 more messages match" in board and board.count("NOT handled") == 100
+    assert len(board) < mail_tools.MAX_RESULT_CHARS and "[…" not in board
+
+
+def test_mail_job_tools():
+    """L2: gli strumenti sulla casella finta; una seconda ricerca nello stesso
+    lavoro tiene la cartella, e senza file salvato una mail non è fatta."""
+    from email.message import EmailMessage
+
+    from olladesk import mail_tools
+
+    srv = _mail_server()
+    for n in range(12):
+        m = EmailMessage()
+        m["From"], m["Subject"] = f"N{n % 2} <n{n % 2}@x.example>", f"Ricevuta {n}"
+        m["Date"] = f"Thu, {n + 1:02d} Oct 2026 10:00:00 +0000"
+        m.set_content("In allegato")
+        m.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename=f"r{n}.pdf")
+        srv.add(bytes(m))
+    _reg, box, call = _mail_tools(srv)
+    try:
+        box.job.save_labels = ("F",)
+        # una cartella che non esiste non rovina le ricerche dopo
+        assert not call("search_mail", query="cena")[1]
+        assert "not found" in call("search_mail", query="cena", folder="Gmail")[0]
+        out, err = call("search_mail", query="cena", limit=3)
+        assert not err and "refused" not in out, out
+        out, err = call("mark_mails", messages=[{"uid": "1005", "status": "done"}])
+        assert err and "there is no job" in out
+        out, err = call("search_mail", query="Ricevuta", limit=50)
+        assert not err and "call start_mail_job now" in out, out
+        for _i in range(mail_tools.MAX_CALLS):
+            out, err = call("read_mail", uid="1005")
+        assert err and "call start_mail_job" in out                # non lascia il lavoro a metà
+        out, err = call("start_mail_job", task="t", query="Ricevuta", save_to="Altra")
+        assert err and "F/" in out
+        out, err = call("start_mail_job", task="t", query="Ricevuta", from_address="n0@", save_to="F")
+        assert not err and "MAIL JOB, group 1. 6 messages in all" in out, out
+        out, err = call("start_mail_job", task="t", query="Ricevuta")
+        assert not err and "12 messages in all" in out
+        assert {i["save_to"] for i in box.job.items.values()} == {"F"}
+        box.new_group()
+        out, err = call("mark_mails", messages=[{"uid": "1015", "status": "done"},
+                                                {"uid": "9", "status": "done"}])
+        assert not err and "no attachment was saved yet" in out and "uid 9: not a message" in out, out
+        assert box.job.count("done") == 0
+        out, err = call("start_mail_job", task="t", query="Ricevuta")
+        assert err and "already in the job" in out
+    finally:
         box.close()
         srv.close()
 
@@ -5638,13 +5803,16 @@ def test_save_mail_attachment():
             assert sorted(p.name for p in Path(tmp).iterdir()) == ["Fatture", "nota.txt"]
             out, err = save("IT01_1.xml.p7m", "Fatture/Negozio/")
             assert not err and (root / "Negozio" / "IT01_1.xml.p7m").is_file(), out
-            # una cartella quasi uguale a una che c'è si segnala, una volta sola
+            # una cartella quasi uguale a una che c'è si segnala, finché non si
+            # ripete la stessa richiesta: un altro file non basta
             n = len(seen)
             (root / "eFarma").mkdir()
             out, err = tools.run_call(wreg, {"name": "make_dir", "arguments": {
                 "path": "Fatture/EFarma 2026"}})
             assert err and "Fatture/eFarma/" in out and not (root / "EFarma 2026").exists(), out
             out, err = save("altra.pdf", "Fatture/EFARMA/a.pdf")
+            assert err and "Fatture/eFarma/" in out and len(seen) == n, out
+            out, err = save("altra.pdf", "Fatture/EFARMA/b.pdf")
             assert err and "Fatture/eFarma/" in out and len(seen) == n, out
             out, err = save("altra.pdf", "Fatture/EFARMA/a.pdf")
             assert not err and (root / "EFARMA" / "a.pdf").is_file(), out

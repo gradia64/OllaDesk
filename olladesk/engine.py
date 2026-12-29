@@ -23,6 +23,7 @@ chiude la richiesta: riaprendo la chat la si ritrova (`pending_change`).
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import re
@@ -35,7 +36,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import (calendar_account, calendar_tools, command_tools, config, context, file_tools,
-               mail_account, mail_tools, secrets_store, tools, web_search, write_tools)
+               mail_account, mail_jobs, mail_tools, secrets_store, tools, web_search, write_tools)
 from .i18n import _
 from .ollama_client import (
     ApiWorker, CapsWorker, ChatWorker, PostWorker, PullWorker, chat_capable, format_stats,
@@ -222,6 +223,7 @@ class ChatEngine(QObject):
         self._result_entries: list[tuple[dict, str]] = []
         self._cut_calls: set[str] = set()
         self._cut_told = False                # avviso già dato in questa risposta
+        self._round_base = 0                  # giri già fatti all'inizio del gruppo (mail_jobs)
         self._turn_start = 0                  # primo messaggio dopo la domanda, nella richiesta
         self._sent_cost = 0                   # token stimati dell'ultima richiesta
         # quanto la stima era sotto il conto di Ollama, per modello
@@ -505,10 +507,15 @@ class ChatEngine(QObject):
             self._journal.close()
             self._journal.discard()   # copie di una risposta mai salvata
             self._journal = write_tools.WriteJournal()
-            extra += write_tools.make_write_tools(shared, self._gate.ask, self._journal,
-                                                  full=level == "full", attachments=(
-                                                      self._mail_box.fetch_file
-                                                      if self._mail_box is not None else None))
+            box = self._mail_box
+            writers = write_tools.make_write_tools(
+                shared, self._gate.ask, self._journal, full=level == "full",
+                attachments=box.fetch_file if box is not None else None)
+            for i, t in enumerate(writers):
+                if t.name == "save_mail_attachment":
+                    writers[i] = dataclasses.replace(t, run=box.save_in_job(t.run))
+                    box.job.save_labels = tuple(s.label for s in shared if s.is_dir)
+            extra += writers
             if level == "full":
                 # comandi della shell (0.8): solo «Accesso completo», sempre con
                 # la conferma; l'output entra nel registro come i file
@@ -1403,6 +1410,7 @@ class ChatEngine(QObject):
         chat_id = chat["id"]
         self._result_entries = []
         self._cut_calls = set()
+        self._round_base = 0
         self._cut_told = False
         self._end_note = ""
 
@@ -1469,7 +1477,9 @@ class ChatEngine(QObject):
         self._sent_messages = []
         self._max_rounds = tools.MAX_ROUNDS
         if self._use_tools and len(self._turn_tools) and self.tools_supported(model):
-            payload["tools"] = self._turn_tools.schemas()
+            # mark_mails solo a lavoro avviato: le definizioni occupano il contesto
+            payload["tools"] = [t for t in self._turn_tools.schemas()
+                                if t["function"]["name"] != mail_jobs.MARK]
             if "num_predict" not in options:
                 # un modello che si ripete mentre scrive una chiamata non manda
                 # nulla fino alla fine: senza tetto andava avanti fino al timeout
@@ -1619,6 +1629,8 @@ class ChatEngine(QObject):
                                                min(1.5, count / self._sent_cost))
             self._run_tools(calls)
             return
+        if self._resume_job():
+            return
         if held:
             note = "⚠ " + _(
                 'Il modello ha provato a chiamare uno strumento non disponibile invece di '
@@ -1763,6 +1775,8 @@ class ChatEngine(QObject):
             self._cut_calls.discard(tools.call_key(c))
             self._result_entries.append((entry, tools.call_key(c)))
         self._payload["messages"].extend(entries)
+        if self._job_step(done_round["calls"]):
+            entries = []        # la richiesta ora porta la lista aggiornata
         # il contesto cresce a ogni giro: si accorciano i risultati più vecchi
         window = self.context_window(self._payload.get("model") or "",
                                      self._payload.get("options"))
@@ -1782,7 +1796,12 @@ class ChatEngine(QObject):
             if not self._cut_told:
                 self._cut_told = True
                 self.notice.emit(self._active_id, "⚠ " + _cut_note())
-        if not fits and "tools" in self._payload:
+        if not fits and self._job_active():
+            # finché il lavoro avanza lo spazio si libera da solo: si riprende
+            # dalle mail rimaste, con un gruppo più piccolo
+            self._mail_box.job.stall(room=True)
+            self._rebuild_job()
+        elif not fits and "tools" in self._payload:
             # niente spazio per lavorare: senza tool il modello non può
             # scrivere un file con dati che non vede più
             del self._payload["tools"]
@@ -1797,7 +1816,7 @@ class ChatEngine(QObject):
         # quanti giri restano, solo nella richiesta: il risultato salvato
         # (e mostrato) resta quello del tool
         elif entries:
-            note = tools.round_note(len(self._rounds), self._max_rounds)
+            note = tools.round_note(len(self._rounds) - self._round_base, self._max_rounds)
             entries[-1]["content"] += "\n\n" + note
         self._stream_mark = len(self._pending_stream)
         self._think_mark = len(self._pending_think)
@@ -1805,7 +1824,10 @@ class ChatEngine(QObject):
             if c["name"] == "web_search" and not c.get("error"):
                 self._page_urls.update(web_search.page_url_key(src["url"])
                                        for src in web_search.web_sources(c["result"]))
-        if ("tools" in self._payload and len(self._rounds) < self._max_rounds
+        if len(self._rounds) - self._round_base >= self._max_rounds and self._job_active():
+            self._mail_box.job.stall()
+            self._rebuild_job()
+        if ("tools" in self._payload and len(self._rounds) - self._round_base < self._max_rounds
                 and tools.failed_web_streak(self._rounds) >= web_search.MAX_SEARCH_FAILURES
                 and any(t["function"]["name"] in WEB_TOOLS for t in self._payload["tools"])):
             # la ricerca non risponde: i tool web escono dalla richiesta, così
@@ -1820,7 +1842,7 @@ class ChatEngine(QObject):
             self.notice.emit(self._active_id, "⚠ " + _(
                 'La ricerca web non risponde ({count} tentativi falliti di fila): il modello '
                 'continua senza.').format(count=web_search.MAX_SEARCH_FAILURES))
-        if len(self._rounds) >= self._max_rounds and "tools" in self._payload:
+        if len(self._rounds) - self._round_base >= self._max_rounds and "tools" in self._payload:
             # senza tool il modello deve rispondere con quello che ha: glielo
             # si chiede in chiaro, o un modello piccolo ritenta una chiamata
             del self._payload["tools"]
@@ -1829,6 +1851,83 @@ class ChatEngine(QObject):
             self.notice.emit(self._active_id,
                              tools.limit_notice(self._rounds, self._max_rounds))
         self._launch_chat()
+
+    # ------------------------------------------------ lavori su molte mail
+
+    def _job_active(self) -> bool:
+        return (self._mail_box is not None and self._mail_box.job is not None
+                and self._mail_box.job.active and "tools" in self._payload)
+
+    def _job_step(self, calls: list[dict]) -> bool:
+        """Dopo un giro: se il gruppo di mail è finito si passa al prossimo."""
+        if not self._job_active():
+            return False
+        job = self._mail_box.job
+        started = any(c["name"] == mail_jobs.START and not c.get("error") for c in calls)
+        offered = {t["function"]["name"] for t in self._payload["tools"]}
+        if mail_jobs.MARK not in offered:
+            self._payload["tools"] = self._turn_tools.schemas()
+        if job.group_done():
+            job.advance()
+        elif not started:
+            return False
+        self._rebuild_job()
+        return True
+
+    def _rebuild_job(self) -> None:
+        """Le mail trattate escono dalla richiesta: di quello che il modello ha
+        fatto dopo la domanda restano le letture di file prima del lavoro e la
+        chiamata che l'ha avviato, con la lista aggiornata come risultato."""
+        messages, start = self._payload["messages"], self._turn_start
+        done, pairs = messages[start:], []
+        for i, m in enumerate(done):
+            if m.get("role") != "assistant":
+                continue
+            results = []
+            for r in done[i + 1:]:
+                if r.get("role") != "tool":
+                    break
+                results.append(r)
+            pairs += zip(m.get("tool_calls") or [], results)
+        at = next((k for k, (c, r) in enumerate(pairs)
+                   if c["function"]["name"] == mail_jobs.START
+                   and not (r.get("content") or "").startswith("Error")), None)
+        if at is None:
+            return
+        keep = [(c, r) for c, r in pairs[:at]
+                if c["function"]["name"] in ("list_files", "read_file", "search_text")]
+        call, result = pairs[at]
+        board = mail_tools.job_board(self._mail_box.job)
+        result = {**result, "content": board}
+        if self._mail_box.job.over:
+            # nella chat resta l'esito, non il primo gruppo da fare
+            for c in (c for rnd in self._rounds for c in rnd["calls"]):
+                if c["name"] == mail_jobs.START and not c.get("error"):
+                    c["result"] = board
+                    break
+        messages[start:] = [x for c, r in [*keep, (call, result)] for x in (
+            {"role": "assistant", "content": "", "tool_calls": [c]}, r)]
+        # ciò che non si vede più si può rileggere
+        self._cut_calls.update(tools.call_key(c) for rnd in self._rounds for c in rnd["calls"])
+        self._result_entries = []
+        self._round_base = len(self._rounds)
+        self._mail_box.new_group()
+
+    def _resume_job(self) -> bool:
+        """Il modello ha risposto con delle mail ancora da fare: si riprende. Una
+        domanda all'utente invece ferma il lavoro."""
+        if not self._job_active():
+            return False
+        if self._pending_stream[self._stream_mark:].rstrip(" *_\n").endswith("?"):
+            return False
+        self._mail_box.job.stall()
+        self._rebuild_job()
+        if self._pending_stream[self._stream_mark:].strip():
+            self._emit_text("\n\n")
+        self._stream_mark = len(self._pending_stream)
+        self._think_mark = len(self._pending_think)
+        self._launch_chat()
+        return True
 
     def _save_assistant(self, stats: str | None) -> None:
         """Salva il testo prodotto nel turno (anche parziale), se c'è.

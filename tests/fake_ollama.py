@@ -30,6 +30,9 @@ class FakeOllama:
     def __init__(self):
         self.payloads: list[dict] = []
         self.write_rounds: list[list[dict]] = []   # giri di chiamate per «modifica»
+        # come sopra ma uno per richiesta, senza contare i messaggi: nei lavori su
+        # molte mail il motore toglie dalla richiesta i giri già fatti
+        self.script: list[list[dict]] = []
         self.release = threading.Event()   # sblocca le risposte «lente»
         self.models = list(MODELS)         # installati: /api/pull li aggiunge, /api/delete li toglie
         self.pull_release = threading.Event()   # sblocca un /api/pull in attesa
@@ -146,7 +149,11 @@ class FakeOllama:
                     if m["role"] == "assistant" and m.get("tool_calls"):
                         done_rounds += 1
                 try:
-                    if "modifica" in user and offers and done_rounds < len(fake.write_rounds):
+                    if fake.script and offers:
+                        self._line({"message": {"content": "", "tool_calls": [
+                            {"function": c} for c in fake.script.pop(0)]}})
+                        self._line({"done": True})
+                    elif "modifica" in user and offers and done_rounds < len(fake.write_rounds):
                         self._line({"message": {"content": "", "tool_calls": [
                             {"function": c} for c in fake.write_rounds[done_rounds]]}})
                         self._line({"done": True})

@@ -626,6 +626,9 @@ class _Session:
     def examine(self, folder: str):
         if folder == self._folder:
             return
+        # un SELECT fallito chiude la cartella di prima: ricordandola, le ricerche
+        # dopo fallivano tutte (prova del 2026-12-29 con Inkling)
+        self._folder = None
         try:
             name = folder if self.utf8 else utf7_encode(folder)
             typ, _data = self._cmd("select", quote(name), readonly=True)
@@ -763,6 +766,8 @@ class Mailbox:
         self.matched = 0             # mail trovate dall'ultima ricerca, oltre il limite
         # (cartella, uid) già elencati al modello in questa risposta
         self.shown: set[tuple[str, str]] = set()
+        self.job = None              # lavoro su molte mail (mail_jobs.MailJob)
+        self.new_group = None        # azzera i conteggi delle chiamate a ogni gruppo
 
     @property
     def gmail(self) -> bool:
@@ -779,7 +784,8 @@ class Mailbox:
         return [n for n, attrs in self._s.list_folders() if "\\Noselect" not in attrs.split()]
 
     def search(self, query: str = "", folder: str = "", sender: str = "", since=None,
-               before=None, unread_only: bool = False, limit: int = 10) -> tuple[str, list[dict]]:
+               before=None, unread_only: bool = False, limit: int = 10,
+               cap: int = MAX_RESULTS) -> tuple[str, list[dict]]:
         """(cartella usata, risultati dal più recente). Ogni risultato:
         uid, date, from, subject, snippet, unread, attachments (i nomi),
         images (quante immagini del testo, come i loghi), partial (messaggio
@@ -789,7 +795,7 @@ class Mailbox:
         folder = (folder or "").strip() or self.default_folder
         since_d = _parse_day(since, "since")
         before_d = _parse_day(before, "before")
-        limit = max(1, min(int(limit or 10), MAX_RESULTS))
+        limit = max(1, min(int(limit or 10), cap))
         query, sender = (query or "").strip(), (sender or "").strip()
         if not s.utf8:
             # senza UTF8=ACCEPT imaplib manda solo ASCII: le parole con
@@ -1078,7 +1084,9 @@ class Mailbox:
                                f"(UID BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.{PARTIAL_TEXT}>)")
             if typ != "OK":
                 continue
-            pieces = [p[1] for p in data or [] if isinstance(p, tuple)]
+            # l'ordine dei pezzi lo decide il server: prima le intestazioni
+            pieces = [p[1] for p in sorted((p for p in data or [] if isinstance(p, tuple)),
+                                           key=lambda p: b"[HEADER]" not in p[0].upper())]
             if pieces:
                 out[uid] = (email.message_from_bytes(b"".join(pieces), policy=email.policy.default),
                             metas.get(uid, b"")

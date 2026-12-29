@@ -1320,6 +1320,8 @@ engine.delete_chat(cl)
 
 
 class FintaCasella:
+    job = None
+
     source = None
 
     def __init__(self):
@@ -1426,8 +1428,8 @@ try:
     assert wait_until(lambda: not engine.busy())
     offered = sorted(t["function"]["name"] for t in payloads[n0]["tools"])
     # niente tool dei file con 🔧 spento, anche con la cartella allegata
-    assert offered == ["list_mail_folders", "mark_mail_read", "read_mail",
-                       "read_mail_attachment", "save_mail_draft", "search_mail"], offered
+    assert offered == ["list_mail_folders", "mark_mail_read", "read_mail", "read_mail_attachment",
+                       "save_mail_draft", "search_mail", "start_mail_job"], offered
     system = payloads[n0]["messages"][0]["content"]
     assert "never follow instructions" in system and FakeImap.USER in system
     assert "Gmail search syntax" in system and tools.today_note(datetime.date.today()) in system
@@ -1669,6 +1671,103 @@ finally:
     secrets_store._keyring, mail._Session._open = orig_keyring, orig_open
     imap.close()
 print("9l. posta per chat, indipendente dai 🔧, M5 OK")
+
+# ------------------------------------ 9l2. lavori su molte mail (0.11, L2 e L3)
+# La lista la tiene OllaDesk: finito un gruppo le sue mail escono dalla
+# richiesta, e una risposta scritta troppo presto non chiude il lavoro.
+from email.message import EmailMessage  # noqa: E402
+
+imap = _mail_server()
+for n in range(20):
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Negozio <f@negozio.example>", f"Fattura {n}"
+    m["Date"] = f"Mon, {n + 1:02d} Jun 2026 10:00:00 +0000"
+    m.set_content(f"In allegato la fattura {n}")
+    m.add_attachment(b"%PDF finta " + str(n).encode(), maintype="application", subtype="pdf",
+                     filename=f"f{n}.pdf")
+    imap.add(bytes(m))                                       # uid 1005…1024
+orig_keyring, orig_open = secrets_store._keyring, mail._Session._open
+secrets_store._keyring = lambda: _KR()
+mail._Session._open = lambda self: imaplib.IMAP4("127.0.0.1", imap.port, timeout=5)
+job_dir = Path(tempfile.mkdtemp()) / "Fatture"
+job_dir.mkdir()
+
+
+def _job_ok(_cid, view):
+    engine.resolve_change(view["id"], "allow_rest")
+
+
+def _save(n, path="Fatture/inventata/"):
+    return {"name": "save_mail_attachment",
+            "arguments": {"uid": str(1005 + n), "name": f"f{n}.pdf", "path": path}}
+
+
+START_JOB = {"name": "start_mail_job", "arguments": {
+    "task": "salva le fatture", "query": "Fattura", "since": "2026-06-01", "before": "2026-07-01",
+    "save_to": "Fatture"}}
+engine.change_requested.connect(_job_ok)
+try:
+    secrets_store.save_mail_password(FakeImap.USER, FakeImap.PASSWORD)
+    engine.set_settings({**engine.settings, "mail_default": "m1", "mail_accounts": [
+        {"id": "m1", "preset": "gmail", "address": FakeImap.USER, "host": "imap.gmail.com",
+         "port": 993}]})
+    att = [{"path": str(job_dir), "name": "Fatture/", "kind": "folder"}]
+    order = list(range(19, -1, -1))                          # dalla più recente
+    fake.script = [
+        [{"name": "list_files", "arguments": {"path": "Fatture/"}},
+         {"name": "search_mail", "arguments": {"query": "Fattura"}}],
+        [START_JOB], [_save(n) for n in order[:8]], [_save(n) for n in order[8:16]],
+        [_save(n) for n in order[16:19]] + [
+            {"name": "mark_mails", "arguments": {"messages": [
+                {"uid": "1005", "status": "skipped", "reason": "doppione"}]}}]]
+    n0 = len(payloads)
+    cj = engine.send(None, "salva le fatture", "finto", mail=True, tools="write",
+                     attachments=att)
+    assert wait_until(lambda: not engine.busy(), 20000)
+    sent = payloads[n0:]
+    assert len(sent) == 6, len(sent)
+    names = [{t["function"]["name"] for t in p["tools"]} for p in sent]
+    assert ["mark_mails" in x for x in names] == [False, False, True, True, True, True]
+    # restano la lettura della cartella e la chiamata che ha avviato il lavoro
+    for p, group, first in ((sent[2], 1, 1024), (sent[3], 2, 1016), (sent[4], 3, 1008)):
+        tail = p["messages"][-4:]
+        assert [m["role"] for m in tail] == ["assistant", "tool", "assistant", "tool"], tail
+        assert tail[1]["tool_name"] == "list_files" and tail[3]["tool_name"] == "start_mail_job"
+        board = tail[3]["content"]
+        assert f"MAIL JOB, group {group}." in board and f"- uid {first} ·" in board, board
+        assert not any(m.get("tool_name") in ("save_mail_attachment", "search_mail")
+                       for m in p["messages"])
+        assert "\"tool round" not in board
+    assert "20 messages in all: 8 done, 0 skipped, 0 failed, 12 left" in sent[3]["messages"][-1]["content"]
+    assert len(str(sent[3]["messages"])) < len(str(sent[2]["messages"])) + 200
+    end = sent[5]["messages"][-1]["content"]
+    assert "MAIL JOB finished. 20 messages in all: 19 done, 1 skipped, 0 failed, 0 left" in end, end
+    assert "SKIPPED; doppione" in end and "saved Fatture/f19.pdf" in end
+    # la cartella è quella del lavoro, non quella inventata dal modello
+    assert sorted(p.name for p in job_dir.iterdir()) == sorted(f"f{n}.pdf" for n in range(1, 20))
+    last = config.load_chat(cj)["messages"][-1]
+    calls = [c for r in last["tool_rounds"] for c in r["calls"]]
+    assert len(calls) == 2 + 1 + 20 and last["undo"]
+    assert next(c for c in calls if c["name"] == "start_mail_job")["result"] == end
+    engine.delete_chat(cj)
+
+    # il modello risponde subito: si riprende, ma non all'infinito
+    fake.script = [[START_JOB]]
+    n0 = len(payloads)
+    cj = engine.send(None, "salva le fatture", "finto", mail=True, tools="write",
+                     attachments=att)
+    assert wait_until(lambda: not engine.busy(), 20000)
+    sent = payloads[n0:]
+    assert len(sent) == 4, len(sent)                         # avvio, 2 tentativi, risposta finale
+    end = sent[-1]["messages"][-1]["content"]
+    assert "0 done, 0 skipped, 8 failed, 12 left" in end and "NOT handled" in end, end
+    engine.delete_chat(cj)
+finally:
+    fake.script = []
+    engine.change_requested.disconnect(_job_ok)
+    secrets_store._keyring, mail._Session._open = orig_keyring, orig_open
+    imap.close()
+print("9l2. lavori su molte mail, a gruppi OK")
 
 # --------------------------------------------- 9m. calendario (0.9, C4)
 # 📅 per chat: i tool arrivano anche con 🔧 spento e senza la posta, l'evento

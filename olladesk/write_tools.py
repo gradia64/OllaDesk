@@ -497,6 +497,10 @@ def bad_name(name: str) -> bool:
     return any(_hidden_char(ch) or ch == "\n" or ch == "\t" for ch in name)
 
 
+class Rejected(ToolError):
+    """Modifica rifiutata dall'utente: non è un errore da ritentare."""
+
+
 class ApprovalGate:
     """Conferma delle modifiche di una risposta, tra il thread dei tool e la UI.
 
@@ -528,11 +532,11 @@ class ApprovalGate:
             if self._closed:
                 raise ToolError("the answer was stopped by the user: nothing was changed.")
             if key in self._rejected:
-                raise ToolError(f"the user already rejected this same change to {change.label} "
+                raise Rejected(f"the user already rejected this same change to {change.label} "
                                 "earlier in this answer, so it was not proposed again. Do not "
                                 "repeat it: tell the user or ask what they want instead.")
             if self._rejects.get(change.label, 0) >= MAX_REJECTS_PER_PATH:
-                raise ToolError(f"the user rejected {MAX_REJECTS_PER_PATH} changes to "
+                raise Rejected(f"the user rejected {MAX_REJECTS_PER_PATH} changes to "
                                 f"{change.label} in this answer, so no more changes to it are "
                                 "proposed. Stop and ask the user what they want.")
             if self._allow_rest and change.kind in ALLOW_REST_KINDS:
@@ -803,7 +807,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     def ask(change: Change) -> None:
         if approve is not None and not approve(change):
-            raise ToolError(f"the user rejected this change to {change.label}. "
+            raise Rejected(f"the user rejected this change to {change.label}. "
                             "Do not try the same change again.")
 
     def changed(label: str) -> ToolError:
@@ -1037,13 +1041,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     similar_told: set[Path] = set()
 
-    def check_similar(s: Shared, folder: Path) -> None:
+    def check_similar(s: Shared, folder: Path, wanted: Path) -> None:
         """Una cartella nuova quasi uguale a una che c'è già («EFarma 2026»
-        accanto a «eFarma», prova del 2026-12-29) si segnala una volta: se il
-        modello la richiede ancora, è voluta."""
+        accanto a «eFarma», prova del 2026-12-29) si segnala: se il modello
+        rifà la stessa richiesta per `wanted`, è voluta. Con un altro file si
+        segnala di nuovo: così è nata «Fumasoni Irene» accanto a «FUMASONI IRENE»."""
         root = s.path.resolve()
         missing = _missing_dirs(folder, root)
-        if not missing or missing[-1] in similar_told:
+        if not missing or wanted in similar_told:
             return
         new = missing[-1]
         base = new.parent.relative_to(root).parts
@@ -1054,7 +1059,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         except OSError:
             return
         if near:
-            similar_told.add(new)
+            similar_told.add(wanted)
             there = ", ".join(_label_path(s, "/".join((*base, n))) + "/" for n in near[:5])
             raise ToolError(f"nothing was created: a folder with almost the same name already "
                             f"exists: {there}. Use it, unless the user asked for a separate "
@@ -1096,7 +1101,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if real.exists():
             raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
                             "overwritten. Choose another file name.")
-        check_similar(s, real.parent)
+        check_similar(s, real.parent, real)
         size = f"{len(data) // 1024 or 1} KB"
         view = "\n".join((
             _("Allegato: {name} ({size})").format(name=_one_line(a["name"]), size=size),
@@ -1149,7 +1154,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             return f"{label}/ already exists."
         if real.exists():
             raise ToolError(f"'{label}' exists and is a file.")
-        check_similar(s, real)
+        check_similar(s, real, real)
         ask(Change("mkdir", label, real))
         again(raw, real, want_dir=True)
         with jr.lock:

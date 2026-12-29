@@ -1,0 +1,288 @@
+"""Lavori su molte mail (0.11, voci L2 e L3): la lista la tiene OllaDesk.
+
+Il modello avvia il lavoro con `start_mail_job`: OllaDesk cerca le mail, ne tiene
+lo stato e gliene mostra un gruppo alla volta. Un salvataggio riuscito aggiorna
+lo stato da solo, il resto lo dichiara il modello con `mark_mails`. Finito un
+gruppo, il motore toglie dalla richiesta ciò che è servito e al suo posto resta
+la lista aggiornata (`board`), così il contesto non cresce con le mail.
+
+Nella misura del 2026-12-29, senza lista, Nanbeige aveva salvato 50 fatture e ne
+dichiarava 31, divise tra due cartelle inventate da lui.
+"""
+
+from __future__ import annotations
+
+import re
+
+START = "start_mail_job"
+MARK = "mark_mails"
+JOB_TOOLS = frozenset({START, MARK})
+
+GROUP = 8                # come tools.MAX_CALLS_PER_ROUND: un gruppo da salvare sta in un giro
+MIN_GROUP = 3            # se il contesto non basta il gruppo si dimezza fin qui
+MAX_MAILS = 100          # mail di un lavoro
+MAX_TRIES = 2            # gruppi in cui una mail può restare a metà
+MAX_ERRORS = 3           # salvataggi falliti della stessa mail
+MAX_IDLE = 2             # gruppi di fila senza nessuna mail finita, poi ci si ferma
+MAX_TEXT = 60_000        # testo tenuto per controllare importi e date
+
+TODO, DONE, SKIPPED, FAILED = "todo", "done", "skipped", "failed"
+FIELDS = ("supplier", "date", "amount", "number")
+
+_NUMBER = re.compile(r"\d+(?:[.,' \u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?(?!\d)")
+_DAY = re.compile(r"(?<!\d)(\d{1,4})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)")
+_DAY_WORD = re.compile(r"(?<!\d)(\d{1,2})\.?(?:º|°)?\s+(?:de\s+)?([^\W\d_]{3,})\.?,?\s+(?:de\s+)?(\d{4})")
+_WORD_DAY = re.compile(r"([^\W\d_]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})")
+# le prime lettere dei mesi in it, en, fr, de, es
+_MONTHS = (("gen", "jan", "ene"), ("feb", "fév", "fev"), ("mar", "mär"), ("apr", "avr", "abr"),
+           ("mag", "may", "mai"), ("giu", "jun", "juin"), ("lug", "jul", "juil"),
+           ("ago", "aug", "aoû", "aou"), ("set", "sep"), ("ott", "oct", "okt"), ("nov",),
+           ("dic", "dec", "déc", "dez"))
+
+
+def cents(value: object) -> int | None:
+    """Un importo in centesimi: «1.284,00», «1,284.00», «10.4», 10.4."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return round(value * 100)
+    text = re.sub(r"[^\d.,]", "", str(value)).strip(".,")
+    if not text:
+        return None
+    m = re.fullmatch(r"([\d.,]*?)(?:[.,](\d{1,2}))?", text)
+    whole = re.sub(r"\D", "", m[1]) or "0"
+    return int(whole) * 100 + int((m[2] or "0").ljust(2, "0"))
+
+
+def _currency(text: str) -> str:
+    found = next((c for c, names in (("EUR", ("€", "eur")), ("USD", ("$", "usd")),
+                                     ("GBP", ("£", "gbp")), ("CHF", ("chf",)))
+                  if any(n in text.lower() for n in names)), "")
+    return found or "without currency"
+
+
+def has_amount(value: object, text: str) -> bool:
+    wanted = cents(value)
+    return wanted is not None and any(cents(m[0]) == wanted for m in _NUMBER.finditer(text))
+
+
+def _month(word: str) -> int:
+    word = word.lower()
+    return next((n for n, names in enumerate(_MONTHS, 1)
+                 if any(word.startswith(x) for x in names)), 0)
+
+
+def has_date(value: object, text: str) -> bool:
+    """La data (AAAA-MM-GG) c'è nel testo, in uno dei modi di scriverla."""
+    m = re.fullmatch(r"\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*", str(value))
+    if not m:
+        return False
+    y, mo, d = map(int, m.groups())
+    for a, b, c in ((int(x), int(z), int(w)) for x, z, w in _DAY.findall(text)):
+        if (a, b, c) == (y, mo, d) or (c in (y, y % 100) and (a, b) in ((d, mo), (mo, d))):
+            return True
+    return (any((int(a), _month(w), int(c)) == (d, mo, y) for a, w, c in _DAY_WORD.findall(text))
+            or any((_month(w), int(a), int(c)) == (mo, d, y)
+                   for w, a, c in _WORD_DAY.findall(text)))
+
+
+class MailJob:
+    """Le mail di un lavoro e il loro stato, nell'ordine in cui si trattano."""
+
+    def __init__(self):
+        self.items: dict[tuple[str, str], dict] = {}
+        self.group: list[dict] = []
+        self.size = GROUP
+        self.tasks: list[str] = []
+        self.save_labels: tuple[str, ...] = ()   # cartelle condivise in cui si può salvare
+        self.left_out = 0                        # mail trovate oltre MAX_MAILS
+        self.over = False
+        self.number = 0                          # gruppi già dati al modello
+        self._idle = 0
+
+    @property
+    def active(self) -> bool:
+        return bool(self.items) and not self.over
+
+    def add(self, folder: str, results: list[dict], *, task: str = "", save_to: str = "",
+            subfolders: bool = False, extract: bool = False) -> int:
+        """Aggiunge le mail nuove; restituisce quante."""
+        new = 0
+        for r in results:
+            key = (folder, str(r["uid"]))
+            if key in self.items:
+                continue
+            if len(self.items) >= MAX_MAILS:
+                self.left_out += 1
+                continue
+            self.items[key] = {
+                "mail": r, "folder": folder, "uid": key[1], "state": TODO, "why": "", "saved": [],
+                "data": {}, "check": [], "marked": False, "tries": 0, "errors": 0, "asked": False,
+                "save_to": save_to, "subfolders": subfolders, "extract": extract,
+                # arrivata senza intestazioni: dall'elenco non si capisce cos'è
+                "blank": not str(r.get("from") or "").strip() and r.get("date") in ("?", None),
+                "text": "\n".join((str(r.get("date", "")), str(r.get("subject", "")),
+                                   str(r.get("snippet", ""))))}
+            new += 1
+        if task and task not in self.tasks:
+            self.tasks.append(task)
+        if new:
+            self.over = False
+            if not self.group:
+                self._pick()
+        return new
+
+    def _pick(self) -> None:
+        def kind(i):
+            return i["save_to"], i["subfolders"], i["extract"]
+        todo = [i for i in self.items.values() if i["state"] == TODO]
+        self.group = [i for i in todo if kind(i) == kind(todo[0])][:self.size]
+        self.number += bool(self.group)
+        self.over = not self.group
+
+    def get(self, folder: str, uid: str) -> dict | None:
+        return self.items.get((folder, str(uid)))
+
+    def add_text(self, folder: str, uid: str, text: str) -> None:
+        item = self.get(folder, uid)
+        if item is not None:
+            item["text"] = (item["text"] + "\n" + text)[-MAX_TEXT:]
+            item["blank"] = False
+
+    # -------------------------------------------------- cosa è successo
+
+    def target(self, item: dict, path: str) -> str:
+        """Il percorso in cui salvare: la cartella è quella del lavoro, non una
+        che il modello riscrive ogni volta. ValueError se è fuori."""
+        base = item["save_to"]
+        path = str(path or "").strip()
+        if not base:
+            return path
+        if not item["subfolders"]:
+            name = "" if path.endswith("/") or path.strip("/") in (base, "") else \
+                path.rsplit("/", 1)[-1]
+            return f"{base}/{name}"
+        if path.strip("/") != base and not path.startswith(base + "/"):
+            raise ValueError(f"this job saves in {base}/: start the path with it.")
+        return path
+
+    def _settle(self, item: dict) -> None:
+        """Finita quando c'è tutto ciò che il lavoro chiede."""
+        if item["state"] in (SKIPPED, FAILED) and not item["saved"]:
+            return
+        saved = bool(item["saved"]) or not item["save_to"]
+        marked = item["marked"] or (item["save_to"] and not item["extract"])
+        item["state"] = DONE if saved and marked else TODO
+
+    def saved(self, item: dict, label: str, already: bool = False) -> None:
+        item["saved"].append(label + (" (already there)" if already else ""))
+        self._settle(item)
+
+    def refused(self, item: dict) -> None:
+        if not item["saved"]:
+            item["state"], item["why"] = SKIPPED, "the user refused to save it"
+
+    def save_failed(self, item: dict, why: str) -> None:
+        item["errors"] += 1
+        if item["errors"] >= MAX_ERRORS and not item["saved"]:
+            item["state"], item["why"] = FAILED, why
+
+    def mark(self, item: dict, entry: dict) -> str:
+        """Ciò che il modello dichiara di una mail; la riga di risposta."""
+        uid = item["uid"]
+        status = str(entry.get("status") or "done").strip().lower()
+        why = " ".join(str(entry.get("reason") or "").split())[:200]
+        if status == SKIPPED:
+            if item["saved"]:
+                return f"uid {uid}: already saved, it stays done."
+            if not why:
+                return f"uid {uid}: NOT recorded, give the reason for skipping it."
+            if item["blank"]:
+                return (f"uid {uid}: NOT recorded, its sender and subject could not be read in the "
+                        "list: open it with read_mail before deciding.")
+            item["state"], item["why"] = SKIPPED, why
+            return f"uid {uid}: skipped."
+        if status != DONE:
+            return f"uid {uid}: NOT recorded, status must be done or skipped."
+        data = {k: " ".join(str(entry[k]).split())[:120] for k in FIELDS
+                if entry.get(k) not in (None, "")}
+        bad = []
+        if "amount" in data and not has_amount(data["amount"], item["text"]):
+            bad.append("amount")
+        if "date" in data and not has_date(data["date"], item["text"]):
+            bad.append("date")
+        if bad and not item["asked"]:
+            item["asked"] = True
+            return (f"uid {uid}: NOT recorded. The {' and '.join(bad)} you gave cannot be found in "
+                    "the text you read of this message: read the message or its attachment, then "
+                    "mark it again. If it is not there, leave the field out.")
+        # Nanbeige segnava fatte 50 mail senza un importo (prova del 2026-12-29)
+        if (item["extract"] or not item["save_to"]) and "amount" not in data and not why:
+            return (f"uid {uid}: NOT recorded. Give supplier, date and amount of the document; if "
+                    "there is no amount, or the user did not ask for it, write in reason what you "
+                    "found.")
+        item["data"], item["check"], item["marked"] = data, bad, True
+        item["why"] = why
+        item["state"] = TODO
+        self._settle(item)
+        if item["state"] != DONE:
+            return (f"uid {uid}: data recorded, but no attachment was saved yet: call "
+                    "save_mail_attachment, or mark it skipped with the reason.")
+        return f"uid {uid}: done" + (f", {' and '.join(bad)} to be checked by the user." if bad
+                                     else ".")
+
+    # ----------------------------------------------------------- gruppi
+
+    def group_done(self) -> bool:
+        return all(i["state"] != TODO for i in self.group)
+
+    def advance(self) -> None:
+        """Il gruppo è finito: il prossimo, o la fine del lavoro."""
+        self._idle = 0
+        self._pick()
+
+    def stall(self, room: bool = False) -> None:
+        """Il gruppo si è fermato a metà (giri finiti, contesto pieno, risposta
+        scritta troppo presto): si riprende da ciò che manca, mai all'infinito."""
+        left = [i for i in self.group if i["state"] == TODO]
+        self._idle = 0 if len(left) < len(self.group) else self._idle + 1
+        for i in left:
+            i["tries"] += 1
+            if i["tries"] >= MAX_TRIES:
+                i["state"], i["why"] = FAILED, "not finished after two attempts"
+        if room:
+            self.size = max(MIN_GROUP, self.size // 2)
+        if self._idle >= MAX_IDLE:
+            self.group, self.over = [], True
+        else:
+            self._pick()
+
+    def count(self, state: str) -> int:
+        return sum(i["state"] == state for i in self.items.values())
+
+    def sums(self) -> str:
+        """Somme degli importi registrati, per valuta: Inkling e Nanbeige le
+        sbagliavano. Fuori quelli da controllare e i lavori che salvano soltanto:
+        due importi scritti di passaggio sembravano il totale."""
+        out: dict[str, list[int]] = {}
+        for i in self.items.values():
+            amount = i["data"].get("amount")
+            asked = i["extract"] or not i["save_to"]
+            value = (cents(amount) if asked and i["state"] == DONE
+                     and "amount" not in i["check"] else None)
+            if value is not None:
+                sign = -1 if re.match(r"\W*-", amount) else 1
+                out.setdefault(_currency(amount), []).append(sign * value)
+        return "; ".join(f"{sum(v) / 100:.2f} {cur} ({len(v)} messages)" for cur, v in out.items())
+
+    def files(self) -> str:
+        """I file scritti ora e quelli che c'erano già: con il solo «32 done» il
+        modello diceva «32 salvati» e quelli nuovi erano 6 (2026-12-29)."""
+        saved = [s for i in self.items.values() for s in i["saved"]]
+        old = sum(s.endswith(" (already there)") for s in saved)
+        return f"{len(saved) - old} new files saved, {old} files were already there" if saved else ""
+
+    def totals(self) -> str:
+        return (f"{len(self.items)} messages in all: {self.count(DONE)} done, "
+                f"{self.count(SKIPPED)} skipped, {self.count(FAILED)} failed, "
+                f"{self.count(TODO)} left")
