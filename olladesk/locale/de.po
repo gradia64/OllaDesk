@@ -912,7 +912,7 @@ msgid "Cc: {cc}"
 msgstr "Cc: {cc}"
 
 #: olladesk/mail_tools.py:581
-#: olladesk/write_tools.py:1208
+#: olladesk/write_tools.py:1267
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Betreff: {subject}"
@@ -1294,6 +1294,21 @@ msgstr "Modell auf dem Server nicht gefunden: laden Sie es mit `ollama pull <mod
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "Download unterbrochen: der Server hat die Verbindung geschlossen"
 
+#: olladesk/sheet_edit.py:439
+#, python-brace-format
+msgid "non aggiunta, stessa data e stesso importo di: {row}"
+msgstr "nicht hinzugefügt, gleiches Datum und gleicher Betrag wie: {row}"
+
+#: olladesk/sheet_edit.py:448
+#, python-brace-format
+msgid "stessa data e stesso importo di: {row}"
+msgstr "gleiches Datum und gleicher Betrag wie: {row}"
+
+#: olladesk/sheet_edit.py:456
+#, python-brace-format
+msgid "righe: {before} → {after}"
+msgstr "Zeilen: {before} → {after}"
+
 #: olladesk/spreadsheet.py:370
 msgid "1 riga"
 msgstr "1 Zeile"
@@ -1337,106 +1352,110 @@ msgid "scrittura file"
 msgstr "Datei schreiben"
 
 #: olladesk/tools.py:206
+msgid "righe del foglio di calcolo"
+msgstr "Tabellenzeilen"
+
+#: olladesk/tools.py:207
 msgid "documento"
 msgstr "Dokument"
 
-#: olladesk/tools.py:207
+#: olladesk/tools.py:208
 msgid "modifica file"
 msgstr "Datei bearbeiten"
 
-#: olladesk/tools.py:208
+#: olladesk/tools.py:209
 msgid "creazione cartella"
 msgstr "Ordner erstellen"
 
-#: olladesk/tools.py:209
+#: olladesk/tools.py:210
 msgid "spostamento file"
 msgstr "Datei verschieben"
 
-#: olladesk/tools.py:210
+#: olladesk/tools.py:211
 msgid "eliminazione file"
 msgstr "Datei löschen"
 
-#: olladesk/tools.py:211
+#: olladesk/tools.py:212
 msgid "ricerca nella posta"
 msgstr "E-Mail-Suche"
 
-#: olladesk/tools.py:212
+#: olladesk/tools.py:213
 msgid "lettura email"
 msgstr "E-Mail lesen"
 
-#: olladesk/tools.py:213
+#: olladesk/tools.py:214
 msgid "allegato email"
 msgstr "E-Mail-Anhang"
 
-#: olladesk/tools.py:214
+#: olladesk/tools.py:215
 msgid "salvataggio allegato"
 msgstr "Anhang speichern"
 
-#: olladesk/tools.py:215
+#: olladesk/tools.py:216
 msgid "email segnata come letta"
 msgstr "E-Mail als gelesen markiert"
 
-#: olladesk/tools.py:216
+#: olladesk/tools.py:217
 msgid "bozza email"
 msgstr "E-Mail-Entwurf"
 
-#: olladesk/tools.py:217
+#: olladesk/tools.py:218
 msgid "lavoro su più email"
 msgstr "Arbeit an mehreren E-Mails"
 
-#: olladesk/tools.py:218
+#: olladesk/tools.py:219
 msgid "ripresa del lavoro sulle email"
 msgstr "E-Mail-Auftrag fortgesetzt"
 
-#: olladesk/tools.py:219
+#: olladesk/tools.py:220
 msgid "email completate"
 msgstr "E-Mails erledigt"
 
-#: olladesk/tools.py:220
+#: olladesk/tools.py:221
 msgid "cartelle della posta"
 msgstr "E-Mail-Ordner"
 
-#: olladesk/tools.py:221
+#: olladesk/tools.py:222
 msgid "lettura calendario"
 msgstr "Kalender lesen"
 
-#: olladesk/tools.py:222
+#: olladesk/tools.py:223
 msgid "nuovo evento"
 msgstr "neuer Termin"
 
-#: olladesk/tools.py:223
+#: olladesk/tools.py:224
 msgid "cancellazione evento"
 msgstr "Termin löschen"
 
-#: olladesk/tools.py:224
+#: olladesk/tools.py:225
 msgid "comando"
 msgstr "Befehl"
 
-#: olladesk/tools.py:250
+#: olladesk/tools.py:251
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr "Grenze von {count} Werkzeugrunden erreicht: Das Modell antwortet mit dem, was es gesammelt hat."
 
-#: olladesk/tools.py:254
+#: olladesk/tools.py:255
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Das Modell hat das Werkzeug {tools} bis zur Grenze von {count} Runden verwendet: Es antwortet mit dem, was es gesammelt hat."
 
-#: olladesk/tools.py:257
+#: olladesk/tools.py:258
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr "{items} und {last}"
 
-#: olladesk/tools.py:258
+#: olladesk/tools.py:259
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Das Modell hat die Werkzeuge {tools} bis zur Grenze von {count} Runden verwendet: Es antwortet mit dem, was es gesammelt hat."
 
-#: olladesk/tools.py:462
+#: olladesk/tools.py:464
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr "Das Modell behauptet, eine Datei erstellt oder geändert zu haben, hat in dieser Antwort aber kein Schreibwerkzeug benutzt: Es wurde keine Datei erstellt oder geändert."
 
-#: olladesk/tools.py:466
+#: olladesk/tools.py:468
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr "Das Modell behauptet, Code ausgeführt zu haben, kann aber keine Befehle ausführen: Es wurde nichts ausgeführt."
 
@@ -4066,26 +4085,26 @@ msgstr "Wert verringern (gedrückt halten zum Durchlaufen)"
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr "Wert erhöhen (gedrückt halten zum Durchlaufen)"
 
-#: olladesk/write_tools.py:1206
+#: olladesk/write_tools.py:103
+msgid "(il file esistente viene sostituito per intero)"
+msgstr "(die vorhandene Datei wird vollständig ersetzt)"
+
+#: olladesk/write_tools.py:1265
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Anhang: {name} ({size})"
 
-#: olladesk/write_tools.py:1207
+#: olladesk/write_tools.py:1266
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "Von: {sender}"
 
-#: olladesk/write_tools.py:1209
+#: olladesk/write_tools.py:1268
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Datum: {date}"
 
-#: olladesk/write_tools.py:97
-msgid "(il file esistente viene sostituito per intero)"
-msgstr "(die vorhandene Datei wird vollständig ersetzt)"
-
-#: olladesk/write_tools.py:98
+#: olladesk/write_tools.py:99
 #, python-brace-format
 msgid "(prima OllaDesk ne salva una copia in «{folder}»)"
 msgstr "(OllaDesk speichert vorher eine Kopie in «{folder}»)"

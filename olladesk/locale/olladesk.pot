@@ -896,7 +896,7 @@ msgid "Cc: {cc}"
 msgstr ""
 
 #: olladesk/mail_tools.py:581
-#: olladesk/write_tools.py:1208
+#: olladesk/write_tools.py:1267
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
@@ -1263,6 +1263,21 @@ msgstr ""
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr ""
 
+#: olladesk/sheet_edit.py:439
+#, python-brace-format
+msgid "non aggiunta, stessa data e stesso importo di: {row}"
+msgstr ""
+
+#: olladesk/sheet_edit.py:448
+#, python-brace-format
+msgid "stessa data e stesso importo di: {row}"
+msgstr ""
+
+#: olladesk/sheet_edit.py:456
+#, python-brace-format
+msgid "righe: {before} → {after}"
+msgstr ""
+
 #: olladesk/spreadsheet.py:370
 msgid "1 riga"
 msgstr ""
@@ -1306,106 +1321,110 @@ msgid "scrittura file"
 msgstr ""
 
 #: olladesk/tools.py:206
-msgid "documento"
+msgid "righe del foglio di calcolo"
 msgstr ""
 
 #: olladesk/tools.py:207
-msgid "modifica file"
+msgid "documento"
 msgstr ""
 
 #: olladesk/tools.py:208
-msgid "creazione cartella"
+msgid "modifica file"
 msgstr ""
 
 #: olladesk/tools.py:209
-msgid "spostamento file"
+msgid "creazione cartella"
 msgstr ""
 
 #: olladesk/tools.py:210
-msgid "eliminazione file"
+msgid "spostamento file"
 msgstr ""
 
 #: olladesk/tools.py:211
-msgid "ricerca nella posta"
+msgid "eliminazione file"
 msgstr ""
 
 #: olladesk/tools.py:212
-msgid "lettura email"
+msgid "ricerca nella posta"
 msgstr ""
 
 #: olladesk/tools.py:213
-msgid "allegato email"
+msgid "lettura email"
 msgstr ""
 
 #: olladesk/tools.py:214
-msgid "salvataggio allegato"
+msgid "allegato email"
 msgstr ""
 
 #: olladesk/tools.py:215
-msgid "email segnata come letta"
+msgid "salvataggio allegato"
 msgstr ""
 
 #: olladesk/tools.py:216
-msgid "bozza email"
+msgid "email segnata come letta"
 msgstr ""
 
 #: olladesk/tools.py:217
-msgid "lavoro su più email"
+msgid "bozza email"
 msgstr ""
 
 #: olladesk/tools.py:218
-msgid "ripresa del lavoro sulle email"
+msgid "lavoro su più email"
 msgstr ""
 
 #: olladesk/tools.py:219
-msgid "email completate"
+msgid "ripresa del lavoro sulle email"
 msgstr ""
 
 #: olladesk/tools.py:220
-msgid "cartelle della posta"
+msgid "email completate"
 msgstr ""
 
 #: olladesk/tools.py:221
-msgid "lettura calendario"
+msgid "cartelle della posta"
 msgstr ""
 
 #: olladesk/tools.py:222
-msgid "nuovo evento"
+msgid "lettura calendario"
 msgstr ""
 
 #: olladesk/tools.py:223
-msgid "cancellazione evento"
+msgid "nuovo evento"
 msgstr ""
 
 #: olladesk/tools.py:224
+msgid "cancellazione evento"
+msgstr ""
+
+#: olladesk/tools.py:225
 msgid "comando"
 msgstr ""
 
-#: olladesk/tools.py:250
+#: olladesk/tools.py:251
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:254
+#: olladesk/tools.py:255
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:257
+#: olladesk/tools.py:258
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr ""
 
-#: olladesk/tools.py:258
+#: olladesk/tools.py:259
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr ""
 
-#: olladesk/tools.py:462
+#: olladesk/tools.py:464
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr ""
 
-#: olladesk/tools.py:466
+#: olladesk/tools.py:468
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr ""
 
@@ -3959,26 +3978,26 @@ msgstr ""
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr ""
 
-#: olladesk/write_tools.py:1206
+#: olladesk/write_tools.py:103
+msgid "(il file esistente viene sostituito per intero)"
+msgstr ""
+
+#: olladesk/write_tools.py:1265
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr ""
 
-#: olladesk/write_tools.py:1207
+#: olladesk/write_tools.py:1266
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr ""
 
-#: olladesk/write_tools.py:1209
+#: olladesk/write_tools.py:1268
 #, python-brace-format
 msgid "Data: {date}"
 msgstr ""
 
-#: olladesk/write_tools.py:97
-msgid "(il file esistente viene sostituito per intero)"
-msgstr ""
-
-#: olladesk/write_tools.py:98
+#: olladesk/write_tools.py:99
 #, python-brace-format
 msgid "(prima OllaDesk ne salva una copia in «{folder}»)"
 msgstr ""

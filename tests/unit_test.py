@@ -4418,6 +4418,200 @@ def test_write_backup():
         assert not err and "safety copy" in out, out
 
 
+def _sheet_rows(data, n=0):
+    """[[(testo, stile), ...], ...] di un foglio, celle vuote comprese."""
+    from olladesk import sheet_edit
+    book = sheet_edit._Book(data)
+    s = sheet_edit._Sheet(book.zf.read(book.sheets[n][1]), book.shared, book.date_styles,
+                          book.date1904)
+    return [(r.num, [(c, x.text, x.style) for c, x in sorted(r.cells.items())]) for r in s.rows]
+
+
+def _rezip(data, **parts):
+    """Il file con alcune parti sostituite (nome senza cartella → funzione)."""
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(buf, "w") as out:
+        for i in z.infolist():
+            fn = parts.get(i.filename.rsplit("/", 1)[-1].split(".")[0])
+            out.writestr(i.filename, fn(z.read(i).decode()) if fn else z.read(i))
+    return buf.getvalue()
+
+
+def test_sheet_edit():
+    """F5 (0.11): righe nuove e correzioni in un .xlsx, senza toccare il resto."""
+    from olladesk import sheet_edit, spreadsheet
+
+    assert [sheet_edit.number(x) for x in ("1.284,50 €", "1,284.50", "10.4", "1.284", "12", 5.5,
+                                           "0012", "RE-12", "", None, "-3,20", "0.125", True)] == \
+        [1284.5, 1284.5, 10.4, 1284, 12, 5.5, None, None, None, None, -3.2, 0.125, None]
+    rows = [["Fornitore", "Data", "Scadenza", "Importo (EUR)", "Note"],
+            ["Acme", "2026-05-10", "2026-06-01", 30.5, "a & <b>"],
+            ["Acme", "2026-03-10", "", 20, ""],
+            ["Beta", "2026-04-01", "", 55.51, "due\nrighe"],
+            ["PayPal", "2026-02-02", "", 7, ""]]
+    data = spreadsheet.build(".xlsx", [{"name": "Indice", "rows": rows}])
+
+    def texts(d, n=0):
+        return [[t for _c, t, _s in cells] for _n, cells in _sheet_rows(d, n)]
+    # nel gruppo del fornitore, per data; fornitore nuovo in fondo; numeri veri
+    r = sheet_edit.edit(data, [{"fornitore": "acme", "DATA": "2026-04-10", "Importo (EUR)": "1.284,50 €"},
+                               {"Fornitore": "Beta", "Data": "2026-06-01", "Importo (EUR)": 3},
+                               {"Fornitore": "Nuovo <&>", "Data": "2026-01-01", "Importo (EUR)": 9}],
+                        [{"where": {"Fornitore": "Beta", "Importo (EUR)": "55,51"},
+                          "set": {"Note": "pagata", "Scadenza": "2026-04-30"}}])
+    got = texts(r.data)
+    assert [x[0] for x in got] == ["Fornitore", "Acme", "acme", "Acme", "Beta", "Beta", "PayPal",
+                                   "Nuovo <&>"], got
+    assert got[2] == ["acme", "2026-04-10", "1284.5"] and got[4][1] == "2026-06-01"
+    assert got[5] == ["Beta", "2026-04-01", "2026-04-30", "55.51", "pagata"], got[5]
+    assert got[1] == ["Acme", "2026-05-10", "2026-06-01", "30.5", "a & <b>"]
+    assert [n for n, _c in _sheet_rows(r.data)] == list(range(1, 9))
+    assert (r.added, r.changed, r.rows_before, r.rows_after) == (3, 1, 4, 7)
+    for line in ("[Indice]  righe: 4 → 7", "- Note: due righe", "+ Note: pagata", "- Scadenza: —",
+                 "+ Fornitore: acme · Data: 2026-04-10 · Importo (EUR): 1284.5"):
+        assert line in r.preview.splitlines(), (line, r.preview)
+
+    # stesso importo e stessa data: si segnala, anche fra due righe nuove; la
+    # scadenza non conta come data
+    pay = {"Fornitore": "PayPal", "Data": "2026-04-01", "Importo (EUR)": 55.51}
+    r = sheet_edit.edit(data, [pay, {"Fornitore": "Beta", "Data": "2026-06-01", "Importo (EUR)": 30.5}], [])
+    assert r.added == 1 and len(r.doubles) == 1 and "Beta | 2026-04-01" in r.doubles[0], r.doubles
+    assert "≈ non aggiunta" in r.preview
+    r2 = sheet_edit.edit(data, [pay], [], known=set(r.double_keys))
+    assert r2.added == 1 and not r2.doubles and "⚠ stessa data" in r2.preview
+    r = sheet_edit.edit(data, [pay], [])
+    assert not r.data and r.added == 0
+    new = {"Fornitore": "X", "Data": "2026-09-09", "Importo (EUR)": 1}
+    r = sheet_edit.edit(data, [new, {**new, "Fornitore": "PayPal"}], None)
+    assert r.added == 1 and len(r.doubles) == 1
+
+    # errori per il modello, senza cambiare nulla
+    for add, change, msg in (
+            ([{"Totale": 1}], [], "no column is named 'Totale'. Columns: Fornitore, Data"),
+            ([{"Note": "=A1"}], [], "formulas cannot be written"), ([{"Note": ""}], [], "is empty"),
+            ([], [], "nothing to do"), ("x", [], "must be a list"), ([], [{"where": {}}], "must be {where"),
+            ([], [{"where": {"Fornitore": "Acme"}, "set": {"Note": "x"}}], "2 rows match"),
+            ([], [{"where": {"Fornitore": "Zeta"}, "set": {"Note": "x"}}], "no row matches"),
+            ([], [{"where": {"Fornitore": "PayPal"}, "set": {"Importo (EUR)": "7,00"}}],
+             "already has these values")):
+        try:
+            sheet_edit.edit(data, add, change)
+            raise AssertionError((add, change))
+        except spreadsheet.SheetError as e:
+            assert msg in str(e), (msg, str(e))
+    one = [{"Fornitore": "Acme", "Data": "2026-04-10", "Importo (EUR)": 1}]
+
+    def refused(d, msg, add=one, change=None, **kw):
+        try:
+            sheet_edit.edit(d, add, change, **kw)
+            raise AssertionError(msg)
+        except spreadsheet.SheetError as e:
+            assert msg in str(e), (msg, str(e))
+    refused(b"PK no", "not a valid .xlsx")
+    refused(data[:-40], "not a valid .xlsx")
+    end = "</worksheet>"
+    for extra, msg in (('<sheetProtection sheet="1"/>', "protected"),
+                       ('<tableParts count="1"/>', "Excel table")):
+        refused(_rezip(data, sheet1=lambda x, e=extra: x.replace(end, e + end)), msg)
+    refused(_rezip(data, sheet1=lambda x: x.replace("<worksheet", '<!DOCTYPE a [<!ENTITY b "c">]>'
+                                                    "<worksheet", 1)), "damaged")
+    refused(_rezip(data, sheet1=lambda x: x.replace("</row>", "", 1)), "damaged")
+
+    # un file come lo salva LibreOffice: prefisso, stili, date vere, righe vuote
+    # con il solo formato, filtro (allora le righe non si spostano)
+    def office_like(x):
+        x = x.replace('<c r="B2" t="inlineStr"><is><t>2026-05-10</t></is></c>', '<c r="B2" s="3"><v>46152</v></c>')
+        x = x.replace('<c r="B3" t="inlineStr"><is><t>2026-03-10</t></is></c>', '<c r="B3" s="3"><v>46091</v></c>')
+        x = x.replace('<c r="B5" t="inlineStr"><is><t>2026-02-02</t></is></c>', '<c r="B5" s="3"><v>46055</v></c>')
+        return x.replace("</sheetData>", '<row r="6" ht="12"><c r="A6" s="1"/></row>'
+                         '<row r="1048576" ht="12"/></sheetData>')
+
+    def styles(x):
+        return x.replace('<cellXfs count="3">', '<cellXfs count="4">').replace(
+            "</cellXfs>", '<xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>')
+    lo = _rezip(data, sheet1=office_like, styles=styles)
+    r = sheet_edit.edit(lo, one, [])
+    got = _sheet_rows(r.data)
+    assert got[2] == (3, [(0, "Acme", ""), (1, "2026-04-10", "3"), (3, "1", "")]), got[2]
+    assert [n for n, _c in got] == [1, 2, 3, 4, 5, 6, 1048576], got     # la 6 era vuota
+    lo = _rezip(lo, sheet1=lambda x: x.replace(end, '<autoFilter ref="A1:E5"/>' + end))
+    got = _sheet_rows(sheet_edit.edit(lo, one, []).data)
+    assert got[5][0] == 6 and got[5][1][0] == (0, "Acme", ""), got
+
+    # più fogli con formule: si sceglie il foglio, le righe vanno in fondo, i
+    # totali si ricalcolano all'apertura, una formula non si tocca
+    two = spreadsheet.build(".xlsx", [{"name": "Indice", "rows": rows},
+                                      {"name": "Conti", "rows": [["Voce", "Tot"],
+                                                                 ["a", "=SUM(Indice!D2:D5)"]]}])
+    two = _rezip(two, workbook=lambda x: x.replace(' fullCalcOnLoad="1"', ""))
+    refused(two, "more than one sheet: say which one in sheet (Indice, Conti)")
+    refused(two, "no sheet named 'Boh'", sheet="Boh")
+    refused(two, "contains formulas (a total?)", add=[{"Voce": "b"}], sheet="Conti")
+    refused(two, "is a formula", add=None, sheet="Conti",
+            change=[{"where": {"Voce": "a"}, "set": {"Tot": 3}}])
+    r = sheet_edit.edit(two, one, [], "indice")
+    assert r.formulas and texts(r.data)[-1][0] == "Acme" and texts(r.data, 1) == texts(two, 1)
+    import io
+    import zipfile
+    assert b"fullCalcOnLoad" in zipfile.ZipFile(io.BytesIO(r.data)).read("xl/workbook.xml")
+    # non raggruppato: in fondo; un titolo sopra la tabella non è l'intestazione
+    flat = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+        ["Elenco 2026"], *[rows[i] for i in (0, 1, 3, 2, 4)]]}])
+    assert texts(sheet_edit.edit(flat, one, []).data)[-1][0] == "Acme"
+
+
+def test_edit_spreadsheet_tool():
+    """F5: conferma, copia di sicurezza, annullamento, file aperto altrove."""
+    from olladesk import file_tools, spreadsheet, tools, write_tools
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        f = root / "indice.xlsx"
+        first = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+            ["Fornitore", "Data", "Importo"], ["Acme", "2026-05-10", 30.5]]}])
+        f.write_bytes(first)
+        seen, answer, jr = [], [True], write_tools.WriteJournal()
+        reg = tools.ToolRegistry(write_tools.make_write_tools(
+            [file_tools.Shared("doc", root, True)], lambda ch: seen.append(ch) or answer[0], jr))
+
+        def call(**args):
+            return tools.run_call(reg, {"name": "edit_spreadsheet",
+                                        "arguments": {"path": "doc/indice.xlsx", **args}})
+        beta = {"Fornitore": "Beta", "Data": "2026-06-01", "Importo": 4}
+        answer[0] = False
+        out, err = call(add=[beta])
+        assert err and "rejected" in out and f.read_bytes() == first and len(os.listdir(root)) == 1
+        answer[0] = True
+        # solo un probabile doppione: niente scheda; ripetuto, si chiede
+        pay = {"Fornitore": "PayPal", "Data": "2026-05-10", "Importo": "30,50"}
+        n = len(seen)
+        out, err = call(add=[pay])
+        assert not err and "was not changed" in out and "NOT added" in out and len(seen) == n, out
+        out, err = call(add=[pay])
+        assert not err and "1 rows added" in out and "⚠" in seen[-1].diff, out
+        assert "safety copy" in out
+        out, err = call(add=json.dumps([beta]),
+                        change={"where": {"Fornitore": "Acme"}, "set": {"Importo": 31}})
+        assert not err and "1 rows added, 1 rows corrected; it had 2 rows, now 3" in out, out
+        view = write_tools.Request(1, seen[-1]).view()
+        assert view["kind"] == "edit" and view["allow_rest"] and (view["added"], view["removed"]) == (2, 1)
+        assert "copia in «Copie di sicurezza»" in view["diff"]
+        copy, = (root / "Copie di sicurezza").iterdir()
+        assert copy.read_bytes() == first
+        assert not jr.undo([root]) and f.read_bytes() == first
+        lock = root / ".~lock.indice.xlsx#"
+        lock.write_text("x")
+        out, err = call(add=[beta])
+        assert err and "open in LibreOffice" in out and f.read_bytes() == first
+        lock.unlink()
+        for path, msg in (("doc/manca.xlsx", "does not exist"), ("doc/a.ods", "only .xlsx")):
+            out, err = call(path=path, add=[beta])
+            assert err and msg in out, out
+
+
 def test_write_document():
     """ROADMAP_0_6 n. 3: .pdf, .docx e .odt dal Markdown, con conferma e
     annullamento; le immagini non si caricano dai file locali."""

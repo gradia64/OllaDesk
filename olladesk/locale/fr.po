@@ -912,7 +912,7 @@ msgid "Cc: {cc}"
 msgstr "Cc : {cc}"
 
 #: olladesk/mail_tools.py:581
-#: olladesk/write_tools.py:1208
+#: olladesk/write_tools.py:1267
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Objet : {subject}"
@@ -1294,6 +1294,21 @@ msgstr "Modèle introuvable sur le serveur : téléchargez-le avec `ollama pull 
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "téléchargement interrompu : le serveur a fermé la connexion"
 
+#: olladesk/sheet_edit.py:439
+#, python-brace-format
+msgid "non aggiunta, stessa data e stesso importo di: {row}"
+msgstr "non ajoutée, même date et même montant que : {row}"
+
+#: olladesk/sheet_edit.py:448
+#, python-brace-format
+msgid "stessa data e stesso importo di: {row}"
+msgstr "même date et même montant que : {row}"
+
+#: olladesk/sheet_edit.py:456
+#, python-brace-format
+msgid "righe: {before} → {after}"
+msgstr "lignes : {before} → {after}"
+
 #: olladesk/spreadsheet.py:370
 msgid "1 riga"
 msgstr "1 ligne"
@@ -1337,106 +1352,110 @@ msgid "scrittura file"
 msgstr "écriture de fichier"
 
 #: olladesk/tools.py:206
+msgid "righe del foglio di calcolo"
+msgstr "lignes de la feuille de calcul"
+
+#: olladesk/tools.py:207
 msgid "documento"
 msgstr "document"
 
-#: olladesk/tools.py:207
+#: olladesk/tools.py:208
 msgid "modifica file"
 msgstr "modification de fichier"
 
-#: olladesk/tools.py:208
+#: olladesk/tools.py:209
 msgid "creazione cartella"
 msgstr "création de dossier"
 
-#: olladesk/tools.py:209
+#: olladesk/tools.py:210
 msgid "spostamento file"
 msgstr "déplacement de fichier"
 
-#: olladesk/tools.py:210
+#: olladesk/tools.py:211
 msgid "eliminazione file"
 msgstr "suppression de fichier"
 
-#: olladesk/tools.py:211
+#: olladesk/tools.py:212
 msgid "ricerca nella posta"
 msgstr "recherche dans les e-mails"
 
-#: olladesk/tools.py:212
+#: olladesk/tools.py:213
 msgid "lettura email"
 msgstr "lecture d'e-mail"
 
-#: olladesk/tools.py:213
+#: olladesk/tools.py:214
 msgid "allegato email"
 msgstr "pièce jointe d'e-mail"
 
-#: olladesk/tools.py:214
+#: olladesk/tools.py:215
 msgid "salvataggio allegato"
 msgstr "enregistrement de pièce jointe"
 
-#: olladesk/tools.py:215
+#: olladesk/tools.py:216
 msgid "email segnata come letta"
 msgstr "e-mail marqué comme lu"
 
-#: olladesk/tools.py:216
+#: olladesk/tools.py:217
 msgid "bozza email"
 msgstr "brouillon d'e-mail"
 
-#: olladesk/tools.py:217
+#: olladesk/tools.py:218
 msgid "lavoro su più email"
 msgstr "travail sur plusieurs e-mails"
 
-#: olladesk/tools.py:218
+#: olladesk/tools.py:219
 msgid "ripresa del lavoro sulle email"
 msgstr "reprise du travail sur les e-mails"
 
-#: olladesk/tools.py:219
+#: olladesk/tools.py:220
 msgid "email completate"
 msgstr "e-mails traités"
 
-#: olladesk/tools.py:220
+#: olladesk/tools.py:221
 msgid "cartelle della posta"
 msgstr "dossiers de messagerie"
 
-#: olladesk/tools.py:221
+#: olladesk/tools.py:222
 msgid "lettura calendario"
 msgstr "lecture du calendrier"
 
-#: olladesk/tools.py:222
+#: olladesk/tools.py:223
 msgid "nuovo evento"
 msgstr "nouvel événement"
 
-#: olladesk/tools.py:223
+#: olladesk/tools.py:224
 msgid "cancellazione evento"
 msgstr "suppression d'événement"
 
-#: olladesk/tools.py:224
+#: olladesk/tools.py:225
 msgid "comando"
 msgstr "commande"
 
-#: olladesk/tools.py:250
+#: olladesk/tools.py:251
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr "Limite de {count} tours d'outils atteinte : le modèle répond avec ce qu'il a recueilli."
 
-#: olladesk/tools.py:254
+#: olladesk/tools.py:255
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Le modèle a utilisé l'outil {tools} jusqu'à la limite de {count} tours : il répond avec ce qu'il a recueilli."
 
-#: olladesk/tools.py:257
+#: olladesk/tools.py:258
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr "{items} et {last}"
 
-#: olladesk/tools.py:258
+#: olladesk/tools.py:259
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "Le modèle a utilisé les outils {tools} jusqu'à la limite de {count} tours : il répond avec ce qu'il a recueilli."
 
-#: olladesk/tools.py:462
+#: olladesk/tools.py:464
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr "Le modèle dit avoir créé ou modifié un fichier, mais il n'a utilisé aucun outil d'écriture dans cette réponse : aucun fichier n'a été créé ni modifié."
 
-#: olladesk/tools.py:466
+#: olladesk/tools.py:468
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr "Le modèle dit avoir exécuté du code, mais il ne peut pas exécuter de commandes : rien n'a été exécuté."
 
@@ -4066,26 +4085,26 @@ msgstr "Diminuer la valeur (maintenir pour défiler)"
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr "Augmenter la valeur (maintenir pour défiler)"
 
-#: olladesk/write_tools.py:1206
+#: olladesk/write_tools.py:103
+msgid "(il file esistente viene sostituito per intero)"
+msgstr "(le fichier existant est entièrement remplacé)"
+
+#: olladesk/write_tools.py:1265
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Pièce jointe : {name} ({size})"
 
-#: olladesk/write_tools.py:1207
+#: olladesk/write_tools.py:1266
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "De : {sender}"
 
-#: olladesk/write_tools.py:1209
+#: olladesk/write_tools.py:1268
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Date : {date}"
 
-#: olladesk/write_tools.py:97
-msgid "(il file esistente viene sostituito per intero)"
-msgstr "(le fichier existant est entièrement remplacé)"
-
-#: olladesk/write_tools.py:98
+#: olladesk/write_tools.py:99
 #, python-brace-format
 msgid "(prima OllaDesk ne salva una copia in «{folder}»)"
 msgstr "(OllaDesk en enregistre d'abord une copie dans « {folder} »)"

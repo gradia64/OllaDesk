@@ -42,11 +42,11 @@ MAX_CALLS_PER_ROUND = 8
 MAX_ARGS_CHARS = 4_000
 # i tool di scrittura portano il testo del file negli argomenti
 MAX_WRITE_ARGS_CHARS = 200_000
-LARGE_ARGS_TOOLS = frozenset({"write_file", "edit_file", "write_spreadsheet",
+LARGE_ARGS_TOOLS = frozenset({"write_file", "edit_file", "write_spreadsheet", "edit_spreadsheet",
                               "write_document"})
 # tool che cambiano i file (0.5): la vista ne mostra l'esito
 WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file", "make_dir", "move_file",
-                              "delete_file", "write_spreadsheet", "write_document",
+                              "delete_file", "write_spreadsheet", "edit_spreadsheet", "write_document",
                               "save_mail_attachment"})
 # tool che hanno fatto qualcosa fuori dalla risposta (i file li copre il
 # registro di «Annulla»): riusciti, la risposta si salva anche senza testo
@@ -203,6 +203,7 @@ TOOL_LABELS = {
     "read_file": N_("lettura file"),
     "search_text": N_("ricerca nei file"),
     "write_file": N_("scrittura file"), "write_spreadsheet": N_("foglio di calcolo"),
+    "edit_spreadsheet": N_("righe del foglio di calcolo"),
     "write_document": N_("documento"),
     "edit_file": N_("modifica file"),
     "make_dir": N_("creazione cartella"),
@@ -360,6 +361,7 @@ TOOL_ALIASES = {
     "write": "write_file", "create_file": "write_file", "save_file": "write_file",
     "write_xlsx": "write_spreadsheet", "create_spreadsheet": "write_spreadsheet",
     "write_excel": "write_spreadsheet", "spreadsheet": "write_spreadsheet",
+    "update_spreadsheet": "edit_spreadsheet", "add_rows": "edit_spreadsheet",
     "write_pdf": "write_document", "write_docx": "write_document",
     "create_document": "write_document", "write_word": "write_document",
     "read": "read_file", "open_file": "read_file", "cat": "read_file",

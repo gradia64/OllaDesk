@@ -1,0 +1,676 @@
+"""Righe aggiunte e celle corrette in un foglio .xlsx esistente (0.11, F5).
+
+`write_spreadsheet` ricostruisce tutto il file da ciò che scrive il modello:
+per aggiungere una fattura a un riepilogo doveva ricopiare ogni riga. Qui il
+modello passa solo ciò che cambia, con i nomi delle colonne, e nel file si
+tocca solo quello: dell'XML del foglio si sostituiscono i byte delle righe
+cambiate, il resto (formati, larghezze, altri fogli) resta com'è.
+
+Una riga nuova va nel gruppo della sua prima colonna (il fornitore), al posto
+giusto per data, se il foglio è raggruppato così e spostare le righe non rompe
+riferimenti; altrimenti in fondo. Una riga con importo e data uguali a una che
+c'è già è un probabile doppione (la fattura e il suo pagamento PayPal): non si
+aggiunge finché la richiesta non si ripete.
+"""
+from __future__ import annotations
+
+import datetime
+import io
+import re
+import zipfile
+from dataclasses import dataclass, field
+from xml.parsers import expat
+from xml.sax.saxutils import escape, quoteattr
+
+from . import office
+from .i18n import _
+from .spreadsheet import _BAD_XML_CHARS, MAX_CELL_CHARS, SheetError, _num, col_name
+
+MAX_ADD = 200                       # righe nuove in una chiamata
+MAX_CHANGE = 200                    # righe corrette in una chiamata
+MAX_ROWS = 20_000                   # righe di un foglio che si modifica
+MAX_XML_BYTES = 32 * 1024 * 1024    # XML del foglio
+MAX_TOTAL_BYTES = 128 * 1024 * 1024   # tutto l'archivio, decompresso
+MAX_LISTED = 5                      # righe nominate in un errore
+
+# parti del foglio che indicano altre righe: con una di queste le righe non si
+# spostano, le nuove vanno in fondo
+_ANCHORED = {"mergeCells", "conditionalFormatting", "dataValidations", "hyperlinks", "drawing",
+             "legacyDrawing", "autoFilter", "rowBreaks", "protectedRanges", "extLst", "f"}
+_AMOUNT_WORDS = ("importo", "totale", "prezzo", "amount", "total", "price", "montant", "prix",
+                 "betrag", "summe", "preis", "importe", "precio")
+_DUE_WORDS = ("scad", "due", "échéance", "echeance", "fällig", "faellig", "venc")
+_NUMBER = re.compile(r"-?(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?")
+_CURRENCY = re.compile(r"^(?:€|\$|£|eur|usd|gbp|chf)\s*|\s*(?:€|\$|£|eur|usd|gbp|chf)$", re.I)
+_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+
+def number(value) -> int | float | None:
+    """Il numero scritto in `value` («1.284,00 €», «10.4»), o None."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    text = _CURRENCY.sub("", str(value).strip()).strip()
+    if not _NUMBER.fullmatch(text):
+        return None
+    if re.fullmatch(r"-?0\d+", text):
+        return None                   # «0012» è un codice
+    m = re.fullmatch(r"(-?)([\d.,' \u00a0\u202f]*?)(?:[.,](\d+))?", text)
+    whole, frac = m[2], m[3] or ""
+    if len(frac) == 3 and whole not in ("", "0"):
+        whole, frac = whole + frac, ""       # «1.284» sono migliaia
+    digits = re.sub(r"\D", "", whole) or "0"
+    return float(f"{m[1]}{digits}.{frac}") if frac else int(m[1] + digits)
+
+
+def _iso(text: str) -> datetime.date | None:
+    m = _DATE.match(str(text).strip())
+    try:
+        return datetime.date(*map(int, m.groups())) if m else None
+    except ValueError:
+        return None
+
+
+def _norm(text) -> str:
+    return " ".join(str(text).split()).casefold()
+
+
+@dataclass
+class _Cell:
+    start: int
+    end: int
+    kind: str = "n"
+    style: str = ""
+    text: str = ""             # come lo legge read_file
+    formula: bool = False
+
+
+@dataclass(eq=False)
+class _Row:
+    num: int
+    raw: bytes = b""           # byte della riga (vuoto: riga nuova)
+    head: int = 0              # lunghezza del tag di apertura
+    closed: bool = False       # <row …/>
+    cells: dict[int, _Cell] = field(default_factory=dict)
+    new: dict[int, object] = field(default_factory=dict)      # valori da scrivere
+    styles: dict[int, str] = field(default_factory=dict)      # solo per le righe nuove
+
+    def text(self, col: int) -> str:
+        if col in self.new:
+            v = self.new[col]
+            return office._fmt_number(float(v)) if isinstance(v, (int, float)) else str(v)
+        cell = self.cells.get(col)
+        return cell.text if cell else ""
+
+    def blank(self) -> bool:
+        return not any(self.text(c).strip() for c in {*self.cells, *self.new}) \
+            and not any(c.formula for c in self.cells.values())
+
+
+def _tag_end(data: bytes, i: int) -> int:
+    """Indice dopo il «>» del tag che comincia in `i` (non quelli fra virgolette)."""
+    quote = 0
+    for j in range(i, len(data)):
+        b = data[j]
+        if quote:
+            if b == quote:
+                quote = 0
+        elif b in (0x22, 0x27):
+            quote = b
+        elif b == 0x3E:
+            return j + 1
+    raise SheetError("the sheet is damaged.")
+
+
+class _Sheet:
+    """Le righe di un foglio con la loro posizione nei byte dell'XML."""
+
+    def __init__(self, data: bytes, shared: list[str], date_styles: list[bool], date1904: bool):
+        self.data, self.date_styles, self.date1904 = data, date_styles, date1904
+        self.rows: list[_Row] = []
+        self.tags: set[str] = set()
+        self.protected = False
+        self.prefix = ""
+        self.body: tuple[int, int] | None = None     # contenuto di <sheetData>
+        stack: list[tuple[str, int, bool]] = []
+        row: _Row | None = None
+        base = 0
+        col = -1
+        cell: _Cell | None = None
+        ctype = ""
+        value: list[str] = []
+        inline: list[str] = []
+        where = ""
+        # le posizioni di expat e le parti riscritte valgono solo in UTF-8
+        if data[:2] in (b"\xff\xfe", b"\xfe\xff") or (
+                (m := re.match(rb'(?:\xef\xbb\xbf)?<\?xml[^>]*encoding=["\']([\w-]+)', data))
+                and m[1].lower() not in (b"utf-8", b"us-ascii")):
+            raise SheetError("the sheet is not UTF-8.")
+        p = expat.ParserCreate()
+        p.buffer_text = True
+
+        def local(name: str) -> str:
+            return name.rsplit(":", 1)[-1]
+
+        def start(name, attrs):
+            nonlocal row, base, col, cell, ctype, where
+            i = p.CurrentByteIndex
+            end = _tag_end(data, i)
+            closed = data[end - 2] == 0x2F
+            tag = local(name)
+            stack.append((tag, i, closed))
+            if tag not in ("row", "c", "v", "is", "t", "r"):
+                self.tags.add(tag)
+            if tag == "sheetProtection":
+                self.protected = attrs.get("sheet", "").lower() in ("1", "true")
+            elif tag == "sheetData":
+                self.prefix = name[:-len("sheetData")]
+                self.body = (end, end) if closed else (end, -1)
+            elif tag == "row":
+                try:
+                    num = int(attrs.get("r") or (self.rows[-1].num + 1 if self.rows else 1))
+                except ValueError:
+                    raise SheetError("the sheet is damaged.") from None
+                if self.rows and num <= self.rows[-1].num:
+                    raise SheetError("the sheet has rows in the wrong order.")
+                row, base, col = _Row(num, head=end - i, closed=closed), i, -1
+                self.rows.append(row)
+                if len(self.rows) > MAX_ROWS:
+                    raise SheetError(f"the sheet has more than {MAX_ROWS} rows.")
+            elif tag == "c" and row is not None:
+                col = office._col_index(attrs["r"]) if attrs.get("r") else col + 1
+                if col < 0 or col in row.cells:
+                    raise SheetError("the sheet is damaged.")
+                ctype = attrs.get("t", "n")
+                cell = _Cell(i - base, 0, ctype, attrs.get("s", ""))
+                value.clear()
+                inline.clear()
+            elif tag == "f" and cell is not None:
+                cell.formula = True
+            where = tag
+
+        def end_(name):
+            nonlocal row, cell, where
+            tag, i, closed = stack.pop()
+            stop = _tag_end(data, i if closed else p.CurrentByteIndex)
+            where = ""
+            if tag == "sheetData" and not closed:
+                self.body = (self.body[0], p.CurrentByteIndex)
+            elif tag == "row" and row is not None:
+                row.raw = data[base:stop]
+                row = None
+            elif tag == "c" and cell is not None:
+                cell.end = stop - base
+                cell.text = office._xlsx_cell(ctype, cell.style or "0",
+                                              "".join(value) if value else None, inline, shared,
+                                              date_styles, date1904)
+                row.cells[col] = cell
+                cell = None
+
+        def chars(text):
+            if cell is None:
+                return
+            if where == "v":
+                value.append(text)
+            elif where == "t":
+                inline.append(text)
+
+        def doctype(*_a):
+            raise SheetError("the sheet is damaged.")
+
+        p.StartElementHandler, p.EndElementHandler = start, end_
+        p.CharacterDataHandler, p.StartDoctypeDeclHandler = chars, doctype
+        try:
+            p.Parse(data, True)
+        except expat.ExpatError:
+            raise SheetError("the sheet is damaged.") from None
+        if self.body is None:
+            raise SheetError("the sheet is damaged.")
+
+    # -- scrittura
+
+    def _is_date(self, style: str) -> bool:
+        try:
+            return self.date_styles[int(style or 0)]
+        except (ValueError, IndexError):
+            return False
+
+    def _cell_xml(self, col: int, num: int, v, style: str) -> bytes:
+        q, ref = self.prefix, f"{col_name(col)}{num}"
+        s = f" s={quoteattr(style)}" if style else ""
+        if v == "":
+            return f'<{q}c r="{ref}"{s}/>'.encode() if style else b""
+        day = _iso(v) if isinstance(v, str) and len(v.strip()) == 10 else None
+        if day and self._is_date(style):
+            base = datetime.date(1904, 1, 1) if self.date1904 else datetime.date(1899, 12, 30)
+            v = (day - base).days
+        if isinstance(v, (int, float)):
+            return f'<{q}c r="{ref}"{s}><{q}v>{_num(v)}</{q}v></{q}c>'.encode()
+        space = ' xml:space="preserve"' if v != v.strip() or "\n" in v else ""
+        return (f'<{q}c r="{ref}"{s} t="inlineStr"><{q}is><{q}t{space}>{escape(v)}</{q}t>'
+                f"</{q}is></{q}c>").encode()
+
+    def _row_xml(self, row: _Row, num: int) -> bytes:
+        if row.raw and num == row.num and not row.new:
+            return row.raw
+        q = self.prefix
+        if row.raw:
+            head = re.sub(rb'(\sr\s*=\s*)(["\'])\d+\2', rb'\g<1>\g<2>%d\g<2>' % num,
+                          row.raw[:row.head], count=1)
+            # «spans» è facoltativo e una cella nuova può starne fuori
+            head = re.sub(rb'\sspans\s*=\s*(["\'])[^"\']*\1', b"", head)
+            if row.closed:
+                head = re.sub(rb"/>$", b">", head)
+        else:
+            head = f'<{q}row r="{num}">'.encode()
+        out = [head]
+        for col in sorted({*row.cells, *row.new, *row.styles}):
+            cell = row.cells.get(col)
+            style = cell.style if cell else row.styles.get(col, "")
+            if col in row.new or cell is None:
+                out.append(self._cell_xml(col, num, row.new.get(col, ""), style))
+            else:
+                raw = row.raw[cell.start:cell.end]
+                tag = _tag_end(raw, 0)
+                out.append(re.sub(rb'(\sr\s*=\s*)(["\'])[A-Za-z]+\d+\2',
+                                  rb'\g<1>\g<2>%s%d\g<2>' % (col_name(col).encode(), num),
+                                  raw[:tag], count=1) + raw[tag:])
+        out.append(f"</{q}row>".encode())
+        return b"".join(out)
+
+    def build(self) -> bytes:
+        """L'XML con le righe nella loro posizione attuale nell'elenco."""
+        parts, last, shift = [], 0, 0
+        data_end = max((n for n, r in enumerate(self.rows) if not r.blank()), default=-1)
+        for n, row in enumerate(self.rows):
+            if not row.raw:
+                num = last + 1
+                shift += 1
+            elif n > data_end:
+                num = row.num
+                if num <= last:
+                    continue             # riga vuota coperta da quelle nuove
+            else:
+                num = row.num + shift
+            parts.append(self._row_xml(row, num))
+            last = num
+        a, b = self.body
+        head = self.data[:a]
+        if data_end >= 0 and shift:
+            head = re.sub(rb'(<(?:\w+:)?dimension\s+ref=["\'][A-Z]+\d+:[A-Z]+)(\d+)',
+                          lambda m: m[1] + b"%d" % max(int(m[2]), last), head, count=1)
+        return head + b"".join(parts) + self.data[b:]
+
+
+@dataclass
+class Result:
+    data: bytes
+    sheet: str
+    preview: str                  # per la conferma, come un diff
+    added: int = 0
+    changed: int = 0
+    rows_before: int = 0
+    rows_after: int = 0
+    doubles: list[str] = field(default_factory=list)      # per il modello
+    double_keys: list[tuple] = field(default_factory=list)
+    formulas: bool = False
+
+
+class _Book:
+    def __init__(self, data: bytes):
+        try:
+            self.zf = zipfile.ZipFile(io.BytesIO(data))
+            infos = self.zf.infolist()
+        except (zipfile.BadZipFile, ValueError, OSError):
+            raise SheetError("the file is not a valid .xlsx (it may be damaged or protected by "
+                             "a password).") from None
+        names = [i.filename for i in infos]
+        if len(set(names)) != len(names) or "xl/workbook.xml" not in names:
+            raise SheetError("the file is not a valid .xlsx.")
+        if sum(i.file_size for i in infos) > MAX_TOTAL_BYTES:
+            raise SheetError("the spreadsheet is too large to edit.")
+        if any(n.startswith("_xmlsignatures/") for n in names):
+            raise SheetError("the spreadsheet is digitally signed: changing it would break the "
+                             "signature.")
+        self.names = set(names)
+        self.sheets: list[tuple[str, str]] = []
+        self.date1904 = self.defined = False
+        rels = {}
+        if "xl/_rels/workbook.xml.rels" in self.names:
+            for _ev, el in self._iter("xl/_rels/workbook.xml.rels"):
+                if office._local(el.tag) == "Relationship":
+                    t = el.get("Target", "").lstrip("/")
+                    rels[el.get("Id", "")] = t if t.startswith("xl/") else "xl/" + t
+        for _ev, el in self._iter("xl/workbook.xml"):
+            tag = office._local(el.tag)
+            if tag == "sheet" and rels.get(el.get(office._R_ID, "")) in self.names:
+                self.sheets.append((el.get("name", ""), rels[el.get(office._R_ID, "")]))
+            elif tag == "workbookPr":
+                self.date1904 = el.get("date1904", "").lower() in ("1", "true")
+            elif tag == "definedName":
+                self.defined = True
+        self.shared = self._shared()
+        self.date_styles = office._xlsx_date_styles(self.zf, office._Out(1, None))
+
+    def _iter(self, name: str):
+        return office._iterparse(self.zf, name, ("end",))
+
+    def _shared(self) -> list[str]:
+        out: list[str] = []
+        if "xl/sharedStrings.xml" in self.names:
+            for _ev, el in self._iter("xl/sharedStrings.xml"):
+                if office._local(el.tag) == "si":
+                    skip = {t for r in el.iter() if office._local(r.tag) == "rPh" for t in r.iter()}
+                    out.append("".join(t.text or "" for t in el.iter()
+                                       if office._local(t.tag) == "t" and t not in skip))
+                    el.clear()
+        return out
+
+    def formulas(self) -> bool:
+        return any(re.search(rb"<(?:\w+:)?f[\s>/]", self.zf.read(p)) for _n, p in self.sheets)
+
+    def with_sheet(self, part: str, xml: bytes, recalc: bool) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
+            for info in self.zf.infolist():
+                data = xml if info.filename == part else self.zf.read(info)
+                if recalc and info.filename == "xl/workbook.xml":
+                    # i risultati salvati delle formule sono quelli di prima
+                    data = re.sub(rb'<((?:\w+:)?calcPr)\b(?![^>]*fullCalcOnLoad)',
+                                  rb'<\1 fullCalcOnLoad="1"', data, count=1)
+                out.writestr(info, data, compress_type=info.compress_type)
+        return buf.getvalue()
+
+
+def _entries(value, what: str, limit: int) -> list[dict]:
+    if value in (None, "", {}):
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list) or not all(isinstance(v, dict) and v for v in value):
+        raise SheetError(f"{what} must be a list of objects.")
+    if len(value) > limit:
+        raise SheetError(f"too many entries in {what} ({len(value)}, at most {limit}).")
+    return value
+
+
+def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozenset()) -> Result:
+    """Il file con le righe di `add` ({colonna: valore}) e le correzioni di
+    `change` ({"where": {colonna: valore}, "set": {colonna: valore}}).
+    `known`: doppioni già segnalati, che ora si aggiungono."""
+    add, change = _entries(add, "add", MAX_ADD), _entries(change, "change", MAX_CHANGE)
+    if not add and not change:
+        raise SheetError("nothing to do: give the rows to add in add, or the corrections in "
+                         "change.")
+    try:
+        book = _Book(data)
+        name, part = _pick(book, sheet)
+        if book.zf.getinfo(part).file_size > MAX_XML_BYTES:
+            raise SheetError("the sheet is too large to edit.")
+        s = _Sheet(book.zf.read(part), book.shared, book.date_styles, book.date1904)
+        formulas = book.formulas()
+    except (KeyError, ValueError, RuntimeError, OSError, zipfile.BadZipFile, office._Stop,
+            office.ET.ParseError) as e:
+        if isinstance(e, SheetError):
+            raise
+        raise SheetError("the file cannot be read as a spreadsheet: it may be damaged.") from None
+    if s.protected:
+        raise SheetError(f"the sheet '{name}' is protected: the user must remove the protection "
+                         "first.")
+    if "tableParts" in s.tags:
+        raise SheetError(f"the sheet '{name}' contains an Excel table, which cannot be edited "
+                         "here. Tell the user.")
+    t = _Table(s, name, movable=not (formulas or book.defined or s.tags & _ANCHORED))
+    out = Result(b"", name, "", rows_before=len(t.rows()), formulas=formulas)
+    lines = []
+    for n, c in enumerate(change, 1):
+        lines += t.change(c, n)
+        out.changed += 1
+    new = []
+    for n, a in enumerate(add, 1):
+        row = t.new_row(a, n)
+        twin = t.double(row)
+        if twin is not None:
+            key = (name, tuple(sorted((c, str(v)) for c, v in row.new.items())))
+            if key not in known:
+                out.doubles.append(f"{t.summary(row)} — same amount and date as: {t.summary(twin)}")
+                out.double_keys.append(key)
+                lines.append("≈ " + _("non aggiunta, stessa data e stesso importo di: {row}").format(
+                    row=t.summary(twin)) + "\n  " + t.summary(row))
+                continue
+        t.insert(row)
+        new.append((row, twin))
+        out.added += 1
+    for row, twin in new:
+        lines.append("+ " + t.details(row))
+        if twin is not None:
+            lines.append("  ⚠ " + _("stessa data e stesso importo di: {row}").format(
+                row=t.summary(twin)))
+    out.rows_after = len(t.rows())
+    if not (out.added or out.changed):
+        return out
+    xml = s.build()
+    _check(s, xml, book)
+    out.data = book.with_sheet(part, xml, formulas)
+    out.preview = "\n".join([f"[{name}]  " + _("righe: {before} → {after}").format(
+        before=out.rows_before, after=out.rows_after), *lines]) + "\n"
+    return out
+
+
+def _pick(book: _Book, sheet: str) -> tuple[str, str]:
+    if not book.sheets:
+        raise SheetError("the file has no sheets.")
+    names = ", ".join(n for n, _p in book.sheets)
+    if not str(sheet or "").strip():
+        if len(book.sheets) > 1:
+            raise SheetError(f"the file has more than one sheet: say which one in sheet ({names}).")
+        return book.sheets[0]
+    found = next((x for x in book.sheets if _norm(x[0]) == _norm(sheet)), None)
+    if found is None:
+        raise SheetError(f"there is no sheet named '{sheet}'. Sheets: {names}.")
+    return found
+
+
+def _check(s: _Sheet, xml: bytes, book: _Book) -> None:
+    """Il risultato si rilegge: deve contenere le stesse righe che ci si aspetta."""
+    again = _Sheet(xml, book.shared, book.date_styles, book.date1904)
+
+    def content(rows):
+        return [[(c, x) for c in sorted({*r.cells, *r.new}) if (x := r.text(c)) != ""]
+                for r in rows if not r.blank()]
+    if content(again.rows) != content(s.rows):
+        raise SheetError("the change could not be verified, so nothing was written.")
+
+
+class _Table:
+    """La tabella del foglio: intestazione, colonne, gruppi."""
+
+    def __init__(self, s: _Sheet, name: str, movable: bool):
+        self.s, self.name, self.movable = s, name, movable
+        full = [r for r in s.rows if not r.blank()]
+        # un titolo sopra la tabella sta in una cella sola
+        self.header = next((r for r in full if sum(bool(r.text(c).strip()) for c in r.cells) > 1),
+                           full[0] if full else None)
+        if self.header is None:
+            raise SheetError(f"the sheet '{name}' is empty: use write_spreadsheet to create it.")
+        self.titles = {c: " ".join(self.header.text(c).split()) for c in sorted(self.header.cells)
+                       if self.header.text(c).strip()}
+        self.first = min(self.titles)
+        rows = self.rows()
+        self.dates = [c for c, title in self.titles.items()
+                      if not any(w in title.casefold() for w in _DUE_WORDS)
+                      and self._mostly(rows, c, lambda x: _iso(x) is not None)]
+        self.amounts = [c for c, title in self.titles.items()
+                        if any(w in title.casefold() for w in _AMOUNT_WORDS)
+                        and self._mostly(rows, c, lambda x: number(x) is not None)]
+        # numerica: le celle sono numeri veri e non date
+        self.numeric = {c for c in self.titles if self._mostly_cells(rows, c)}
+
+    @staticmethod
+    def _mostly(rows, col, test) -> bool:
+        vals = [x for r in rows if (x := r.text(col).strip())]
+        return bool(vals) and sum(map(test, vals)) * 2 > len(vals)
+
+    def _mostly_cells(self, rows, col) -> bool:
+        cells = [c for r in rows if (c := r.cells.get(col)) and c.text]
+        return bool(cells) and sum(c.kind == "n" and not self.s._is_date(c.style)
+                                   for c in cells) * 2 > len(cells)
+
+    def rows(self) -> list[_Row]:
+        at = next(i for i, r in enumerate(self.s.rows) if r is self.header)
+        return [r for r in self.s.rows[at + 1:] if not r.blank()]
+
+    def summary(self, row: _Row) -> str:
+        return " | ".join(x for c in self.titles
+                          if (x := " ".join(row.text(c).split())))[:200]
+
+    def details(self, row: _Row) -> str:
+        return " · ".join(f"{t}: {' '.join(row.text(c).split())}" for c, t in self.titles.items()
+                          if row.text(c).strip())
+
+    # -- valori del modello
+
+    def values(self, obj, what: str) -> dict[int, object]:
+        if not isinstance(obj, dict) or not obj:
+            raise SheetError(f"{what} must be an object {{column: value}}.")
+        out = {}
+        for key, v in obj.items():
+            cols = [c for c, t in self.titles.items() if _norm(t) == _norm(key)]
+            if len(cols) != 1:
+                raise SheetError(f"{what}: {'more than one' if cols else 'no'} column is named "
+                                 f"'{key}'. Columns: {', '.join(self.titles.values())}. New "
+                                 "columns cannot be added here.")
+            if v is None:
+                v = ""
+            if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+                v = str(v)
+            if isinstance(v, float) and not abs(v) < 1e15:
+                raise SheetError(f"{what}: '{key}' is not a valid number.")
+            if isinstance(v, str):
+                v = v.translate(_BAD_XML_CHARS).strip()
+                if len(v) > MAX_CELL_CHARS:
+                    raise SheetError(f"{what}: '{key}' is too long.")
+                if v.startswith("=") and len(v) > 1:
+                    raise SheetError(f"{what}: formulas cannot be written here, only values.")
+            out[cols[0]] = v
+        return out
+
+    def _typed(self, col: int, v):
+        """Un importo scritto come testo diventa un numero, se la colonna ha numeri."""
+        n = number(v) if col in self.numeric and isinstance(v, str) else None
+        return v if n is None else n
+
+    @staticmethod
+    def _same(cell: str, wanted) -> bool:
+        a, b = number(cell), number(wanted)
+        return abs(a - b) < 0.005 if a is not None and b is not None \
+            else _norm(cell) == _norm(wanted)
+
+    # -- modifiche
+
+    def change(self, c: dict, n: int) -> list[str]:
+        if set(c) - {"where", "set"} or "where" not in c or "set" not in c:
+            raise SheetError(f"change {n} must be {{where: {{column: value}}, set: {{column: "
+                             "new value}}.")
+        where = self.values(c["where"], f"change {n}, where")
+        values = self.values(c["set"], f"change {n}, set")
+        found = [r for r in self.rows() if all(self._same(r.text(k), v) for k, v in where.items())]
+        if len(found) != 1:
+            if not found:
+                raise SheetError(f"change {n}: no row matches where. Read the file again and copy "
+                                 "the values exactly. Nothing was changed.")
+            some = "; ".join(self.summary(r) for r in found[:MAX_LISTED])
+            raise SheetError(f"change {n}: {len(found)} rows match where, so nothing was changed. "
+                             f"Add more columns to where, to choose one. Rows: {some}")
+        row = found[0]
+        lines = []
+        head = self.summary(row)
+        for col, v in values.items():
+            cell = row.cells.get(col)
+            if cell is not None and cell.formula:
+                raise SheetError(f"change {n}: '{self.titles[col]}' is a formula in that row: it "
+                                 "cannot be changed here.")
+            v = self._typed(col, v)
+            old = row.text(col)
+            if v == old or (isinstance(v, (int, float)) and cell is not None
+                            and cell.kind == "n" and number(old) == v):
+                continue
+            row.new[col] = v
+            title = self.titles[col]
+            lines += [f"- {title}: {' '.join(old.split()) or '—'}",
+                      f"+ {title}: {' '.join(row.text(col).split()) or '—'}"]
+        if not lines:
+            raise SheetError(f"change {n}: that row already has these values: {head}")
+        return ["  " + head, *lines]
+
+    def new_row(self, a: dict, n: int) -> _Row:
+        values = {c: self._typed(c, v) for c, v in self.values(a, f"add {n}").items() if v != ""}
+        if not values:
+            raise SheetError(f"add {n}: the row is empty.")
+        return _Row(0, new=values)
+
+    def double(self, row: _Row) -> _Row | None:
+        """Una riga con lo stesso importo e una data uguale, o uguale in tutto."""
+        amounts = {round(x * 100) for c in self.amounts if (x := number(row.text(c))) is not None}
+        days = {d for c in self.dates if (d := _iso(row.text(c)))}
+        for r in self.rows():
+            if all(self._same(r.text(c), row.text(c)) for c in self.titles):
+                return r
+            if amounts & {round(x * 100) for c in self.amounts
+                          if (x := number(r.text(c))) is not None} \
+                    and days & {d for c in self.dates if (d := _iso(r.text(c)))}:
+                return r
+        return None
+
+    def insert(self, row: _Row) -> None:
+        rows = self.rows()
+        if rows and any(c.formula for c in rows[-1].cells.values()):
+            raise SheetError("the last row contains formulas (a total?): rows cannot be added "
+                             "here yet. Tell the user.")
+        after = self._place(row, rows) if self.movable else None
+        if after is None:
+            after = rows[-1] if rows else self.header
+        near = after if after is not self.header else (rows[0] if rows else None)
+        if near is not None:
+            row.styles = dict(near.styles) if not near.raw else {
+                c: x.style for c, x in near.cells.items() if x.style}
+        at = next(i for i, r in enumerate(self.s.rows) if r is after)
+        self.s.rows.insert(at + 1, row)
+
+    def _place(self, row: _Row, rows: list[_Row]) -> _Row | None:
+        """La riga dopo cui mettere quella nuova, se il foglio è raggruppato per
+        la prima colonna e il gruppo c'è già."""
+        runs: list[tuple[str, list[_Row]]] = []
+        for r in rows:
+            k = _norm(r.text(self.first))
+            if runs and runs[-1][0] == k:
+                runs[-1][1].append(r)
+            else:
+                runs.append((k, [r]))
+        # raggruppato anche se qualche riga è fuori posto (nel riepilogo vero una
+        # polizza sta lontana dalle altre dello stesso fornitore)
+        broken = len(runs) - len({k for k, _g in runs})
+        if len(rows) - len(runs) <= 2 * broken:
+            return None
+        group = max((g for k, g in runs if k and k == _norm(row.text(self.first))),
+                    key=len, default=None)
+        if group is None:
+            return None
+        col = next((c for c in self.dates if _iso(row.text(c))), None)
+        if col is None:
+            return group[-1]
+
+        def order(groups) -> int:
+            """> 0 se le date vanno dalla più recente, < 0 il contrario."""
+            pairs = [(_iso(a.text(col)), _iso(b.text(col))) for g in groups for a, b in zip(g, g[1:])]
+            return sum((a > b) - (a < b) for a, b in pairs if a and b)
+        newest_first = (order([group]) or order([g for _k, g in runs])) >= 0
+        day = _iso(row.text(col))
+        prev = rows[rows.index(group[0]) - 1] if group[0] is not rows[0] else self.header
+        for r in group:
+            d = _iso(r.text(col))
+            if d and (d < day if newest_first else d > day):
+                return prev
+            prev = r
+        return group[-1]

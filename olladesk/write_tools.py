@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import context, document, spreadsheet
+from . import context, document, sheet_edit, spreadsheet
 from .file_tools import Shared, _Files, _label_path
 from .i18n import _, language
 from .tools import Tool, ToolError
@@ -65,7 +65,8 @@ WRITE_NOTE = (
     "current text; use write_file only for new files or to rewrite a whole short file. "
     "The user sees and approves every change: if a change is rejected, do not try the "
     "same change again. You cannot move, rename or delete files and you cannot run "
-    "commands. For a spreadsheet (.xlsx or .ods) use write_spreadsheet; for a .pdf, .docx "
+    "commands. For a new spreadsheet (.xlsx or .ods) use write_spreadsheet; to add rows to an "
+    "existing .xlsx or correct its cells use edit_spreadsheet. For a .pdf, .docx "
     "or .odt document use write_document. You cannot create other binary files (images, "
     "archives, presentations). Never claim a change that a tool did not confirm."
 )
@@ -81,8 +82,9 @@ FULL_NOTE = (
     "read_file before changing it. For a small change use edit_file with an exact piece "
     "of the current text; use write_file only for new files or to rewrite a whole short "
     "file. The user sees and approves every change: if a change is rejected, do not try "
-    "the same change again. Move or delete only what the user asked for. For a "
-    "spreadsheet (.xlsx or .ods) use write_spreadsheet; for a .pdf, .docx or .odt "
+    "the same change again. Move or delete only what the user asked for. For a new "
+    "spreadsheet (.xlsx or .ods) use write_spreadsheet; to add rows to an existing .xlsx or "
+    "correct its cells use edit_spreadsheet. For a .pdf, .docx or .odt "
     "document use write_document. These tools cannot create other binary files (images, "
     "archives, presentations). Never claim a change that a tool did not confirm."
 )
@@ -93,10 +95,12 @@ SPREADSHEET_EXTS = frozenset({".xlsx", ".xlsm", ".xls", ".ods"})
 DOCUMENT_EXTS = frozenset({".docx", ".docm", ".doc", ".odt", ".rtf", ".pdf", ".pptx", ".odp"})
 
 
+def backup_line() -> str:
+    return _("(prima OllaDesk ne salva una copia in «{folder}»)").format(folder=backup_dir()) + "\n"
+
+
 def sheet_replaced() -> str:
-    return (_("(il file esistente viene sostituito per intero)") + "\n"
-            + _("(prima OllaDesk ne salva una copia in «{folder}»)").format(folder=backup_dir())
-            + "\n")
+    return _("(il file esistente viene sostituito per intero)") + "\n" + backup_line()
 
 
 def backup_dir() -> str:
@@ -1083,6 +1087,55 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 f"{rows} rows). Formulas are saved as written: the program that opens the "
                 f"file calculates them.{note}")
 
+    # probabili doppioni già segnalati in questa risposta, per file
+    doubles_told: dict[Path, set[tuple]] = {}
+
+    def edit_spreadsheet(args: dict) -> str:
+        raw = args.get("path")
+        s, rel, real = targets.resolve(raw)
+        label = _label_path(s, rel)
+        if real.suffix.lower() != ".xlsx":
+            raise ToolError(f"'{label}' cannot be edited: only .xlsx files can. For another "
+                            "format use write_spreadsheet with the whole content.")
+        old = existing_binary(real, label)
+        if old is None:
+            raise ToolError(f"'{label}' does not exist: create it with write_spreadsheet.")
+        lists = []
+        for key in ("add", "change"):
+            value = args.get(key)
+            if isinstance(value, str):      # alcuni modelli passano il JSON come testo
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    pass
+            lists.append(value)
+        told = doubles_told.setdefault(real, set())
+        try:
+            r = sheet_edit.edit(old, *lists, str(args.get("sheet") or ""), told)
+        except spreadsheet.SheetError as e:
+            raise ToolError(str(e)) from None
+        doubles = ""
+        if r.doubles:
+            doubles = (" NOT added, because the sheet already has a row with the same amount and "
+                       "the same date (often an invoice and its payment): " + "; ".join(r.doubles)
+                       + ". Tell the user. Only if they are really different purchases, call "
+                       "edit_spreadsheet again with just those rows.")
+        if not r.data:
+            told.update(r.double_keys)
+            return f"{label} was not changed.{doubles}"
+        lines = (r.preview + backup_line()).splitlines()
+        if len(lines) > MAX_DIFF_LINES:
+            lines = lines[:MAX_DIFF_LINES] + [f"{DIFF_CUT_MARK}{len(lines) - MAX_DIFF_LINES} "
+                                              "more lines]"]
+        note = apply_data(s, raw, real, label, old, r.data, "edit", "\n".join(lines) + "\n",
+                          backup=True)
+        told.update(r.double_keys)
+        formulas = (" The formulas were not extended to new rows: tell the user to check them."
+                    if r.formulas and r.added else "")
+        return (f"Changed {label}, sheet '{r.sheet}': {r.added} rows added, {r.changed} rows "
+                f"corrected; it had {r.rows_before} rows, now {r.rows_after}. Everything else is "
+                f"unchanged.{formulas}{doubles}{note}")
+
     def write_document(args: dict) -> str:
         raw = args.get("path")
         s, rel, real = targets.resolve(raw)
@@ -1122,6 +1175,12 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 raise ToolError(f"'{label}' is too large to replace ({st.st_size} bytes).")
             if not os.access(real, os.W_OK):
                 raise ToolError(f"'{label}' is read-only: it cannot be changed. Tell the user.")
+            # LibreOffice salverebbe la sua versione sopra quella nuova
+            lock = f".~lock.{real.name}#"
+            if os.path.exists(real.parent / lock):     # falso anche se il nome è troppo lungo
+                raise ToolError(f"'{label}' is open in LibreOffice, so it was NOT changed. Ask "
+                                "the user to save and close it, then try again. If it is already "
+                                f"closed, the user can delete the leftover file {lock}.")
             old = real.read_bytes()
         return old
 
@@ -1459,8 +1518,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
              "a number or a formula starting with = (like =B2*C2 or =SUM(D2:D9)). Each sheet "
              "is a separate object in the sheets list; a formula that uses cells of another "
              "sheet names it, like =SUM('Expenses'!D2:D9). The first "
-             "row is bold when header is true. Existing spreadsheets cannot be edited: write "
-             "the whole file again. The user approves every file.",
+             "row is bold when header is true. To add rows to an existing .xlsx or correct "
+             "its cells use edit_spreadsheet instead. The user approves every file.",
              write_spreadsheet,
              {"type": "object", "required": ["path", "sheets"], "properties": {
                  "path": {"type": "string",
@@ -1476,6 +1535,35 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                                       "description": "Text, number or =formula"}}}}}},
                  "header": {"type": "boolean",
                             "description": "First row in bold (default true)"},
+             }},
+             read_only=False),
+        Tool("edit_spreadsheet",
+             f"Add rows to an existing .xlsx file in the shared folders ({names}) or correct "
+             "some of its cells, leaving everything else as it is. Read the file first. Give "
+             "only the new rows and the corrections, with the column names of the header row: "
+             "never copy the rows that do not change. OllaDesk puts each new row next to the "
+             "others of the same supplier (first column) and reports rows already present. "
+             "Give all the rows in one call. The user approves the change.",
+             edit_spreadsheet,
+             {"type": "object", "required": ["path"], "properties": {
+                 "path": {"type": "string",
+                          "description": "Path of the .xlsx file, starting with a shared name. "
+                                         f"Shared: {names}"},
+                 "sheet": {"type": "string",
+                           "description": "Sheet name; needed only if the file has several"},
+                 "add": {"type": "array", "items": {"type": "object"},
+                         "description": "New rows, each an object {column name: value}, like "
+                                        "{\"Supplier\": \"Shop\", \"Date\": \"2026-03-10\", "
+                                        "\"Amount\": 12.5}. Dates as YYYY-MM-DD, amounts as "
+                                        "numbers. Leave out what you do not know."},
+                 "change": {"type": "array", "items": {
+                     "type": "object", "required": ["where", "set"], "properties": {
+                         "where": {"type": "object",
+                                   "description": "Current values that identify ONE row, "
+                                                  "{column name: value}"},
+                         "set": {"type": "object",
+                                 "description": "New values, {column name: value}"}}},
+                     "description": "Corrections to existing rows"},
              }},
              read_only=False),
         Tool("write_document",
