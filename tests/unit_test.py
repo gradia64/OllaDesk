@@ -1216,6 +1216,7 @@ def test_mail_job_report():
             j.mark(it, entry)          # l'importo che non c'è resta «da controllare»
     j.advance()
     assert j.progress() == {"group": 2, "groups": 3, "handled": 8, "total": 18}
+    assert "Scrivi «continua»" in mail_jobs.report_view(j.report())["text"]
     text = mail_jobs.progress_view(j.progress())["text"]
     assert "Gruppo 2 di 3 · mail trattate: 8 su 18" in text, text
     r = json.loads(json.dumps(j.report()))        # come lo si rilegge dalla chat
@@ -1271,6 +1272,106 @@ def test_mail_job_report():
     phone._handle_event((3, "c", "job", None), "c", 0, st)
     phone._flush_answer(st)
     assert "job" not in sent[-1][1], sent
+
+
+def test_mail_job_resume():
+    """L5: la lista passa dal file della chat e riparte da ciò che manca."""
+    import copy
+
+    from olladesk import mail_jobs, mail_tools
+    j = mail_jobs.MailJob()
+    j.add("P", [{"uid": str(n), "date": "2026-06-01 10:00", "from": "N <n@x.example>",
+                 "subject": f"Fattura {n}", "snippet": "Totale 12,50 €", "unread": True,
+                 "attachments": [f"f{n}.pdf"]} for n in range(12)],
+          task="salva", save_to="F/2026", extract=True)
+    a, b, c, d = j.group[:4]
+    j.saved(a, "F/2026/0.pdf")
+    j.mark(a, {"status": "done", "amount": "12,50 €"})
+    j.mark(b, {"status": "skipped", "reason": "preventivo"})
+    c["state"], c["why"] = mail_jobs.FAILED, mail_jobs.UNFINISHED
+    j.saved(d, "F/2026/3.pdf")              # salvata ma non ancora registrata
+    assert d["state"] == "todo"
+    saved = json.loads(json.dumps(j.dump()))
+    assert "snippet" not in saved["items"][0]["mail"]
+    k = mail_jobs.MailJob()
+    k.take(mail_jobs.MailJob.load(saved))
+    assert (k.count("done"), k.count("skipped"), k.count("todo")) == (1, 1, 10)
+    assert k.progress() == {"group": 1, "groups": 2, "handled": 2, "total": 12}
+    assert [i["uid"] for i in k.group] == ["2", "3", "4", "5", "6", "7", "8", "9"]
+    assert k.tasks == ["salva"] and k.amounts() == {"EUR": [1250]} and k.file_counts() == (2, 0)
+    board = mail_tools.job_board(k)
+    assert "f4.pdf" in board and "already saved, still to mark" in board, board
+    assert k.mark(k.get("P", "3"), {"status": "done", "amount": "12,50 €"}).endswith("done.")
+    # chat modificata a mano: nessuna ripresa, mai un errore
+    for path, value in ((("items",), 3), (("items", 0, "mail"), None), (("items", 0, "state"), "x"),
+                        (("items", 0, "check"), None), (("left_out",), "x"), (("tasks",), None),
+                        (("items", 0, "data"), [])):
+        bad = copy.deepcopy(saved)
+        at = bad
+        for key in path[:-1]:
+            at = at[key]
+        at[path[-1]] = value
+        assert mail_jobs.MailJob.load(bad) is None, path
+    # solo nella stessa casella, e solo la lista più recente
+    msgs = [{"role": "assistant", "mail_job": {"resume": {**saved, "mailbox": "a@x"}}},
+            {"role": "user"}, {"role": "assistant", "mail_job": {"resume": None}},
+            {"role": "assistant", "mail_job": "rotto"}]
+    assert mail_jobs.pending(msgs, "a@x").tasks == ["salva"]
+    assert mail_jobs.pending(msgs, "b@x") is None and mail_jobs.pending([], "a@x") is None
+    other = mail_jobs.MailJob()
+    other.add("P", [{"uid": "99", "subject": "altro"}])
+    mail_jobs.forget(msgs, other)
+    assert mail_jobs.pending(msgs, "a@x") is not None       # un lavoro diverso non la toglie
+    mail_jobs.forget(msgs, k)
+    assert mail_jobs.pending(msgs, "a@x") is None
+    for i in k.items.values():
+        i["state"] = "done"
+    assert k.dump() is None                                 # finito: nulla da riprendere
+
+
+def test_mail_job_resume_tool():
+    """continue_mail_job c'è solo con un lavoro interrotto, e una ricerca che
+    ritrova le stesse mail lo ricorda una volta sola."""
+    from olladesk import mail_jobs
+    srv = _mail_server()
+    reg, box, call = _mail_tools(srv)
+    try:
+        assert reg.get("continue_mail_job") is None
+        out, err = call("start_mail_job", task="leggi", query="", since="2020-01-01")
+        assert not err and "MAIL JOB, group 1" in out, out
+        saved = json.loads(json.dumps(box.job.dump()))
+        n = len(box.job.items)
+    finally:
+        box.close()
+    reg, box, call = _mail_tools(srv, pending=mail_jobs.MailJob.load(saved))
+    try:
+        search = {"task": "leggi", "query": "", "since": "2020-01-01"}
+        out, err = call("start_mail_job", **search)
+        assert err and "call continue_mail_job" in out and not box.job.items, out
+        out, err = call("continue_mail_job")
+        assert not err and f"{n} messages in all: 0 done" in out, out
+        uid = box.job.group[0]["uid"]
+        out, err = call("read_mail", uid=uid)              # la cartella dell'uid è nota
+        assert not err, out
+        assert call("continue_mail_job")[1]                # già in corso
+    finally:
+        box.close()
+    reg, box, call = _mail_tools(srv, pending=mail_jobs.MailJob.load(saved))
+    try:
+        assert call("start_mail_job", **search)[1]
+        out, err = call("start_mail_job", **search)        # voluto: si ricomincia
+        assert not err and "MAIL JOB, group 1" in out, out
+    finally:
+        box.close()
+    for i in saved["items"]:
+        i["save_to"] = "Fatture/2026"
+    reg, box, call = _mail_tools(srv, pending=mail_jobs.MailJob.load(saved))
+    try:
+        out, err = call("continue_mail_job")               # cartella non più condivisa
+        assert err and "Fatture/, which can no longer be written" in out, out
+    finally:
+        box.close()
+        srv.close()
 
 
 def test_mail_job_tools():
@@ -5370,14 +5471,14 @@ def _mail_server(**kw):
     return srv
 
 
-def _mail_tools(srv, read_log=None, confirm=None):
+def _mail_tools(srv, read_log=None, confirm=None, pending=None):
     import imaplib
 
     from olladesk import mail, mail_tools, tools
     acc = mail.Account("utente@example.com", "imap.gmail.com" if srv.gmail else "mail.example.com",
                        password=srv.PASSWORD)
     tl, box = mail_tools.make_tools(acc, read_log, connect=lambda: imaplib.IMAP4(
-        "127.0.0.1", srv.port, timeout=5), confirm=confirm)
+        "127.0.0.1", srv.port, timeout=5), confirm=confirm, pending=pending)
     reg = tools.ToolRegistry(tl)
     return reg, box, (lambda tool_, **args: tools.run_call(reg, {"name": tool_, "arguments": args}))
 

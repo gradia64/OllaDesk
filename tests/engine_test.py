@@ -1786,6 +1786,49 @@ try:
     assert next(c for c in calls if c["name"] == "start_mail_job")["result"] == end
     engine.delete_chat(cj)
 
+    # L5: fermato al secondo gruppo, con «continua» riparte da ciò che manca
+    for p in job_dir.iterdir():
+        p.unlink()
+    RESUME = {"name": "continue_mail_job", "arguments": {}}
+
+    def _stop_at_2(_cid, ev):
+        if ev.get("state") == "group" and (engine.job_progress() or {}).get("group") == 2:
+            QTimer.singleShot(0, engine.stop)
+    fake.script = [[START_JOB], [_save(n) for n in order[:8]]]
+    engine.tool_activity.connect(_stop_at_2)
+    cj = engine.send(None, "salva le fatture", "finto", mail=True, tools="write",
+                     attachments=att)
+    assert wait_until(lambda: not engine.busy(), 20000)
+    engine.tool_activity.disconnect(_stop_at_2)
+    stopped = config.load_chat(cj)["messages"][-1]
+    r = stopped["mail_job"]
+    assert (r["done"], r["left"]) == (8, 12) and r["resume"]["mailbox"] == FakeImap.USER, r
+    first = next(c for x in stopped["tool_rounds"] for c in x["calls"]
+                 if c["name"] == "start_mail_job")
+    assert "interrupted before the end. 20 messages in all: 8 done" in first["result"], first
+    fake.script = [[RESUME], [_save(n) for n in order[8:16]], [_save(n) for n in order[16:]]]
+    n0 = len(payloads)
+    engine.send(cj, "continua", "finto", mail=True, tools="write")
+    assert wait_until(lambda: not engine.busy(), 20000)
+    sent = payloads[n0:]
+    names = [{t["function"]["name"] for t in p["tools"]} for p in sent]
+    assert "continue_mail_job" in names[0] and "continue_mail_job" not in names[1], names
+    assert "was interrupted: 20 messages in all: 8 done" in sent[0]["messages"][0]["content"]
+    board = sent[1]["messages"][-1]["content"]
+    assert "MAIL JOB, group 1. 20 messages in all: 8 done" in board and "- uid 1016 ·" in board
+    assert "- uid 1024 ·" not in board, board              # già fatta: non si ripete
+    assert "20 done, 0 skipped, 0 failed, 0 left" in sent[-1]["messages"][-1]["content"]
+    assert len(list(job_dir.iterdir())) == 20
+    msgs = config.load_chat(cj)["messages"]
+    assert msgs[-1]["mail_job"]["resume"] is None and msgs[-1]["mail_job"]["new_files"] == 20
+    assert msgs[1]["mail_job"]["resume"] is None           # la vecchia lista non torna
+    n0 = len(payloads)
+    engine.send(cj, "grazie", "finto", mail=True, tools="write")
+    assert wait_until(lambda: not engine.busy(), 20000)
+    assert "was interrupted" not in payloads[n0]["messages"][0]["content"]
+    assert "continue_mail_job" not in str(payloads[n0]["tools"])
+    engine.delete_chat(cj)
+
     # il modello risponde subito: si riprende, ma non all'infinito
     fake.script = [[START_JOB]]
     n0 = len(payloads)

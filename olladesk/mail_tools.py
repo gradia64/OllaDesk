@@ -103,6 +103,12 @@ JOB_NOTE = (
     "start_mail_job first: OllaDesk searches them, gives them to you a few at a time and keeps "
     "count, so nothing is forgotten."
 )
+PENDING_NOTE = (
+    "A job on many messages of this conversation was interrupted: {totals}. Its task: {task}\n"
+    "OllaDesk still has the list. If the user asks to continue, resume or finish it, call "
+    "continue_mail_job at once: do not search those messages again and do not start a new job. "
+    "For any other request ignore the interrupted job."
+)
 CANNOT_NOTE = (
     " If a part of the request cannot be done with your tools, or a call failed, say it in "
     "the answer itself, not only in your reasoning: what was not done and why."
@@ -311,6 +317,18 @@ def job_board(job: mail_jobs.MailJob) -> str:
             "EXACT numbers, in a few lines. OllaDesk shows the user the counts and the list of the "
             "messages skipped or failed, with the reasons, right below your answer: do not list "
             "them again, name only the ones the user should look at.\n" + untrusted("\n".join(lines)))
+
+
+def stopped_board(job: mail_jobs.MailJob) -> str:
+    """Al posto del gruppo che era in corso, nella chat, quando la risposta si
+    ferma prima della fine: il gruppo non è più da fare così com'era."""
+    return (f"MAIL JOB interrupted before the end. {job.totals()}.\nThe messages left were NOT "
+            f"handled. To go on, when the user asks, call {mail_jobs.RESUME}: OllaDesk has the list.")
+
+
+def pending_note(job: mail_jobs.MailJob) -> str:
+    return PENDING_NOTE.format(totals=job.totals(),
+                               task=_cut("; ".join(job.tasks) or "as the user asked", 600))
 
 
 def query_filters(query: str, gmail: bool) -> tuple[str, dict]:
@@ -631,7 +649,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                other_uids: set[str] = frozenset(),
                known: set[str] = frozenset(),
                earlier: dict[str, list[str]] | None = None,
-               moved: bool = False) -> tuple[list[Tool], Mailbox]:
+               moved: bool = False,
+               pending: mail_jobs.MailJob | None = None) -> tuple[list[Tool], Mailbox]:
     """I tool della posta e la casella da chiudere a fine risposta.
 
     `confirm` (write_tools.ApprovalGate.ask) aggiunge le due scritture, sempre
@@ -644,7 +663,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     `known` sono gli indirizzi già noti alla conversazione (`known_addresses`),
     `earlier` le cartelle degli uid mostrati nelle risposte precedenti
     (`seen_mail`). `moved`: la conversazione ha usato prima un'altra casella, e
-    ogni ricerca ricorda di non unirne le mail.
+    ogni ricerca ricorda di non unirne le mail. `pending`: un lavoro interrotto
+    (`mail_jobs.pending`), che continue_mail_job riprende.
 
     La connessione si apre alla prima chiamata (nel thread dei tool) e resta
     aperta per tutta la risposta. `connect` sostituisce la connessione nei test.
@@ -733,6 +753,15 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                 limit=mail_jobs.MAX_MAILS, cap=mail_jobs.MAX_MAILS)
         except MailError as e:
             raise ToolError(str(e)) from None
+        if pending is not None and not job.items and not told and any(
+                (folder, str(r["uid"])) in pending.items
+                and pending.items[folder, str(r["uid"])]["state"] == mail_jobs.TODO
+                for r in results):
+            told.append(True)
+            raise ToolError("some of these messages are left from the interrupted job: to go on "
+                            f"with it call {mail_jobs.RESUME}, which does not repeat what was "
+                            "done. If the user wants to start again from the beginning, make this "
+                            "same call again.")
         if not results:
             raise ToolError("no message matches this search: nothing to work on. Try other words, "
                             "with since and before for the dates.")
@@ -749,6 +778,24 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         job.left_out += max(0, box.matched - len(results))
         if not new:
             raise ToolError("all these messages are already in the job: go on with its group.")
+        return job_board(job)
+
+    told: list[bool] = []
+
+    def resume_job(_args: dict) -> str:
+        if job.items:
+            raise ToolError("a job is already under way: go on with its group.")
+        todo = [i for i in pending.items.values() if i["state"] == mail_jobs.TODO]
+        gone = sorted({i["save_to"].split("/")[0] for i in todo if i["save_to"]}
+                      - set(job.save_labels))
+        if gone:
+            raise ToolError(f"the job saves in {', '.join(g + '/' for g in gone)}, which can no "
+                            "longer be written in this conversation. Tell the user to attach the "
+                            "folder again with the 🔧 button set to write files, then to ask you "
+                            "to continue.")
+        for i in pending.items.values():
+            remember(i["folder"], [i["mail"]])
+        job.take(pending)
         return job_board(job)
 
     def mark_mails(args: dict) -> str:
@@ -1038,6 +1085,13 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                     "to list or add up. Not for saving files. Default false.")},
             }, "required": ["task", "query"]},
         ),
+        *([Tool(
+            name=mail_jobs.RESUME,
+            description=("Go on with the job on many messages that was interrupted earlier in this "
+                         "conversation, from the messages left. OllaDesk kept the list."),
+            run=resume_job, read_only=False,
+            parameters={"type": "object", "properties": {}},
+        )] if pending is not None else []),
         Tool(
             name=mail_jobs.MARK,
             description=("Record the outcome of messages of the current job, several in one call. "

@@ -208,6 +208,7 @@ class ChatEngine(QObject):
         self._command_output.connect(self._on_command_output)
         self._turn_tools = self.tools   # registro del turno: fissi + file della chat
         self._turn_mail: dict | None = None   # casella della risposta (A3)
+        self._mail_pending: mail_jobs.MailJob | None = None   # lavoro interrotto da riprendere
         self._web_tool = False          # 🌐 come tool in questo turno
         self._tool_worker: tools.ToolWorker | None = None
         self._round_worker: tools.ToolWorker | None = None   # del giro aperto, anche dopo Stop
@@ -348,7 +349,11 @@ class ChatEngine(QObject):
     def job_report(self) -> dict | None:
         """Resoconto del lavoro su molte mail di questa risposta (L4)."""
         job = self._mail_box.job if self._mail_box is not None else None
-        return job.report() if job is not None else None
+        report = job.report() if job is not None else None
+        if report and report["resume"]:
+            # gli uid valgono solo in questa casella
+            report["resume"]["mailbox"] = (self._turn_mail or {}).get("address", "")
+        return report
 
     def think_off_sent(self) -> bool:
         """True se la generazione in corso ha inviato "think": false."""
@@ -488,6 +493,7 @@ class ChatEngine(QObject):
         account = None
         self._turn_mail = None
         self._mail_moved = False
+        self._mail_pending = None
         if self._mail_on:
             self._turn_mail = self._mail_entry(chat)
             account = mail_account.account_from_entry(self._turn_mail)
@@ -503,11 +509,12 @@ class ChatEngine(QObject):
             self._mail_moved, other_uids, earlier = mail_tools.seen_mail(
                 chat["messages"], account.address,
                 unknown_is_other=len(mail_account.entries(self.settings)) > 1)
+            self._mail_pending = mail_jobs.pending(chat["messages"], account.address)
             mail, self._mail_box = mail_tools.make_tools(
                 account, read_log, confirm=self._gate.ask,
                 box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids,
                 known=mail_tools.known_addresses(chat["messages"]), earlier=earlier,
-                moved=self._mail_moved)
+                moved=self._mail_moved, pending=self._mail_pending)
             extra += mail
         if calendars:
             extra += calendar_tools.make_tools(
@@ -901,7 +908,11 @@ class ChatEngine(QObject):
 
     def keeps_answer(self) -> bool:
         """La risposta in corso ha già agito (comando partito, bozza salvata,
-        evento aggiunto, mail segnata come letta): si salva anche se fermata senza testo."""
+        evento aggiunto, mail segnata come letta): si salva anche se fermata senza testo.
+        Vale anche per un lavoro su molte mail: senza, la sua lista andrebbe persa."""
+        job = self._mail_box.job if self._mail_box is not None else None
+        if job is not None and job.items:
+            return True
         return any(c.get("name") in tools.ACTION_TOOL_NAMES and _acted(c)
                    for rnd in self._rounds for c in rnd["calls"])
 
@@ -1508,6 +1519,8 @@ class ChatEngine(QObject):
                     _add_system_note(messages, mail_tools.mail_note(
                         account, self._turn_mail.get("name", ""),
                         can_save=self._turn_tools.get("save_mail_attachment") is not None))
+                    if self._mail_pending is not None:
+                        _add_system_note(messages, mail_tools.pending_note(self._mail_pending))
                     if self._mail_moved:
                         _add_system_note(messages, mail_tools.MOVED_NOTE.format(
                             address=account.address))
@@ -1873,10 +1886,11 @@ class ChatEngine(QObject):
         if not self._job_active():
             return False
         job = self._mail_box.job
-        started = any(c["name"] == mail_jobs.START and not c.get("error") for c in calls)
+        started = any(c["name"] in _JOB_STARTS and not c.get("error") for c in calls)
         offered = {t["function"]["name"] for t in self._payload["tools"]}
         if mail_jobs.MARK not in offered:
-            self._payload["tools"] = self._turn_tools.schemas()
+            self._payload["tools"] = [t for t in self._turn_tools.schemas()
+                                      if t["function"]["name"] != mail_jobs.RESUME]
         if job.group_done():
             job.advance()
         elif not started:
@@ -1900,7 +1914,7 @@ class ChatEngine(QObject):
                 results.append(r)
             pairs += zip(m.get("tool_calls") or [], results)
         at = next((k for k, (c, r) in enumerate(pairs)
-                   if c["function"]["name"] == mail_jobs.START
+                   if c["function"]["name"] in _JOB_STARTS
                    and not (r.get("content") or "").startswith("Error")), None)
         if at is None:
             return
@@ -1911,10 +1925,7 @@ class ChatEngine(QObject):
         result = {**result, "content": board}
         if self._mail_box.job.over:
             # nella chat resta l'esito, non il primo gruppo da fare
-            for c in (c for rnd in self._rounds for c in rnd["calls"]):
-                if c["name"] == mail_jobs.START and not c.get("error"):
-                    c["result"] = board
-                    break
+            self._set_job_result(board)
         messages[start:] = [x for c, r in [*keep, (call, result)] for x in (
             {"role": "assistant", "content": "", "tool_calls": [c]}, r)]
         # ciò che non si vede più si può rileggere
@@ -1925,6 +1936,12 @@ class ChatEngine(QObject):
         # il gruppo è cambiato: l'avanzamento si aggiorna senza aspettare la
         # prossima chiamata, che in locale può arrivare dopo un minuto
         self.tool_activity.emit(self._active_id, {"state": "group", "round": len(self._rounds)})
+
+    def _set_job_result(self, text: str) -> None:
+        for c in (c for rnd in self._rounds for c in rnd["calls"]):
+            if c["name"] in _JOB_STARTS and not c.get("error"):
+                c["result"] = text
+                break
 
     def _resume_job(self) -> bool:
         """Il modello ha risposto con delle mail ancora da fare: si riprende. Una
@@ -1951,6 +1968,8 @@ class ChatEngine(QObject):
         """
         text, thinking = self._pending_stream, self._pending_think
         report = self.job_report()
+        if self.job_progress() is not None:      # fermata a metà del lavoro
+            self._set_job_result(mail_tools.stopped_board(self._mail_box.job))
         rounds, acted = self._rounds, self.keeps_answer()
         end_note, self._end_note = self._end_note, ""
         self._pending_stream = ""
@@ -1979,6 +1998,7 @@ class ChatEngine(QObject):
                 msg["notice"] = end_note   # solo per l'utente, mai al modello
             if report:
                 msg["mail_job"] = report   # numeri di OllaDesk, non del modello
+                mail_jobs.forget(chat["messages"], self._mail_box.job)
             if rounds:
                 msg["tool_rounds"] = rounds
                 if self._turn_mail and mail_tools.used_mail(rounds):
@@ -2180,8 +2200,9 @@ _DROPPED_NOTE = (
 
 
 def _only_note(m: dict) -> bool:
-    """Risposta finita senza testo né strumenti: c'è solo il perché."""
-    return bool(m.get("notice")) and not m.get("content") and not m.get("tool_rounds")
+    """Risposta finita senza testo né strumenti: c'è solo il perché, o la
+    lista di un lavoro fermato appena avviato."""
+    return bool(m.get("notice") or m.get("mail_job")) and not m.get("content") and not m.get("tool_rounds")
 
 
 def _shorten_result(result: str, limit: int) -> str:
@@ -2416,6 +2437,7 @@ def _assistant_messages(m: dict, full_results: bool, name_box: bool = False) -> 
 
 # tool che escono dalla richiesta quando la ricerca web non risponde
 WEB_TOOLS = ("web_search", "fetch_page")
+_JOB_STARTS = (mail_jobs.START, mail_jobs.RESUME)
 
 
 def _add_system_note(messages: list[dict], note: str) -> None:

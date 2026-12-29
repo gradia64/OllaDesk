@@ -18,7 +18,8 @@ from .i18n import _, language
 
 START = "start_mail_job"
 MARK = "mark_mails"
-JOB_TOOLS = frozenset({START, MARK})
+RESUME = "continue_mail_job"
+JOB_TOOLS = frozenset({START, MARK, RESUME})
 
 GROUP = 8                # come tools.MAX_CALLS_PER_ROUND: un gruppo da salvare sta in un giro
 MIN_GROUP = 3            # se il contesto non basta il gruppo si dimezza fin qui
@@ -119,14 +120,7 @@ class MailJob:
             if len(self.items) >= MAX_MAILS:
                 self.left_out += 1
                 continue
-            self.items[key] = {
-                "mail": r, "folder": folder, "uid": key[1], "state": TODO, "why": "", "saved": [],
-                "data": {}, "check": [], "marked": False, "tries": 0, "errors": 0, "asked": False,
-                "save_to": save_to, "subfolders": subfolders, "extract": extract,
-                # arrivata senza intestazioni: dall'elenco non si capisce cos'è
-                "blank": not str(r.get("from") or "").strip() and r.get("date") in ("?", None),
-                "text": "\n".join((str(r.get("date", "")), str(r.get("subject", "")),
-                                   str(r.get("snippet", ""))))}
+            self.items[key] = self._item(folder, r, save_to, subfolders, extract)
             new += 1
         if task and task not in self.tasks:
             self.tasks.append(task)
@@ -135,6 +129,73 @@ class MailJob:
             if not self.group:
                 self._pick()
         return new
+
+    @staticmethod
+    def _item(folder: str, r: dict, save_to: str, subfolders: bool, extract: bool) -> dict:
+        return {"mail": r, "folder": folder, "uid": str(r["uid"]), "state": TODO, "why": "",
+                "saved": [], "data": {}, "check": [], "marked": False, "tries": 0, "errors": 0,
+                "asked": False, "save_to": save_to, "subfolders": subfolders, "extract": extract,
+                # arrivata senza intestazioni: dall'elenco non si capisce cos'è
+                "blank": not str(r.get("from") or "").strip() and r.get("date") in ("?", None),
+                "text": "\n".join((str(r.get("date", "")), str(r.get("subject", "")),
+                                   str(r.get("snippet", ""))))}
+
+    # ------------------------------------------------------- ripresa (L5)
+
+    def dump(self) -> dict | None:
+        """La lista da tenere nella chat finché restano mail da fare o non
+        riuscite; None quando non c'è nulla da riprendere."""
+        items = list(self.items.values())
+        if all(i["state"] in (DONE, SKIPPED) for i in items):
+            return None
+        out = []
+        for i in items:
+            r, open_ = i["mail"], i["state"] in (TODO, FAILED)
+            mail = {"uid": i["uid"], "date": str(r.get("date") or "")[:16],
+                    "from": str(r.get("from") or "")[:200],
+                    "subject": str(r.get("subject") or "")[:200]}
+            if open_:        # delle altre non serve più
+                mail["snippet"] = str(r.get("snippet") or "")[:300]
+                mail["attachments"] = [str(a) for a in r.get("attachments") or []][:20]
+            out.append({"mail": mail, **{k: i[k] for k in (
+                "folder", "state", "why", "check", "marked", "save_to", "subfolders", "extract")},
+                "saved": list(i["saved"]), "data": dict(i["data"])})
+        return {"tasks": list(self.tasks), "left_out": self.left_out, "items": out}
+
+    @classmethod
+    def load(cls, saved: object) -> MailJob | None:
+        """Il lavoro da `dump`. None se manca o è malformato (chat modificata
+        a mano): si ricomincia con una ricerca."""
+        job = cls()
+        try:
+            for s in saved["items"][:MAX_MAILS]:
+                r = s["mail"]
+                mail = {"uid": str(r["uid"]), "date": str(r["date"]), "from": str(r["from"]),
+                        "subject": str(r["subject"]), "snippet": str(r.get("snippet") or ""),
+                        "attachments": [str(a) for a in r.get("attachments") or []]}
+                i = cls._item(str(s["folder"]), mail, str(s["save_to"]), s["subfolders"] is True,
+                              s["extract"] is True)
+                if s["state"] not in (TODO, DONE, SKIPPED, FAILED):
+                    return None
+                # una non riuscita si ritenta: chi scrive «continua» se l'aspetta
+                i["state"] = TODO if s["state"] == FAILED else s["state"]
+                i["why"] = "" if i["state"] == TODO else str(s["why"])
+                i["check"] = [c for c in s["check"] if c in FIELDS]
+                i["marked"] = s["marked"] is True
+                i["saved"] = [str(x) for x in s["saved"]]
+                i["data"] = {k: str(v) for k, v in s["data"].items() if k in FIELDS}
+                job.items[(i["folder"], i["uid"])] = i
+            job.tasks = [str(t) for t in saved["tasks"]]
+            job.left_out = int(saved["left_out"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+        return job if any(i["state"] == TODO for i in job.items.values()) else None
+
+    def take(self, other: MailJob) -> None:
+        """Riprende il lavoro `other` (da `load`)."""
+        self.items, self.tasks, self.left_out = other.items, other.tasks, other.left_out
+        self.group, self.over = [], False
+        self._pick()
 
     def _pick(self) -> None:
         def kind(i):
@@ -331,7 +392,35 @@ class MailJob:
                 "failed": self.count(FAILED), "left": self.count(TODO), "new_files": new,
                 "old_files": old, "left_out": self.left_out,
                 "sums": [[cur, sum(v), len(v)] for cur, v in self.amounts().items()],
-                "rows": rows}
+                "rows": rows, "resume": self.dump()}
+
+
+def pending(messages: list[dict], address: str) -> MailJob | None:
+    """L'ultimo lavoro interrotto della conversazione, se è di questa casella:
+    in un'altra gli stessi uid sono mail diverse."""
+    for m in reversed(messages):
+        saved = _resume_of(m)
+        if saved is not None:
+            return MailJob.load(saved) if saved.get("mailbox") == address else None
+    return None
+
+
+def forget(messages: list[dict], job: MailJob) -> None:
+    """Il lavoro nuovo comprende mail di uno interrotto prima: la lista
+    vecchia non serve più e «continua» non deve riprenderla."""
+    for m in messages:
+        saved = _resume_of(m)
+        if saved is None:
+            continue
+        old = MailJob.load(saved)
+        if old is None or old.items.keys() & job.items.keys():
+            m["mail_job"]["resume"] = None
+
+
+def _resume_of(m: dict) -> dict | None:
+    report = m.get("mail_job")
+    saved = report.get("resume") if isinstance(report, dict) else None
+    return saved if isinstance(saved, dict) else None
 
 
 def progress_view(progress: dict | None) -> dict | None:
@@ -370,6 +459,8 @@ def report_view(report: object) -> dict | None:
         if report["left_out"]:
             text += "\n" + _("Altre mail corrispondono alla ricerca ma sono rimaste fuori dal "
                              "lavoro (massimo {max}): {n}").format(max=MAX_MAILS, n=report["left_out"])
+        if report.get("resume"):
+            text += "\n" + _("Scrivi «continua» per riprendere dalle mail rimaste.")
         states = {SKIPPED: _("saltata"), FAILED: _("non riuscita"), TODO: _("non trattata"),
                   DONE: _("da controllare")}
         known = {REFUSED: _("hai rifiutato il salvataggio"), UNFINISHED: ""}
