@@ -77,7 +77,13 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   chat nuova si apre lì dentro con il + accanto al nome, e il progetto si rinomina o si
   elimina con il tasto destro: eliminare un progetto non elimina le sue chat, che
   tornano nell'elenco. La ricerca trova anche le chat nei progetti e mostra in
-  quale sono. Le chat di un progetto non si leggono tra loro, e spostarne una non
+  quale sono. Con tasto destro →
+  «Impostazioni del progetto…» (o, da una sua chat, «Usa le sue impostazioni per il
+  progetto…») si scelgono cartelle e file, livello degli strumenti fino a «Scrivere
+  file», modello, casella e calendario con cui nascono le chat nuove, già pronti nella
+  barra di scrittura e modificabili prima di inviare; quelle che ci sono già tengono le
+  loro. Le istruzioni scritte lì valgono in tutte le chat del progetto. La ricerca web
+  non c'è mai. Le chat di un progetto non si leggono tra loro, e spostarne una non
   ne cambia i permessi né le cartelle. Sul telefono i progetti stanno in cima
   all'elenco: ＋ dentro un progetto crea lì la chat, il resto si fa dal PC.
 - **Archivio delle conversazioni** (tasto destro → «Archivia»): la chat esce
@@ -617,7 +623,7 @@ Tutto è salvato in `$XDG_CONFIG_HOME/olladesk` (di default
 | `settings.json`     | Impostazioni della GUI (la chiave API e la password della posta viaggiano nel portachiavi di KDE, se disponibile) |
 | `model_params.json` | Profili di parametri per modello   |
 | `chats/index.json`  | Indice delle conversazioni (solo metadati) |
-| `projects.json`     | Progetti (id e nome); a quale progetto appartiene una chat sta nel file della chat |
+| `projects.json`     | Progetti (id, nome e impostazioni); a quale progetto appartiene una chat sta nel file della chat |
 | `chats/<id>.json`   | Una conversazione per file: salvare un messaggio non riscrive l'archivio |
 | `attachments/`      | Immagini incollate dagli appunti (cartella privata, permessi 700) |
 
@@ -712,6 +718,7 @@ olladesk/
     about.py                pagina Info (versioni, licenza, copia info di sistema)
     chat_area.py            area messaggi + input (allegati, ricerca web)
     mail_account_dialog.py  dialogo di un account di posta (modulo, prova)
+    project_dialog.py       finestra delle impostazioni di un progetto (cartelle, modello, istruzioni)
     calendar_settings.py    Impostazioni → Calendario: elenco degli account e prova della connessione
     message.py              bolle dei messaggi
     sidebar.py              elenco conversazioni

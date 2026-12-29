@@ -73,7 +73,12 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   chat (right-click → "Move to a project"), start a new chat in it
   with the + next to its name, rename or delete it with a right-click: deleting a project does not delete its chats, which go back to the
   list. Search also finds the chats inside projects and shows which one they are
-  in. The chats of a project do not read each other, and moving one changes
+  in. Right-click →
+  "Project settings…" (or, from one of its chats, "Use its settings for the
+  project…") chooses folders and files, tool level up to "Write files", model,
+  mailbox and calendar with which its new chats start, ready in the input and still
+  changeable before sending; existing chats keep their own. The instructions written
+  there apply to all the chats of the project. Web search is never among them. The chats of a project do not read each other, and moving one changes
   neither its permissions nor its folders. On the phone the projects are at the
   top of the list: ＋ inside a project starts a chat in it, the rest is done on the PC.
 - **Conversation archive** (right-click → "Archive"): the chat leaves the
@@ -597,7 +602,7 @@ Everything is saved in `$XDG_CONFIG_HOME/olladesk` (by default
 | `settings.json` | GUI settings (the API key and the mail password travel in KDE's keyring, if available) |
 | `model_params.json` | Parameter profiles per model |
 | `chats/index.json` | Conversation index (metadata only) |
-| `projects.json` | Projects (id and name); which project a chat belongs to is in the chat file |
+| `projects.json` | Projects (id, name and settings); which project a chat belongs to is in the chat file |
 | `chats/<id>.json` | One conversation per file: saving a message doesn't rewrite the archive |
 | `attachments/` | Images pasted from the clipboard (private folder, permissions 700) |
 
@@ -691,6 +696,7 @@ olladesk/
     about.py                Info page (versions, license, copy system info)
     chat_area.py            message area + input (attachments, web search)
     mail_account_dialog.py  mail account dialog (form, test connection)
+    project_dialog.py       project settings window (folders, model, instructions)
     calendar_settings.py    Settings → Calendar: account list and connection test
     message.py              message bubbles
     sidebar.py              conversation list

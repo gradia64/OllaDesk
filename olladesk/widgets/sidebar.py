@@ -80,6 +80,8 @@ class ChatSidebar(QWidget):
     newChatInProject = Signal(str)     # id del progetto
     projectRenamed = Signal(str, str)  # id, nuovo nome
     projectDeleted = Signal(str)       # id
+    projectSettingsRequested = Signal(str)          # id
+    projectSettingsFromChat = Signal(str, str)      # id del progetto, chat da cui copiarle
     modelsRequested = Signal()
     companionRequested = Signal()
     settingsRequested = Signal()
@@ -466,6 +468,8 @@ class ChatSidebar(QWidget):
         if here:
             sub.addAction(_("Togli dal progetto")).triggered.connect(
                 lambda _c=False: self.chatMoved.emit(chat_id, ""))
+            menu.addAction(_("⚙  Usa le sue impostazioni per il progetto…")).triggered.connect(
+                lambda _c=False: self.projectSettingsFromChat.emit(here, chat_id))
         return sub
 
     def _project_menu(self, pos, project_id: str) -> None:
@@ -473,10 +477,13 @@ class ChatSidebar(QWidget):
         if p is None:
             return
         menu = QMenu(self)
+        act_settings = menu.addAction(_("⚙  Impostazioni del progetto…"))
         act_rename = menu.addAction(_("✏  Rinomina"))
         act_del = menu.addAction(_("🗑  Elimina il progetto"))
         chosen = menu.exec(self.list.mapToGlobal(pos))
-        if chosen is act_rename:
+        if chosen is act_settings:
+            self.projectSettingsRequested.emit(project_id)
+        elif chosen is act_rename:
             name = self._ask_name(_("Rinomina progetto"), p["name"])
             if name and name != p["name"]:
                 self.projectRenamed.emit(project_id, name)

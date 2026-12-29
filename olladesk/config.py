@@ -538,6 +538,8 @@ def set_chat_project(chat_id: str, project_id: str) -> bool:
 # così un indice ricostruito la ritrova.
 
 MAX_PROJECT_NAME = 80
+MAX_PROJECT_PATHS = 20                # cartelle e file condivisi di un progetto
+MAX_PROJECT_INSTRUCTIONS = 4000       # caratteri: occupano contesto a ogni risposta
 
 
 def project_name(text: object) -> str:
@@ -546,12 +548,43 @@ def project_name(text: object) -> str:
     return " ".join(clean.split())[:MAX_PROJECT_NAME].strip()
 
 
+def project_settings(raw: object) -> dict:
+    """Impostazioni di un progetto, tutte presenti e del tipo giusto.
+
+    Valgono alla nascita delle sue chat, tranne `instructions`, letta a ogni
+    risposta. `tools` arriva al massimo a "write": spostare, cancellare ed
+    eseguire comandi si accende chat per chat. La ricerca web non c'è di
+    proposito: manda testo fuori dal PC e la accende l'utente ogni volta.
+    """
+    raw = raw if isinstance(raw, dict) else {}
+
+    def text(key: str, limit: int) -> str:
+        value = raw.get(key)
+        return value.strip()[:limit].strip() if isinstance(value, str) else ""
+    paths = raw.get("paths")
+    paths = [p for p in paths if isinstance(p, str) and os.path.isabs(p) and "\0" not in p] \
+        if isinstance(paths, list) else []
+    level = raw.get("tools")
+    mail = raw.get("mail") is True
+    return {
+        "paths": list(dict.fromkeys(paths))[:MAX_PROJECT_PATHS],
+        "mail": mail,
+        "mail_account": text("mail_account", 64) if mail else "",   # "" = predefinita
+        "calendar": raw.get("calendar") is True,
+        "model": text("model", 200),                                # "" = da scegliere
+        "tools": {"read": "read", "write": "write", "full": "write"}.get(level, "off")
+        if isinstance(level, str) else "off",
+        "instructions": text("instructions", MAX_PROJECT_INSTRUCTIONS),
+    }
+
+
 def _projects_path() -> Path:
     return config_dir() / "projects.json"
 
 
 def load_projects() -> list[dict]:
-    """Progetti ({"id", "name", "created"}); le voci non valide si saltano."""
+    """Progetti ({"id", "name", "created", "settings"}); le voci non valide si
+    saltano."""
     data = _read_json(_projects_path(), [])
     out, seen = [], set()
     for p in data if isinstance(data, list) else []:
@@ -562,7 +595,8 @@ def load_projects() -> list[dict]:
             seen.add(pid)
             created = p.get("created")
             out.append({**p, "id": pid, "name": name,
-                        "created": created if isinstance(created, (int, float)) else 0})
+                        "created": created if isinstance(created, (int, float)) else 0,
+                        "settings": project_settings(p.get("settings"))})
     return out
 
 

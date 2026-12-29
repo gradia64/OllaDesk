@@ -14,6 +14,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon, QKe
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -37,6 +38,7 @@ from .widgets.model_manager import ModelManagerDialog
 from .widgets.ollama_update import OllamaUpdateDialog
 from .widgets.companion_dialog import CompanionDialog
 from .widgets.settings_dialog import SettingsDialog
+from .widgets.project_dialog import ProjectSettingsDialog
 from .widgets.sidebar import ChatSidebar
 from .workers import WorkerRegistry
 
@@ -73,6 +75,8 @@ class MainWindow(QMainWindow):
         # ancora salvato è una conversazione nuova (nasce al primo messaggio)
         self._view_id: str | None = None
         self._new_project = ""         # progetto in cui nascerà la chat nuova
+        self._project_warnings: list[str] = []    # sue impostazioni che non valgono più
+        self._project_paths: set[str] = set()     # allegati messi da lui, non dall'utente
         # chat in cui si è già avvisato che Ollama è altrove (✉, M6)
         self._mail_remote_warned: set[str] = set()
         self._calendar_remote_warned: set[str] = set()      # lo stesso per 📅
@@ -259,6 +263,8 @@ class MainWindow(QMainWindow):
         self.sidebar.chatMoved.connect(self.engine.move_chat)
         self.sidebar.projectCreated.connect(self._create_project)
         self.sidebar.newChatInProject.connect(self._new_chat_in)
+        self.sidebar.projectSettingsRequested.connect(self._project_settings)
+        self.sidebar.projectSettingsFromChat.connect(self._project_settings)
         self.sidebar.projectRenamed.connect(self._rename_project)
         self.sidebar.projectDeleted.connect(self._delete_project)
         self.sidebar.modelsRequested.connect(self._open_models)
@@ -611,14 +617,55 @@ class MainWindow(QMainWindow):
         """Progetto in cui nascerà la prossima chat nuova ("" = nessuno)."""
         name = next((p["name"] for p in self.engine.projects() if p["id"] == project_id), "")
         self._new_project = project_id if name else ""
+        if not name:
+            # le cartelle del progetto non devono finire in un'altra chat
+            if self._project_paths:
+                self.chat_area.remove_attachments(self._project_paths)
+            self._project_paths, self._project_warnings = set(), []
         self.sidebar.set_new_chat_project(self._new_project)
-        self.chat_area.set_new_chat_project(name)
+        self.chat_area.set_new_chat_project(name, self._project_warnings)
 
     def _new_chat_in(self, project_id: str) -> None:
-        """«+» accanto a un progetto."""
+        """«+» accanto a un progetto: la barra di scrittura è già pronta con le
+        sue impostazioni, e prima di inviare si può cambiare tutto."""
         self._new_chat()
+        start = self.engine.project_start(project_id)
+        self._project_warnings = list(start["warnings"])
+        host = self.settings.get("host", "")
+        for on, module in ((start["mail"], mail_account), (start["calendar"], calendar_account)):
+            if on and (note := module.remote_ollama_note(host)):
+                self._project_warnings.append(note.removeprefix("⚠").strip())
         self._set_new_project(project_id)
+        if start["model"]:
+            # se l'elenco dei modelli non c'è ancora si sceglie quando arriva
+            self._preferred_model = start["model"]
+            if self.model_combo.isEnabled():
+                self.model_combo.setCurrentIndex(self.model_combo.findData(start["model"]))
+        self.chat_area.set_tools(start["tools"])
+        self.chat_area.set_mail(start["mail"], start["mailbox"])
+        self.chat_area.set_calendar(start["calendar"])
+        mine = {a["path"] for a in self.chat_area.attachments()}
+        self.chat_area.add_attachment_paths([a["path"] for a in start["attachments"]])
+        self._project_paths = {a["path"] for a in self.chat_area.attachments()} - mine
         self.sidebar.set_chats(self.engine.chats(), None)
+
+    def _project_settings(self, project_id: str, chat_id: str = "") -> None:
+        """Finestra delle impostazioni; con `chat_id` parte da quelle della chat."""
+        p = next((p for p in self.engine.projects() if p["id"] == project_id), None)
+        current = (self.engine.settings_from_chat(chat_id) if chat_id
+                   else self.engine.project_settings(project_id))
+        if p is None or current is None:
+            return
+        dlg = ProjectSettingsDialog(
+            p["name"], current, self.engine.chat_model_names(),
+            mail_account.entries(self.settings), self.engine.calendar_available(),
+            from_chat=bool(chat_id), parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        if not self.engine.set_project_settings(project_id, dlg.settings()):
+            self._project_failed()
+        elif self._new_project == project_id:
+            self._new_chat_in(project_id)     # la chat nuova aperta ora le prende subito
 
     def _new_chat(self) -> None:
         self._view_id = None
@@ -806,6 +853,8 @@ class MainWindow(QMainWindow):
             calendar=self.chat_area.calendar_active(),
             project=self._new_project,
         )
+        self._project_paths = set()      # inviati: ora sono della chat
+        self._set_new_project("")
 
     def _on_stop(self) -> None:
         self.engine.stop()
@@ -815,7 +864,10 @@ class MainWindow(QMainWindow):
     def _on_chats_changed(self) -> None:
         self.sidebar.set_projects(self.engine.projects())
         if self._new_project:
-            self._set_new_project(self._new_project)    # rinominato o eliminato intanto
+            if any(p["id"] == self._new_project for p in self.engine.projects()):
+                self._set_new_project(self._new_project)    # forse rinominato
+            else:
+                self._new_chat()     # eliminato: niente sue impostazioni
         self.sidebar.set_chats(self.engine.chats(), self._view_id)
 
     def _on_chat_deleted(self, chat_id: str) -> None:

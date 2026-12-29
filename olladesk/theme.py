@@ -153,6 +153,11 @@ def build_qss(theme_name: str) -> str:
     QListWidget::item {{ color: {text}; padding: 7px 8px; border-radius: 8px; margin: 1px 6px; }}
     QListWidget::item:hover {{ background: {hover}; }}
     QListWidget::item:selected {{ background: {hover}; color: {text}; }}
+    /* impostazioni del progetto: elenco e istruzioni come gli altri campi */
+    QListWidget#projectPaths, QPlainTextEdit#projectInstructions {{
+        background: {surface}; color: {text}; border: 1px solid {border}; border-radius: 8px;
+    }}
+    QListWidget#projectPaths::item {{ padding: 3px 4px; margin: 1px 4px; }}
     /* impostazioni: menu delle pagine a sinistra e titolo della pagina */
     QListWidget#settingsNav {{ background: {sidebar}; border-radius: 10px; padding: 6px 0; }}
     QListWidget#settingsNav::item {{ padding: 8px 10px; margin: 1px 6px; }}

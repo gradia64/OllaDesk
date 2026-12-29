@@ -826,7 +826,8 @@ class ChatEngine(QObject):
         same = self._project_named(name)
         if same is not None:
             return same["id"]
-        new = {"id": config.new_chat_id(), "name": name, "created": config.now()}
+        new = {"id": config.new_chat_id(), "name": name, "created": config.now(),
+               "settings": config.project_settings(None)}
         return new["id"] if self._store_projects([*self._projects, new]) else None
 
     def rename_project(self, project_id: str, name: str) -> bool:
@@ -848,6 +849,77 @@ class ChatEngine(QObject):
         self._chats = config.load_chats()
         self.chats_changed.emit()
         return True
+
+    # -- impostazioni del progetto (G2): come nascono le sue chat, e istruzioni
+
+    def project_settings(self, project_id: str) -> dict:
+        """Impostazioni del progetto (`config.project_settings`), una copia."""
+        p = next((p for p in self._projects if p["id"] == project_id), {})
+        return config.project_settings(p.get("settings"))
+
+    def set_project_settings(self, project_id: str, settings: dict) -> bool:
+        """Le chat che ci sono già non cambiano, tranne che per le istruzioni."""
+        if not any(p["id"] == project_id for p in self._projects):
+            return False
+        clean = config.project_settings(settings)
+        return self._store_projects([{**p, "settings": clean} if p["id"] == project_id else p
+                                     for p in self._projects])
+
+    def settings_from_chat(self, chat_id: str) -> dict | None:
+        """Le impostazioni di una chat che funziona già, da dare al suo
+        progetto; le istruzioni restano quelle del progetto. Non si salva nulla."""
+        chat = self.chat(chat_id)
+        if chat is None:
+            return None
+        # immagini incollate e file dal telefono si eliminano con la chat:
+        # il progetto non può contarci
+        private = config.attachments_dir().resolve()
+        return config.project_settings({
+            "paths": [str(s.path) for s in file_tools.shared_from_chat(chat)
+                      if private not in s.path.parents],
+            "mail": bool(chat.get("mail")),
+            "mail_account": chat_mail_account(chat),
+            "calendar": bool(chat.get("calendar")),
+            "model": chat.get("model"),
+            "tools": chat_tools_level(chat),
+            "instructions": self.project_settings(chat.get("project") or "")["instructions"],
+        })
+
+    def project_start(self, project_id: str) -> dict:
+        """Come nasce una chat del progetto, con gli argomenti di `send`:
+        "attachments", "tools", "mail", "mailbox", "calendar", più "model" ("" =
+        da scegliere) e "warnings", ciò che non c'è più e quindi si salta."""
+        s = self.project_settings(project_id)
+        atts, warnings = [], []
+        for path in s["paths"]:
+            p = Path(path)
+            name = p.name or path
+            try:
+                kind = "folder" if p.is_dir() else context.classify(p) if p.is_file() else ""
+            except OSError:
+                kind = ""
+            if kind in ("", "unknown"):
+                warnings.append(_("«{name}» non c'è più o non si legge").format(name=name))
+                continue
+            atts.append({"path": path, "name": name + ("/" if kind == "folder" else ""),
+                         "kind": kind})
+        mail = s["mail"]
+        # mai un'altra casella al posto di quella scelta
+        if mail and (not self.mail_available() or (
+                s["mail_account"] and mail_account.entry(self.settings, s["mail_account"]) is None)):
+            mail = False
+            warnings.append(_("la casella di posta non è più configurata"))
+        calendar = s["calendar"]
+        if calendar and not self.calendar_available():
+            calendar = False
+            warnings.append(_("il calendario non è più configurato"))
+        model, known = s["model"], self.chat_model_names()
+        if model and known and model not in known:      # senza elenco non si sa
+            warnings.append(_("il modello {model} non è installato").format(model=model))
+            model = ""
+        return {"attachments": atts, "tools": s["tools"], "mail": mail,
+                "mailbox": s["mail_account"] if mail else "", "calendar": calendar,
+                "model": model, "warnings": warnings}
 
     def move_chat(self, chat_id: str, project_id: str) -> bool:
         """Mette una chat in un progetto, o fuori con "". Permessi, cartelle e
@@ -1449,6 +1521,10 @@ class ChatEngine(QObject):
         messages: list[dict] = []
         warnings: list[str] = []
         system = s["system_prompt"]
+        # lette ora: correggerle vale per tutte le chat del progetto
+        instructions = self.project_settings(chat.get("project") or "")["instructions"]
+        if instructions:
+            system = (system + "\n\n" if system else "") + PROJECT_NOTE + instructions
         # con file o cartelle condivisi il modello deve sapere che non può
         # modificarli: altrimenti a «scrivi nel file» risponde di averlo fatto
         shared = file_tools.shared_from_chat(chat)
@@ -2530,6 +2606,10 @@ def _add_system_note(messages: list[dict], note: str) -> None:
         messages[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + note}
     else:
         messages.insert(0, {"role": "system", "content": note})
+
+
+PROJECT_NOTE = ("Instructions written by the user for all the chats of this project. Follow them "
+                "unless the user asks otherwise in this chat:\n")
 
 
 def _normalize_level(value) -> str:

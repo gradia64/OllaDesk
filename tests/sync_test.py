@@ -349,6 +349,82 @@ assert win._new_project == "" and label.isHidden()
 win._open_chat("chat_a")
 print("6b. progetti sul PC e sul telefono OK")
 
+# ------------------------------- 6c. impostazioni del progetto (G2)
+
+docs = os.path.join(tempfile.mkdtemp(), "Fatture")
+os.makedirs(docs)
+mio = os.path.join(os.path.dirname(docs), "mio.txt")
+open(mio, "w").write("x")
+pid = engine.create_project("Fatture")
+area = win.chat_area
+
+
+def paths():
+    return [a["path"] for a in area.attachments()]
+
+
+conf = {"paths": [docs, docs + "-sparita"], "tools": "write", "model": "finto"}
+assert engine.set_project_settings(pid, conf)
+win._new_chat()
+area.add_attachment_paths([mio])           # messo dall'utente: non si tocca
+win.sidebar.newChatInProject.emit(pid)
+assert paths() == [mio, docs] and area.tools_level() == "write"
+assert win.current_model() == "finto" and "Fatture-sparita" in label.text()
+# cambiando chat senza inviare, cartella e livello non passano all'altra
+win._open_chat("chat_a")
+assert paths() == [mio] and area.tools_level() == "off" and label.isHidden()
+win.sidebar.newChatInProject.emit(pid)
+win.sidebar.newChatInProject.emit(pid)
+assert paths() == [mio, docs]
+win._new_chat()
+assert paths() == [mio] and area.tools_level() == "off"
+# progetto eliminato con la chat nuova aperta: torna una chat qualsiasi
+gone = engine.create_project("Altro")
+engine.set_project_settings(gone, conf)
+win.sidebar.newChatInProject.emit(gone)
+engine.delete_project(gone)
+assert paths() == [mio] and area.tools_level() == "off" and win._new_project == ""
+area.clear_attachments()
+# ciò che l'utente cambia prima di inviare vale; poi il progetto non tocca la chat
+win.sidebar.newChatInProject.emit(pid)
+area.set_tools("read")
+assert new_from_pc("leggi") == pid and paths() == [] and win._new_project == ""
+born = win._view_id
+assert config.load_chat(born)["tools"] is True and engine.shared_items(born)[0]["path"] == docs
+engine.set_project_settings(pid, {**conf, "paths": [], "tools": "off"})
+assert config.load_chat(born)["tools"] is True and len(engine.shared_items(born)) == 1
+
+# finestra: «Salva» e «Annulla», da una chat e con la chat nuova già aperta
+from PySide6.QtWidgets import QDialog  # noqa: E402
+from olladesk import main_window as mw  # noqa: E402
+
+shown = []
+
+
+class FakeDialog(mw.ProjectSettingsDialog):
+    result_code = QDialog.DialogCode.Rejected
+
+    def exec(self):
+        shown.append(self)
+        return self.result_code
+
+
+real_dialog, mw.ProjectSettingsDialog = mw.ProjectSettingsDialog, FakeDialog
+win.sidebar.projectSettingsFromChat.emit(pid, born)
+assert shown[-1].settings()["paths"] == [docs] and engine.project_settings(pid)["paths"] == []
+FakeDialog.result_code = QDialog.DialogCode.Accepted
+win.sidebar.newChatInProject.emit(pid)
+assert paths() == []
+win.sidebar.projectSettingsFromChat.emit(pid, born)
+assert engine.project_settings(pid)["paths"] == [docs] and engine.project_settings(pid)["tools"] == "read"
+assert paths() == [docs] and area.tools_level() == "read"      # la chat nuova aperta le prende
+win.sidebar.projectSettingsRequested.emit(pid)
+assert len(shown) == 3 and shown[-1].settings() == engine.project_settings(pid)
+mw.ProjectSettingsDialog = real_dialog
+engine.delete_project(pid)
+win._open_chat("chat_a")
+print("6c. impostazioni del progetto: chat nuova pronta, finestra, nessun passaggio ad altre chat OK")
+
 # ------------------------------- 7. livello degli strumenti (T2, 0.5 W1)
 
 from olladesk import tools as tools_mod  # noqa: E402

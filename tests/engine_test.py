@@ -420,8 +420,77 @@ assert wait_until(lambda: not engine.busy()) and project(born) == p2
 lost = engine.send(None, "progetto sparito", "finto", project="sparito")
 assert wait_until(lambda: not engine.busy())
 assert project(lost) == "" and "project" not in config.load_chat(lost)
+# impostazioni del progetto (G2)
+base = tempfile.mkdtemp()
+docs = os.path.join(base, "Fatture")
+os.makedirs(docs)
+note = os.path.join(base, "note.txt")
+open(note, "w").write("ciao")
+real_mail, real_cal = engine.mail_available, engine.calendar_available
+real_accounts = engine.settings.get("mail_accounts")
+real_prompt = engine.settings["system_prompt"]
+engine.mail_available = engine.calendar_available = lambda: True
+engine.settings["mail_accounts"] = [{"id": "mb1", "name": "Casa", "address": "a@example.org",
+                                     "host": "imap.example.org"}]
+assert engine.project_start(p1) == {"attachments": [], "tools": "off", "mail": False, "mailbox": "",
+                                    "calendar": False, "model": "", "warnings": []}
+assert not engine.set_project_settings("nessuno", {})
+full = {"paths": [docs, note, os.path.join(base, "sparita")], "mail": True, "mail_account": "mb1",
+        "calendar": True, "model": "finto", "tools": "full", "instructions": "Importi in euro."}
+assert engine.set_project_settings(p1, full) and engine.project_settings(p2)["paths"] == []
+assert config.load_projects()[0]["settings"]["tools"] == "write"
+start = engine.project_start(p1)
+assert [(a["name"], a["kind"]) for a in start["attachments"]] == [("Fatture/", "folder"), ("note.txt", "text")]
+assert (start["tools"], start["mail"], start["mailbox"], start["calendar"]) == ("write", True, "mb1", True)
+assert start["model"] == "finto" and len(start["warnings"]) == 1 and "sparita" in start["warnings"][0], start
+# casella tolta: posta spenta, mai un'altra casella al suo posto
+engine.set_project_settings(p1, {**full, "mail_account": "tolta", "model": "sparito:1b"})
+start = engine.project_start(p1)
+assert not start["mail"] and start["mailbox"] == "" and start["model"] == ""
+assert len(start["warnings"]) == 3, start["warnings"]
+engine.set_project_settings(p1, full)
+engine.mail_available, engine.calendar_available = real_mail, real_cal
+start = engine.project_start(p1)
+assert not start["mail"] and not start["calendar"] and len(start["warnings"]) == 3
+# la chat nasce così, e da lei si ricavano le stesse impostazioni
+args = {k: v for k, v in start.items() if k not in ("model", "warnings")}
+made = engine.send(None, "leggi", "finto", project=p1, **args)
+assert wait_until(lambda: not engine.busy())
+assert engine.chat(made)["tools"] == "write" and len(engine.shared_items(made)) == 2
+got = engine.settings_from_chat(made)
+assert (got["paths"], got["tools"], got["model"]) == ([docs, note], "write", "finto"), got
+assert got["instructions"] == "Importi in euro." and engine.settings_from_chat("nessuna") is None
+pasted = config.attachments_dir() / "incollato.txt"
+pasted.write_text("x")
+engine.chat(made)["messages"][0]["attachments_meta"].append(
+    {"path": str(pasted), "name": "incollato.txt", "kind": "text"})
+assert len(engine.shared_items(made)) == 3 and engine.settings_from_chat(made)["paths"] == [docs, note]
+
+
+# istruzioni lette a ogni risposta: anche nelle chat già presenti e spostate
+def system_of(chat_id):
+    msgs = engine._build_messages(engine.chat(chat_id))[0]
+    return msgs[0]["content"] if msgs[0]["role"] == "system" else ""
+
+
+assert "Importi in euro." in system_of(cid) and "Importi in euro." not in system_of(born)
+engine.settings["system_prompt"] = "Generale."
+engine.set_project_settings(p1, {**full, "instructions": "Importi in dollari."})
+text = system_of(cid)
+assert text.startswith("Generale.\n\n") and "dollari" in text and "euro" not in text
+before = {k: v for k, v in engine.chat(born).items() if k != "project"}
+engine.move_chat(born, p1)
+assert "dollari" in system_of(born)
+assert {k: v for k, v in engine.chat(born).items() if k != "project"} == before   # permessi com'erano
+engine.move_chat(born, p2)
+assert "dollari" not in system_of(born)
+engine.settings["system_prompt"] = real_prompt
+if real_accounts is None:
+    engine.settings.pop("mail_accounts", None)
+else:
+    engine.settings["mail_accounts"] = real_accounts
 assert not engine.rename_project(p1, "VIAGGI") and not engine.rename_project("nessuno", "x")
-assert engine.rename_project(p1, "Ricevute") and engine.rename_project(p1, "ricevute")
+assert engine.rename_project(p1, "Ricevute") and engine.project_settings(p1)["tools"] == "write" and engine.rename_project(p1, "ricevute")
 assert {p["name"] for p in config.load_projects()} == {"ricevute", "Viaggi"}
 n = len(engine.chats())
 assert engine.delete_project(p1) and engine.delete_project(p2) and engine.projects() == []

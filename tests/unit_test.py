@@ -833,7 +833,18 @@ def test_projects_storage():
         path = config.config_dir() / "projects.json"
         path.write_text(json.dumps([{"id": "p1", "name": "Fatture", "altro": 1}, "x", {"id": "../a", "name": "b"},
                                     {"id": "p2", "name": " "}, {"id": "p1", "name": "doppio"}, {"id": 3}]))
-        assert config.load_projects() == [{"id": "p1", "name": "Fatture", "altro": 1, "created": 0}]
+        empty = {"paths": [], "mail": False, "mail_account": "", "calendar": False, "model": "",
+                 "tools": "off", "instructions": ""}
+        assert config.load_projects() == [{"id": "p1", "name": "Fatture", "altro": 1, "created": 0,
+                                           "settings": empty}]
+        # G2: impostazioni sempre complete e valide, anche da un file scritto a mano
+        for bad in (None, [], {"paths": "x", "mail": "sì", "tools": ["full"], "model": 3}):
+            assert config.project_settings(bad) == empty, bad
+        got = config.project_settings({"paths": ["/a", "relativo", "/a", "/b\0", 4], "tools": "full",
+                                       "mail_account": "mb1", "instructions": " x " + "y" * 9000})
+        assert got["paths"] == ["/a"] and got["tools"] == "write" and got["mail_account"] == ""
+        assert len(got["instructions"]) == config.MAX_PROJECT_INSTRUCTIONS
+        assert config.project_settings(got) == got
         # file rovinato: nessun progetto, ma il contenuto resta in una copia
         path.write_text("[{rotto")
         assert config.load_projects() == [] and config.save_projects([])
@@ -3634,12 +3645,76 @@ def test_sidebar_projects():
     acts["Togli dal progetto"].trigger()
     acts["Nuovo progetto…"].trigger()
     assert moved == [("a", "p2"), ("a", "")] and created == [("Nuovo", "a")]
+    copied = []
+    sb.projectSettingsFromChat.connect(lambda p, c: copied.append((p, c)))
+    use = [a for a in menu.actions() if "Usa le sue impostazioni" in a.text()]
+    use[0].trigger()
+    assert copied == [("p1", "a")] and len(use) == 1
+    menu = QMenu()
     assert "Togli dal progetto" not in [a.text() for a in sb._move_menu(menu, "b").actions()]
+    assert not any("Usa le sue" in a.text() for a in menu.actions())
     # solo progetti, nessuna chat
     sb.set_projects(projects[1:])
     sb.set_chats([], None)
     assert texts() == ["Progetti", "Viaggi & altro  (0)"]
     sb.deleteLater()
+
+
+def test_project_settings_dialog():
+    """G2: la finestra restituisce ciò che ha ricevuto e non accetta oltre i limiti."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from olladesk import config
+    from olladesk.widgets import project_dialog
+    QApplication.instance() or QApplication([])
+    boxes = [{"id": "mb1", "name": "Casa"}, {"id": "mb2", "name": "Lavoro"}]
+    with tempfile.TemporaryDirectory() as tmp:
+        note = Path(tmp) / "note.txt"
+        note.write_text("x")
+        full = config.project_settings({
+            "paths": [tmp, str(note), "/non/esiste"], "tools": "write", "model": "a:1b", "mail": True,
+            "mail_account": "mb2", "calendar": True, "instructions": "In euro."})
+
+        def dialog(s, models=("a:1b", "b:2b"), accounts=boxes, cal=True, **k):
+            return project_dialog.ProjectSettingsDialog("Fatture", s, list(models), accounts, cal, **k)
+        empty = config.project_settings(None)
+        for s in (full, empty, {**full, "mail_account": ""}):
+            d = dialog(s)
+            assert d.settings() == s
+        d.show()
+        QApplication.processEvents()
+        assert d.paths.geometry().bottom() < d.remove_btn.geometry().top()    # non si coprono
+        assert d.instructions.geometry().bottom() < d.count.geometry().top()
+        d.close()
+        # ciò che ora manca si vede e non si perde salvando altro
+        d = dialog(full, models=["b:2b"], accounts=[], cal=False)
+        assert d.settings() == full
+        assert "non installato" in d.model_combo.currentText()
+        assert "non più configurata" in d.mail_combo.currentText()
+        assert d.paths.item(2).text().startswith("⚠")
+        d = dialog(full, models=[])
+        assert d.model_combo.currentText() == "a:1b"      # Ollama spento
+        d = dialog(empty, accounts=[], cal=False)
+        assert not d.mail_combo.isEnabled()
+        d = dialog(empty)
+        assert d.tools_combo.findData("full") < 0 and not d.remove_btn.isEnabled()
+        told = []
+        real, QMessageBox.information = QMessageBox.information, lambda *a: told.append(a[-1])
+        try:
+            d.add_paths([tmp, str(note), tmp, str(Path(tmp) / "film.xyz")])
+            assert d.settings()["paths"] == [tmp, str(note)] and "film.xyz" in told[0]
+            d.add_paths([f"/x/{i}.txt" for i in range(30)])
+            assert len(d.settings()["paths"]) == config.MAX_PROJECT_PATHS and len(told) == 2
+        finally:
+            QMessageBox.information = real
+        d.paths.item(0).setSelected(True)
+        assert d.remove_btn.isEnabled()
+        d.remove_btn.click()
+        assert d.settings()["paths"][0] == str(note)
+        d.instructions.setPlainText("x" * (config.MAX_PROJECT_INSTRUCTIONS + 1))
+        assert not d.save_btn.isEnabled()        # non si taglia di nascosto
+        d.instructions.setPlainText("ok")
+        assert d.save_btn.isEnabled() and "2 caratteri" in d.count.text()
 
 
 def test_sidebar_titles_fit_without_horizontal_scroll():

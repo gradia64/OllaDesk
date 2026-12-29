@@ -551,10 +551,11 @@ class ChatArea(QWidget):
         lay.addStretch(3)
         return w
 
-    def set_new_chat_project(self, name: str) -> None:
-        """Progetto in cui nascerà la chat nuova ("" = nessuno)."""
-        self.project_label.setText(
-            "📁 " + _("Nuova chat nel progetto «{name}»").format(name=name) if name else "")
+    def set_new_chat_project(self, name: str, warnings: list[str] = ()) -> None:
+        """Progetto in cui nascerà la chat nuova ("" = nessuno) e, sotto, ciò che
+        delle sue impostazioni non c'è più o va saputo prima di scrivere."""
+        lines = ["📁 " + _("Nuova chat nel progetto «{name}»").format(name=name)] if name else []
+        self.project_label.setText("\n".join(lines + ["⚠ " + w for w in warnings]))
         self.project_label.setVisible(bool(name))
 
     def set_suggestions_visible(self, visible: bool) -> None:
@@ -930,6 +931,10 @@ class ChatArea(QWidget):
 
     def attachments(self) -> list[dict]:
         return list(self._attachments)
+
+    def remove_attachments(self, paths: set[str]) -> None:
+        self._attachments = [a for a in self._attachments if a["path"] not in paths]
+        self._refresh_attach_row()
 
     def clear_attachments(self) -> None:
         self._attachments = []
