@@ -3660,6 +3660,127 @@ def test_sidebar_projects():
     sb.deleteLater()
 
 
+def test_single_instance():
+    """P3: lucchetto, richiamo della finestra, chiusura in corso e disco che non lo permette."""
+    import errno
+    import fcntl
+    import threading
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from olladesk import config, single_instance as si
+    app = QApplication.instance() or QApplication([])
+
+    def second(wait=3.0):
+        """Come un secondo avvio, mentre la prima copia gestisce i suoi eventi."""
+        inst, out = si.SingleInstance(), []
+        t = threading.Thread(target=lambda: out.append(si.start(inst, wait)))
+        t.start()
+        end = time.monotonic() + 15
+        while t.is_alive() and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        t.join(0)
+        return out[0], inst
+
+    old = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_ACTIVATION_TOKEN")}
+    try:
+        for runtime in (True, False):        # senza XDG_RUNTIME_DIR il socket sta con la configurazione
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["XDG_CONFIG_HOME"] = tmp
+                os.environ["XDG_RUNTIME_DIR"] = tmp if runtime else "/non/esiste"
+                sock = si._socket_path()
+                assert (sock.parent == Path(tmp)) == runtime
+                sock.write_text("rimasto da un crash")
+                first, shown = si.SingleInstance(), []
+                assert si.start(first) == "first"
+                first.listen(lambda: shown.append(os.environ.pop("XDG_ACTIVATION_TOKEN", "")) or True)
+                assert oct(sock.stat().st_mode & 0o077) == "0o0"      # solo l'utente
+                os.environ.pop("XDG_ACTIVATION_TOKEN", None)
+                assert second()[0] == "shown" and shown == [""]
+                os.environ["XDG_ACTIVATION_TOKEN"] = "permesso-1"
+                assert second()[0] == "shown" and shown == ["", "permesso-1"]
+                # si sta chiudendo: il secondo avvio aspetta, poi parte al suo posto
+                first._on_show = lambda: False
+                assert second(0.5)[0] == "stuck"
+                first._on_show = lambda: bool(first.close())
+                state, inst = second()
+                assert state == "first" and not sock.exists()
+                # senza socket (non creato) il lucchetto vale lo stesso
+                assert second(0.3)[0] == "stuck"
+                # un'altra configurazione è un'altra OllaDesk
+                os.environ["XDG_CONFIG_HOME"] = str(Path(tmp) / "altra")
+                other = si.SingleInstance()
+                assert other.acquire() and si._socket_path() != sock
+                other.close()
+                inst.close()
+                # file system senza flock: si parte come prima
+                real = fcntl.flock
+
+                def broken(*_a):
+                    raise OSError(errno.ENOLCK, "no locks")
+                fcntl.flock = broken
+                try:
+                    inst = si.SingleInstance()
+                    assert inst.acquire() and inst._fd is None
+                    inst.listen(lambda: True)
+                    assert inst._server is None
+                finally:
+                    fcntl.flock = real
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def test_single_instance_processes():
+    """Due avvii veri; dopo un kill -9 il terzo parte senza pulire niente a mano."""
+    import signal
+    import subprocess
+    import time
+    root = Path(__file__).resolve().parent.parent
+    with tempfile.TemporaryDirectory() as tmp:
+        conf = Path(tmp) / "olladesk"
+        conf.mkdir()
+        # nessuna chiamata verso l'esterno: Ollama su una porta chiusa
+        (conf / "settings.json").write_text(json.dumps(
+            {"host": "http://127.0.0.1:9", "app_update_check": False,
+             "ollama_update_check": False}))
+        env = {**os.environ, "XDG_CONFIG_HOME": tmp, "XDG_RUNTIME_DIR": tmp, "OLLADESK_TEST": "1",
+               "OLLADESK_LANG": "it", "QT_QPA_PLATFORM": "offscreen"}
+
+        def launch():
+            return subprocess.Popen([sys.executable, str(root / "main.py")], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+
+        def ready(p):
+            end = time.monotonic() + 30
+            while not list(Path(tmp).glob("olladesk-*.sock")) and time.monotonic() < end:
+                assert p.poll() is None, p.stderr.read()
+                time.sleep(0.05)
+        procs = [launch()]
+        try:
+            ready(procs[0])
+            procs.append(launch())
+            _o, err = procs[1].communicate(timeout=30)
+            assert procs[1].returncode == 0 and "già aperto" in err, err
+            assert procs[0].poll() is None
+            procs[0].send_signal(signal.SIGKILL)
+            procs[0].wait(10)
+            assert list(Path(tmp).glob("olladesk-*.sock"))      # rimasto lì
+            procs.append(launch())
+            time.sleep(1.5)
+            assert procs[2].poll() is None
+            procs[2].send_signal(signal.SIGTERM)
+            assert procs[2].wait(20) == 0
+            assert not list(Path(tmp).glob("olladesk-*.sock")) and (conf / "olladesk.lock").exists()
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+                p.stderr.close()
+                p.wait(10)
+
+
 def test_project_settings_dialog():
     """G2: la finestra restituisce ciò che ha ricevuto e non accetta oltre i limiti."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         self._resolved_theme = theme.resolve_theme(self.settings["theme"])
         self.tray: QSystemTrayIcon | None = None
         self._really_quit = False      # True solo da «Esci» nel menu della tray
+        self._closing = False          # chiusura vera cominciata: non si torna indietro
         self._tray_hint_shown = False
         self._companion = companion.CompanionServer(self.engine, self)
         self._companion.state_changed.connect(self._on_companion_state)
@@ -1172,10 +1173,18 @@ class MainWindow(QMainWindow):
         if self.isVisible() and not self.isMinimized():
             self.hide()
             return
+        self.show_from_outside()
+
+    def show_from_outside(self) -> bool:
+        """Mostra la finestra, anche per una seconda OllaDesk appena aperta
+        (`single_instance`). False se l'app si sta chiudendo."""
+        if self._closing:
+            return False
         self.show()
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.raise_()
         self.activateWindow()
+        return True
 
     def _quit_from_tray(self) -> None:
         self._really_quit = True
@@ -1375,6 +1384,7 @@ class MainWindow(QMainWindow):
                     4000,
                 )
             return
+        self._closing = True
         if self.tray is not None:
             self.tray.hide()   # via l'icona subito: niente residui nel pannello
         self._companion.stop()

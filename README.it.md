@@ -624,6 +624,7 @@ Tutto è salvato in `$XDG_CONFIG_HOME/olladesk` (di default
 | `settings.json`     | Impostazioni della GUI (la chiave API e la password della posta viaggiano nel portachiavi di KDE, se disponibile) |
 | `model_params.json` | Profili di parametri per modello   |
 | `chats/index.json`  | Indice delle conversazioni (solo metadati) |
+| `olladesk.lock`     | File vuoto che impedisce a due copie di usare la stessa cartella; può restare lì |
 | `projects.json`     | Progetti (id, nome e impostazioni); a quale progetto appartiene una chat sta nel file della chat |
 | `chats/<id>.json`   | Una conversazione per file: salvare un messaggio non riscrive l'archivio |
 | `attachments/`      | Immagini incollate dagli appunti (cartella privata, permessi 700) |
@@ -694,6 +695,7 @@ olladesk/
   app_update.py             aggiornamenti di OllaDesk (solo controllo e avviso)
   ollama_client.py          client API Ollama (stdlib) + worker QThread
   net.py                    richieste HTTP con almeno TLS 1.2 (Ollama, ricerche, aggiornamenti)
+  single_instance.py        una copia alla volta: il secondo avvio mostra la finestra aperta
   netinfo.py                indirizzi di rete locale (per la companion web)
   engine.py                 motore di chat: conversazioni, generazione, salvataggio
   tools.py                  strumenti per il modello: registro, chiamate, esecuzione

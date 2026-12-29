@@ -6,10 +6,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from olladesk import app_update, i18n, theme
+from olladesk import app_update, i18n, single_instance, theme
 from olladesk.config import load_settings
+from olladesk.i18n import _
 from olladesk.main_window import MainWindow
 
 ICON = Path(__file__).resolve().parent / "assets" / "olladesk.svg"
@@ -62,7 +63,20 @@ def main() -> int:
     i18n.install_qt_translator(app)
     theme.apply_theme(app, settings["theme"], settings["font_size"])
 
+    # prima della finestra: il motore legge le chat e pulisce i file temporanei
+    instance = single_instance.SingleInstance()
+    state = single_instance.start(instance)
+    if state == "shown":
+        print(_("OllaDesk è già aperto: mostro la sua finestra."), file=sys.stderr)
+        return 0
+    if state == "stuck":
+        QMessageBox.warning(None, "OllaDesk", _(
+            "OllaDesk è già aperto ma non risponde. Chiudilo e riprova; se la finestra non si "
+            "vede, termina il processo dal monitor di sistema."))
+        return 1
+
     win = MainWindow()
+    instance.listen(win.show_from_outside)
 
     # sessione in chiusura (logout/spegnimento di Plasma): la finestra deve
     # accettare la chiusura reale, altrimenti ignorarla nel closeEvent per
@@ -95,6 +109,7 @@ def main() -> int:
     # rete di sicurezza: un thread di rete ancora bloccato su un socket al
     # timeout farebbe abortire l'interprete alla pulizia di Qt; lo stato è
     # già stato salvato su disco a questo punto
+    instance.close()
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(ret)
