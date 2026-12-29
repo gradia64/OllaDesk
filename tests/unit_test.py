@@ -5479,6 +5479,158 @@ def test_mail_attachment_refused_fetch():
         box.close()
 
 
+def test_save_mail_attachment():
+    """0.11, S1: l'allegato originale in una cartella condivisa, con conferma,
+    senza sovrascrivere e compreso in «Annulla le modifiche»."""
+    from email.message import EmailMessage
+
+    from olladesk import file_tools, mail_tools, tools, write_tools
+
+    pdf = b"%PDF-1.4\n\x00\xff\x80 fattura vera \r\n%%EOF"
+    srv = _mail_server()
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Negozio <fatture@negozio.example>", "Fattura 12"
+    m["Date"], m["Message-ID"] = "Mon, 02 Mar 2026 10:00:00 +0100", "<f12@negozio.example>"
+    m.set_content("In allegato")
+    for name, data in (("Fattura 12.pdf", pdf), ("copia.pdf", pdf), ("altra.pdf", pdf + b"2"),
+                       ("../../.bashrc.pdf", pdf + b"3"), ("avvio.sh", b"rm -rf /"),
+                       ("vuoto.pdf", b""), ("IT01_1.xml.p7m", b"0\x82firma")):
+        m.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
+    srv.add(m.as_bytes())
+    reg, box, call_mail = _mail_tools(srv)
+    try:
+        out, err = call_mail("search_mail", query="Fattura 12")
+        uid = mail_tools._UID.findall(out)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Fatture"
+            (root / "Negozio").mkdir(parents=True)
+            single = Path(tmp) / "nota.txt"
+            single.write_text("x")
+            shared = [file_tools.Shared("Fatture", root, True),
+                      file_tools.Shared("nota.txt", single, False)]
+            seen, answer = [], [True]
+            journal = write_tools.WriteJournal()
+
+            def approve(ch):
+                seen.append(ch)
+                return answer[0]
+
+            made = write_tools.make_write_tools(shared, approve, journal,
+                                                attachments=box.fetch_file)
+            wreg = tools.ToolRegistry(made)
+
+            def save(name, path):
+                return tools.run_call(wreg, {"name": "save_mail_attachment", "arguments": {
+                    "uid": uid, "name": name, "path": path}})
+
+            # rifiutato: nulla su disco, nemmeno la cartella nuova
+            answer[0] = False
+            out, err = save("Fattura 12.pdf", "Fatture/2026/marzo.pdf")
+            assert err and "the user rejected" in out and not (root / "2026").exists(), out
+            answer[0] = True
+            out, err = save("Fattura 12.pdf", "Fatture/2026/marzo.pdf")
+            assert not err and "Saved Fatture/2026/marzo.pdf" in out, out
+            f = root / "2026" / "marzo.pdf"
+            assert f.read_bytes() == pdf and not f.stat().st_mode & 0o111
+            view = write_tools.Request(1, seen[-1]).view()
+            assert view["kind"] == "attachment" and view["allow_rest"] is True
+            for piece in ("Fattura 12.pdf", "fatture@negozio.example", "2026-03-02"):
+                assert piece in view["diff"], view["diff"]
+            # lo stesso file, anche con un altro nome, non si duplica e non chiede
+            n = len(seen)
+            for name, path in (("Fattura 12.pdf", "Fatture/2026/marzo.pdf"),
+                               ("copia.pdf", "Fatture/2026/copia.pdf")):
+                out, err = save(name, path)
+                assert not err and "Already there: Fatture/2026/marzo.pdf" in out, out
+            # un file diverso con lo stesso nome non si tocca
+            out, err = save("altra.pdf", "Fatture/2026/marzo.pdf")
+            assert err and "DIFFERENT" in out and f.read_bytes() == pdf and len(seen) == n, out
+            # una cartella: il nome dell'allegato, ripulito
+            for path in ("Fatture/Negozio", "Fatture/Nuovo S.r.l./", "Fatture"):
+                out, err = save("Fattura 12.pdf", path)
+                assert not err and out.startswith("Saved") and "/Fattura 12.pdf" in out, out
+                assert "own name" in out, out      # il nome chiesto dall'utente non c'è
+            assert (root / "Nuovo S.r.l." / "Fattura 12.pdf").read_bytes() == pdf
+            out, err = save("../../.bashrc.pdf", "Fatture/Negozio/")
+            assert not err and len(list((root / "Negozio").iterdir())) == 2, out
+            assert sorted(p.name for p in Path(tmp).iterdir()) == ["Fatture", "nota.txt"]
+            out, err = save("IT01_1.xml.p7m", "Fatture/Negozio/")
+            assert not err and (root / "Negozio" / "IT01_1.xml.p7m").is_file(), out
+            # una cartella quasi uguale a una che c'è si segnala, una volta sola
+            n = len(seen)
+            (root / "eFarma").mkdir()
+            out, err = tools.run_call(wreg, {"name": "make_dir", "arguments": {
+                "path": "Fatture/EFarma 2026"}})
+            assert err and "Fatture/eFarma/" in out and not (root / "EFarma 2026").exists(), out
+            out, err = save("altra.pdf", "Fatture/EFARMA/a.pdf")
+            assert err and "Fatture/eFarma/" in out and len(seen) == n, out
+            out, err = save("altra.pdf", "Fatture/EFARMA/a.pdf")
+            assert not err and (root / "EFARMA" / "a.pdf").is_file(), out
+            # rifiuti, senza chiedere all'utente
+            n = len(seen)
+            for name, path, why in (
+                    ("avvio.sh", "Fatture/avvio.sh", "'.sh' cannot be saved"),
+                    ("avvio.sh", "Fatture/avvio.pdf", "'.sh' cannot be saved"),
+                    ("Fattura 12.pdf", "Fatture/x.sh", "ending in .pdf"),
+                    ("Fattura 12.pdf", "Fatture/2027", "ending in .pdf"),
+                    ("vuoto.pdf", "Fatture/v.pdf", "empty"),
+                    ("Fattura 12.pdf", "Fatture/../x.pdf", "'..'"),
+                    ("Fattura 12.pdf", "Fatture/.nascosto/x.pdf", "hidden"),
+                    ("Fattura 12.pdf", "nota.txt/", "single shared file"),
+                    ("Fattura 12.pdf", "Altrove/x.pdf", "not shared"),
+                    ("Fattura 12.pdf", "", "Missing path"),
+                    ("manca.pdf", "Fatture/x.pdf", mail_tools.MAIL_DATA_OPEN)):
+                out, err = save(name, path)
+                assert err and why in out, (name, path, out)
+            assert len(seen) == n
+            # tetto degli allegati per risposta
+            old, mail_tools.MAX_SAVES = mail_tools.MAX_SAVES, 1
+            out, err = save("Fattura 12.pdf", "Fatture/y.pdf")
+            mail_tools.MAX_SAVES = old
+            assert err and "attachment limit reached" in out, out
+            # annulla: spariscono file e cartelle create, il resto rimane
+            assert journal.undo([root]) == []
+            assert sorted(p.name for p in root.iterdir()) == ["Negozio", "eFarma"]
+            assert not list((root / "Negozio").iterdir())
+            # la posta resta com'era
+            assert not srv.written(), srv.written()
+            # senza una cartella condivisa, o senza ✉, il tool non c'è
+            for sh, get in ((shared[1:], box.fetch_file), (shared, None)):
+                names = [t.name for t in write_tools.make_write_tools(sh, attachments=get)]
+                assert "save_mail_attachment" not in names and "write_file" in names
+    finally:
+        box.close()
+    assert "save_mail_attachment" in tools.WRITE_TOOL_NAMES
+    long = write_tools.attachment_name("è" * 300 + ".pdf")
+    assert long.endswith("è.pdf") and len(long.encode()) <= 160
+    assert write_tools.attachment_name("a/b\u202e\n.pdf") == "a_b.pdf"
+    assert write_tools.attachment_name(".pdf") == "allegato.pdf"
+    for a, b, same in (("eFarma", "EFarma 2026", True), ("Prima", "Prima Assicurazioni", True),
+                       ("Google Play", "google-play", True), ("Fatture 2025", "Fatture 2026", False),
+                       ("2025", "2026", False), ("test", "tests", False), ("src", "src lib", False),
+                       ("LDLC", "PayPal", False)):
+        assert write_tools.similar_names(a, b) is same, (a, b)
+
+
+def test_save_mail_attachment_card_and_notes():
+    """La scheda di conferma, e la nota che dice cosa non si può fare (S3)."""
+    from olladesk import mail, mail_tools
+    from olladesk.widgets.message import ChangeCard
+
+    card = ChangeCard({"id": 1, "kind": "attachment", "label": "Fatture/a.pdf",
+                       "diff": "Allegato: a.pdf (3 KB)\n- riga", "allow_rest": True}, "dark")
+    assert "salvare un allegato" in card.title.text() and "Fatture/a.pdf" in card.title.text()
+    assert "(+" not in card.title.text() and card.apply_btn.text() == "Salva l'allegato"
+    assert not card.rest_btn.isHidden() and "- riga" in card.diff.toPlainText()
+    acc = mail.Account("a@disroot.org", "disroot.org")
+    no, yes = mail_tools.mail_note(acc), mail_tools.mail_note(acc, can_save=True)
+    assert "CANNOT save attachments" in no and "«Scrivere file»" in no
+    assert "save_mail_attachment" not in no and "save_mail_attachment" in yes
+    assert "CANNOT save attachments" not in yes
+    for note in (no, yes):
+        assert "not only in your reasoning" in note
+
+
 def test_mail_attachment_duplicate_unnamed_and_untrusted_names():
     """Allegati omonimi e senza nome: read_mail dà a ciascuno un nome unico
     («doc (2).txt», «(unnamed).txt») e read_mail_attachment li legge tutti.

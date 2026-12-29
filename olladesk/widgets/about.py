@@ -120,6 +120,9 @@ HELP_SECTIONS = (
         "esempio: «Cosa devo pagare questa settimana?»\n"
         "• Con la tua conferma salva una bozza di risposta o segna una mail come letta. Non "
         "invia, non sposta e non cancella nulla: la bozza la mandi tu dal tuo programma di posta.\n"
+        "• Con una cartella allegata e gli strumenti su «Scrivere file» salva gli allegati "
+        "originali (PDF, immagini, documenti, XML e P7M) nella cartella, con la tua conferma. I "
+        "file che ci sono già non vengono sovrascritti.\n"
         "• Con più account, la freccia accanto alla busta sceglie la casella.")),
     (N_("Calendario"), N_(
         "Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in "

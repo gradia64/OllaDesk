@@ -1508,6 +1508,34 @@ try:
     engine._close_gate()
     engine._close_mail()
 
+    # S1: l'allegato di una mail in una cartella condivisa, con conferma e
+    # «Annulla»; la nota di sistema dice se si può (S3)
+    assert "CANNOT save attachments" in system
+    with tempfile.TemporaryDirectory() as tmp:
+        fatture = Path(tmp) / "Fatture"
+        fatture.mkdir()
+        fake.write_rounds = [[{"name": "save_mail_attachment", "arguments": {
+            "uid": "1004", "name": "F24.pdf", "path": "Fatture/2026/F24.pdf"}}]]
+        n0, asked = len(payloads), len(requests)
+        cs = engine.send(None, "modifica: salva la fattura", "finto", mail=True, tools="write",
+                         attachments=[{"path": str(fatture), "name": "Fatture/",
+                                       "kind": "folder"}])
+        assert wait_until(lambda: len(requests) > asked)
+        view = requests[-1][1]
+        assert view["kind"] == "attachment" and view["label"] == "Fatture/2026/F24.pdf", view
+        assert not (fatture / "2026").exists()          # niente prima della conferma
+        assert "save_mail_attachment" in payloads[n0]["messages"][0]["content"]
+        assert engine.resolve_change(view["id"], "apply")
+        assert wait_until(lambda: not engine.busy())
+        assert (fatture / "2026" / "F24.pdf").stat().st_size > 0
+        call = config.load_chat(cs)["messages"][1]["tool_rounds"][0]["calls"][0]
+        assert tools.change_outcome(call) == "applied" and "Saved" in call["result"], call
+        assert engine.undo_answer(cs, 1) == {"failed": [], "in_trash": []}
+        assert list(fatture.iterdir()) == [] and imap.written() == []
+        fake.write_rounds = []
+        engine.delete_chat(cs)
+    imap.commands.clear()
+
     # A3: casella scelta per la chat, con il nome nella nota di sistema
     notices: list[tuple[str, str]] = []
     engine.notice.connect(lambda cid, text: notices.append((cid, text)))

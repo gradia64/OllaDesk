@@ -118,7 +118,12 @@ def binary_refusal(label: str, suffix: str) -> str:
 
 # modifiche coperte da «consenti per il resto della risposta»: spostare e
 # cestinare chiedono sempre
-ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir"})
+ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir", "attachment"})
+# allegati della posta che si possono salvare (S1): documenti e immagini. Niente
+# programmi, script, HTML, archivi né documenti con macro: li manda chiunque
+ATTACHMENT_EXTS = frozenset({
+    ".pdf", ".xml", ".p7m", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",
+    ".heic", ".docx", ".odt", ".rtf", ".xlsx", ".ods", ".pptx", ".odp", ".csv", ".txt", ".ics"})
 # voci di una cartella da spostare o cestinare: oltre, la si rifiuta
 MAX_TREE_ENTRIES = 2000
 MAX_LISTED_ENTRIES = 60          # voci elencate nella conferma di una cartella
@@ -128,7 +133,7 @@ MAX_LISTED_ENTRIES = 60          # voci elencate nella conferma di una cartella
 class Change:
     """Una modifica proposta, per la conferma."""
 
-    kind: str          # "create", "replace", "edit", "mkdir", "move", "delete"
+    kind: str          # "create", "replace", "edit", "mkdir", "move", "delete", "attachment"
     label: str         # percorso per il modello e per l'utente (progetto/src/a.py)
     path: Path         # percorso vero
     diff: str = ""     # diff unificato (vuoto per mkdir e move; contenuto per delete)
@@ -778,14 +783,16 @@ class _Targets:
 
 def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | None = None,
                      journal: WriteJournal | None = None, *, full: bool = False,
-                     trash: Callable[[Path], Path | None] | None = None) -> list[Tool]:
+                     trash: Callable[[Path], Path | None] | None = None,
+                     attachments: Callable[[dict], dict] | None = None) -> list[Tool]:
     """I tool di scrittura sulle voci condivise; nessuno se non c'è nulla.
 
     `approve` decide ogni modifica (None = approvate tutte: solo prototipo e
     test). `journal` raccoglie le copie per l'annullamento. Con `full`
     (livello «Accesso completo») anche `move_file` e `delete_file`; `trash`
     manda nel cestino (predefinito: `move_to_trash`; i test ne passano uno
-    finto, per non riempire il cestino vero).
+    finto, per non riempire il cestino vero). `attachments`
+    (`Mailbox.fetch_file`, con ✉ acceso) aggiunge `save_mail_attachment`.
     """
     if not shared:
         return []
@@ -1028,6 +1035,101 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if any(p.exists() for p in missing):
             raise ToolError(f"the folder of '{label}' is a file.")
 
+    similar_told: set[Path] = set()
+
+    def check_similar(s: Shared, folder: Path) -> None:
+        """Una cartella nuova quasi uguale a una che c'è già («EFarma 2026»
+        accanto a «eFarma», prova del 2026-12-29) si segnala una volta: se il
+        modello la richiede ancora, è voluta."""
+        root = s.path.resolve()
+        missing = _missing_dirs(folder, root)
+        if not missing or missing[-1] in similar_told:
+            return
+        new = missing[-1]
+        base = new.parent.relative_to(root).parts
+        try:
+            near = sorted(p.name for p in new.parent.iterdir()
+                          if p.is_dir() and not p.is_symlink() and similar_names(p.name, new.name)
+                          and not targets.files.excluded(s, [*base, p.name], True))
+        except OSError:
+            return
+        if near:
+            similar_told.add(new)
+            there = ", ".join(_label_path(s, "/".join((*base, n))) + "/" for n in near[:5])
+            raise ToolError(f"nothing was created: a folder with almost the same name already "
+                            f"exists: {there}. Use it, unless the user asked for a separate "
+                            "folder: in that case make this same call again.")
+
+    def save_attachment(args: dict) -> str:
+        raw = str(args.get("path") or "").strip()
+        into = raw.endswith("/") or raw in targets.files._by_label
+        folder = raw.strip("/")
+        shared_dir = targets.files._by_label.get(folder)
+        # il percorso si controlla prima di scaricare la mail
+        if shared_dir is None or not shared_dir.is_dir:
+            real = targets.resolve(raw, want_dir=into)[2]
+            into = into or real.is_dir()
+        a = attachments(args)
+        ext = Path(a["name"]).suffix.lower()
+        if ext not in ATTACHMENT_EXTS:
+            # l'estensione la sceglie il mittente: si ripete solo se è una vera
+            kind = ext if ext[1:].isalnum() and len(ext) <= 8 else "unknown"
+            raise ToolError(f"attachments of type '{kind}' cannot be saved: only "
+                            "PDF, images, documents, XML and P7M. This is a fixed rule: do not "
+                            "try again, tell the user.")
+        if into:
+            raw = f"{folder}/{attachment_name(a['name'])}"
+        s, rel, real = targets.resolve(raw)
+        label = _label_path(s, rel)
+        if real.suffix.lower() != ext:
+            raise ToolError(f"the attachment is a {ext} file: end the path with a file name "
+                            f"ending in {ext}, or with / to save it in that folder with its "
+                            "own name.")
+        data = a["data"]
+        if not data:
+            raise ToolError("the attachment is empty: there is nothing to save. Tell the user.")
+        check_parent(s, real, label)
+        twin = same_file(s, real, data)
+        if twin is not None:
+            return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte. "
+                    "Nothing was saved again.")
+        if real.exists():
+            raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
+                            "overwritten. Choose another file name.")
+        check_similar(s, real.parent)
+        size = f"{len(data) // 1024 or 1} KB"
+        view = "\n".join((
+            _("Allegato: {name} ({size})").format(name=_one_line(a["name"]), size=size),
+            _("Da: {sender}").format(sender=_one_line(a["from"])),
+            _("Oggetto: {subject}").format(subject=_one_line(a["subject"])),
+            _("Data: {date}").format(date=a["date"]))) + "\n"
+        apply_data(s, raw, real, label, None, data, "attachment", view)
+        # Nanbeige (prova del 2026-12-29) passava solo la cartella e poi diceva
+        # di aver messo la data nel nome, come chiesto
+        own = (" The file kept the attachment's own name: nothing was added to it." if into
+               else "")
+        return f"Saved {label} ({size}): the original attachment, unchanged.{own}"
+
+    def same_file(s: Shared, real: Path, data: bytes) -> str | None:
+        """Percorso relativo di un file identico nella cartella di `real`: il
+        modello può dare allo stesso allegato un nome diverso ogni volta."""
+        try:
+            names = sorted(os.listdir(real.parent), key=lambda n: (n != real.name, n))
+        except OSError:
+            return None
+        base = real.parent.relative_to(s.path.resolve()).parts
+        for name in names:
+            path = real.parent / name
+            try:
+                st = path.lstat()
+                if (stat.S_ISREG(st.st_mode) and st.st_size == len(data)
+                        and not targets.files.excluded(s, [*base, name], False)
+                        and path.read_bytes() == data):
+                    return "/".join((*base, name))
+            except OSError:
+                continue
+        return None
+
     def make_dirs(s: Shared, real: Path, label: str) -> None:
         """Crea `real` e le cartelle che mancano, senza seguire link."""
         root = s.path.resolve()
@@ -1047,6 +1149,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             return f"{label}/ already exists."
         if real.exists():
             raise ToolError(f"'{label}' exists and is a file.")
+        check_similar(s, real)
         ask(Change("mkdir", label, real))
         again(raw, real, want_dir=True)
         with jr.lock:
@@ -1268,6 +1371,29 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
              {"type": "object", "required": ["path"], "properties": {"path": path_prop}},
              read_only=False),
     ]
+    folders = ", ".join(s.label + "/" for s in shared if s.is_dir)
+    if attachments is not None and folders:
+        result.append(Tool(
+            "save_mail_attachment",
+            "Save the original file of an e-mail attachment (PDF, image, document, XML, P7M) "
+            f"in a shared folder ({folders}), unchanged. Missing folders are created, existing "
+            "files are never overwritten. One call per attachment. The user approves each file.",
+            save_attachment,
+            {"type": "object", "required": ["uid", "name", "path"], "properties": {
+                "uid": {"type": "string", "description": "The uid of the message."},
+                "name": {"type": "string",
+                         "description": "The attachment name shown by read_mail."},
+                "path": {"type": "string", "description": (
+                    "Where to save it, starting with a shared folder and ending with the "
+                    "file name, same extension. If the user asked for something in the name "
+                    "(the date, the supplier), write it here, like folder/Shop/2026-03-10 "
+                    "invoice 12.pdf. Only to keep the attachment's own name, end with the "
+                    f"folder and /. Shared: {folders}")},
+                "folder": {"type": "string", "description": (
+                    "Mail folder; not needed for a uid found with search_mail in this "
+                    "answer.")},
+            }},
+            read_only=False))
     if full:
         result += [
             Tool("move_file",
@@ -1290,6 +1416,38 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                  read_only=False),
         ]
     return result
+
+
+def _one_line(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def similar_names(a: str, b: str) -> bool:
+    """Due nomi di cartella che sembrano la stessa cosa: uguali senza badare a
+    maiuscole, segni e numeri, o uno con parole in più in fondo («Prima» e
+    «Prima Assicurazioni»). Con numeri diversi in entrambi («Fatture 2025» e
+    «Fatture 2026») sono due cartelle."""
+    def split(name: str) -> tuple[list[str], list[str]]:
+        parts = re.findall(r"\d+|[^\W\d_]+", name.casefold())
+        return [p for p in parts if not p.isdigit()], [p for p in parts if p.isdigit()]
+    (wa, na), (wb, nb) = split(a), split(b)
+    if not wa or not wb or (na and nb and na != nb):
+        return False
+    n = min(len(wa), len(wb))
+    return "".join(wa) == "".join(wb) or (len("".join(wa[:n])) >= 4 and wa[:n] == wb[:n])
+
+
+def attachment_name(name: str) -> str:
+    """Nome di file da quello di un allegato, che sceglie il mittente: senza
+    separatori né caratteri di controllo, mai nascosto, lungo al massimo 150
+    byte (il limite del disco è 255), con la sua estensione."""
+    name = "".join("_" if ch in '/\\:*?"<>|' else " " if bad_name(ch) else ch for ch in name)
+    name = _one_line(name).lstrip(". ")
+    stem, dot, ext = name.rpartition(".")
+    if not stem:
+        stem, dot = "allegato", "."
+    stem = stem.encode("utf-8", "ignore")[:150].decode("utf-8", "ignore").rstrip(". ")
+    return (stem or "allegato") + dot + ext
 
 
 def _missing_dirs(path: Path, root: Path) -> list[Path]:

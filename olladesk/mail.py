@@ -751,6 +751,9 @@ class Mailbox:
         self._s = _Session(account, connect)
         # uid, cartella → da quale mail viene un evento (mail_tools.make_tools)
         self.source = None
+        # argomenti del tool → allegato originale, per save_mail_attachment
+        # (write_tools), con gli stessi controlli sull'uid degli altri tool
+        self.fetch_file = None
         self.matched = 0             # mail trovate dall'ultima ricerca, oltre il limite
         # (cartella, uid) già elencati al modello in questa risposta
         self.shown: set[tuple[str, str]] = set()
@@ -860,19 +863,10 @@ class Mailbox:
             out["labels"] = labels
         return out
 
-    def attachment(self, uid, name: str, folder: str = "") -> dict:
-        """Testo di un allegato (PDF, documenti, testo), con lo stesso codice
-        degli allegati della chat (context.extract_text). Il messaggio si
-        scarica con BODY.PEEK[]: resta non letto. Immagini e formati
-        sconosciuti si rifiutano con un errore chiaro."""
-        import os
-        import shutil
-        import tempfile
-        import time
-        from pathlib import Path
-
-        from . import context
-
+    def attachment_file(self, uid, name: str, folder: str = "") -> dict:
+        """Un allegato com'è nella mail (byte originali), con mittente, oggetto
+        e data del messaggio per la scheda di conferma. Il messaggio si scarica
+        con BODY.PEEK[]: resta non letto."""
         s = self._s
         s.ensure()
         uid = str(uid or "").strip()
@@ -891,7 +885,7 @@ class Mailbox:
         if not sz:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
         if int(sz.group(1)) > MAX_ATTACH_MESSAGE:
-            raise MailError("the message is too large to read its attachments "
+            raise MailError("the message is too large to get its attachments "
                             f"(over {MAX_ATTACH_MESSAGE // 1_000_000} MB)")
         typ, data = s._cmd("uid", "FETCH", uid, "(UID BODY.PEEK[])")
         if typ != "OK":
@@ -909,8 +903,28 @@ class Mailbox:
         part, wanted = match[0]      # il nome vero, non come l'ha scritto il modello
         payload = part.get_payload(decode=True) or b""
         if len(payload) > MAX_ATTACHMENT:
-            raise MailError(f"the attachment is too large to read "
+            raise MailError(f"the attachment is too large "
                             f"(over {MAX_ATTACHMENT // 1_000_000} MB)")
+        d = message_date(msg)
+        return {"uid": uid, "folder": folder, "name": wanted, "data": payload,
+                "from": address_header(msg, "From"),
+                "subject": header(msg, "Subject") or "(no subject)",
+                "date": d.strftime("%Y-%m-%d %H:%M") if d else "?"}
+
+    def attachment(self, uid, name: str, folder: str = "") -> dict:
+        """Testo di un allegato (PDF, documenti, testo), con lo stesso codice
+        degli allegati della chat (context.extract_text). Immagini e formati
+        sconosciuti si rifiutano con un errore chiaro."""
+        import os
+        import shutil
+        import tempfile
+        import time
+        from pathlib import Path
+
+        from . import context
+
+        a = self.attachment_file(uid, name, folder)
+        uid, folder, wanted, payload = a["uid"], a["folder"], a["name"], a["data"]
         # solo l'estensione dal nome: il nome intero viene da chi ha scritto
         suffix = Path(wanted).suffix.lower()
         if not suffix or not suffix[1:].isalnum():

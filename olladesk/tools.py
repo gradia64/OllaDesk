@@ -46,7 +46,8 @@ LARGE_ARGS_TOOLS = frozenset({"write_file", "edit_file", "write_spreadsheet",
                               "write_document"})
 # tool che cambiano i file (0.5): la vista ne mostra l'esito
 WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file", "make_dir", "move_file",
-                              "delete_file", "write_spreadsheet", "write_document"})
+                              "delete_file", "write_spreadsheet", "write_document",
+                              "save_mail_attachment"})
 # tool che hanno fatto qualcosa fuori dalla risposta (i file li copre il
 # registro di «Annulla»): riusciti, la risposta si salva anche senza testo
 ACTION_TOOL_NAMES = frozenset({"run_command", "save_mail_draft", "mark_mail_read",
@@ -210,6 +211,7 @@ TOOL_LABELS = {
     "search_mail": N_("ricerca nella posta"),
     "read_mail": N_("lettura email"),
     "read_mail_attachment": N_("allegato email"),
+    "save_mail_attachment": N_("salvataggio allegato"),
     "mark_mail_read": N_("email segnata come letta"),
     "save_mail_draft": N_("bozza email"),
     "list_mail_folders": N_("cartelle della posta"),
@@ -366,6 +368,8 @@ TOOL_ALIASES = {
     "search_web": "web_search", "google": "web_search",
     "mkdir": "make_dir", "create_dir": "make_dir",
     "move": "move_file", "rename": "move_file", "mv": "move_file",
+    "save_attachment": "save_mail_attachment", "download_attachment": "save_mail_attachment",
+    "download_mail_attachment": "save_mail_attachment",
     "delete": "delete_file", "remove": "delete_file", "rm": "delete_file",
 }
 

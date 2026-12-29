@@ -60,6 +60,8 @@ def change_title(view: dict) -> str:
     if kind == "event_delete":
         return _("Il modello vuole cancellare un evento dal calendario {name}").format(
             name=view.get("target", ""))
+    if kind == "attachment":
+        return _("Il modello vuole salvare un allegato della posta in {path}").format(path=label)
     if kind == "delete":
         return _("Il modello vuole spostare nel cestino {path}").format(path=label)
     if kind == "mkdir":
@@ -135,7 +137,8 @@ class ChangeCard(QFrame):
         self.diff.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.diff.setHtml(diff_html(view.get("diff", ""), t["dim"],
                                     theme.palette_for(theme_name) is theme.palette_for("dark"),
-                                    plain=view.get("kind") in ("draft", "command", "event", "event_delete")))
+                                    plain=view.get("kind") in ("draft", "command", "event", "event_delete",
+                                                                "attachment")))
         # alto quanto il diff, fino al tetto (poi si scorre); con l'a capo
         # l'altezza dipende dalla larghezza: si ricalcola quando cambia
         self.diff.document().documentLayout().documentSizeChanged.connect(self._fit_diff)
@@ -197,6 +200,8 @@ class ChangeCard(QFrame):
             self.apply_btn.setText(_("Sposta nel cestino"))
         elif view.get("kind") == "draft":
             self.apply_btn.setText(_("Salva la bozza"))
+        elif view.get("kind") == "attachment":
+            self.apply_btn.setText(_("Salva l'allegato"))
         elif view.get("kind") == "event_delete":
             self.apply_btn.setText(_("Cancella l'evento"))
         elif view.get("kind") == "event":

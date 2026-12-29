@@ -506,7 +506,9 @@ class ChatEngine(QObject):
             self._journal.discard()   # copie di una risposta mai salvata
             self._journal = write_tools.WriteJournal()
             extra += write_tools.make_write_tools(shared, self._gate.ask, self._journal,
-                                                  full=level == "full")
+                                                  full=level == "full", attachments=(
+                                                      self._mail_box.fetch_file
+                                                      if self._mail_box is not None else None))
             if level == "full":
                 # comandi della shell (0.8): solo «Accesso completo», sempre con
                 # la conferma; l'output entra nel registro come i file
@@ -1484,7 +1486,8 @@ class ChatEngine(QObject):
                 account = mail_account.account_from_entry(self._turn_mail)
                 if account is not None:
                     _add_system_note(messages, mail_tools.mail_note(
-                        account, self._turn_mail.get("name", "")))
+                        account, self._turn_mail.get("name", ""),
+                        can_save=self._turn_tools.get("save_mail_attachment") is not None))
                     if self._mail_moved:
                         _add_system_note(messages, mail_tools.MOVED_NOTE.format(
                             address=account.address))
