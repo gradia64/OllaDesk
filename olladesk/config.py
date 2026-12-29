@@ -457,6 +457,12 @@ def load_chats() -> list[dict]:
     if not _chats_index_path().exists():
         _migrate_legacy_chats()
     out = _load_index()
+    # scritte senza riuscire ad aggiornare l'indice (disco pieno): il file c'è
+    known = {e["id"] for e in out} | {"index"}
+    lost = [c for f in chats_dir().glob("*.json") if f.stem not in known and (c := load_chat(f.stem))]
+    if lost:
+        out += map(index_entry, lost)
+        _write_json(_chats_index_path(), out)
     if any("project" not in e for e in out):
         # voci scritte da una versione senza progetti (prima della 0.11, o dopo
         # un ritorno indietro): il progetto è rimasto nel file della chat
@@ -525,11 +531,15 @@ def set_chat_project(chat_id: str, project_id: str) -> bool:
     chat = load_chat(chat_id)
     if chat is None:
         return False
+    before = dict(chat)
     if project_id:
         chat["project"] = project_id
     else:
         chat.pop("project", None)
-    return save_chat(chat)
+    if save_chat(chat):
+        return True
+    save_chat(before)      # il file può essere scritto e l'indice no: resta dov'era
+    return False
 
 
 # ------------------------------------------------------------ progetti

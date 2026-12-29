@@ -104,8 +104,8 @@ JOB_NOTE = (
     "count, so nothing is forgotten."
 )
 PENDING_NOTE = (
-    "A job on many messages of this conversation was interrupted: {totals}. Its task: {task}\n"
-    "OllaDesk still has the list. If the user asks to continue, resume or finish it, call "
+    "A job on many messages of this conversation was interrupted: {totals}.\n"
+    "OllaDesk still has the list and the task. If the user asks to continue, resume or finish it, call "
     "continue_mail_job at once: do not search those messages again and do not start a new job. "
     "For any other request ignore the interrupted job."
 )
@@ -244,9 +244,12 @@ def _cut(text: str, limit: int) -> str:
 
 # date e filtri scritti dentro la query: muse-glimmer metteva «since:2026-01-01»
 # (quattro ricerche vuote il 2026-12-27), Nanbeige «unread_only»
-_QUERY_DAY = re.compile(r"(?<![\w-])(since|after|before):[\"']?(\d{4})[-/](\d{1,2})[-/](\d{1,2})"
-                        r"[\"']?(?!\S)", re.I)
-_QUERY_UNREAD = re.compile(r"(?<!\S)unread_only(?:[:=]true)?(?!\S)", re.I)
+_QUERY_DAY = re.compile(r"(?<![\w-])[\"']?(?<![\w-])(since|after|before):\s*[\"']?(\d{4})[-/](\d{1,2})"
+                        r"[-/](\d{1,2})[\"']{0,2}(?!\S)", re.I)
+# 02/06/2026 è giugno o febbraio? Gmail lo legge all'americana, gli altri come parola
+_QUERY_ODD_DAY = re.compile(r"(?<![\w-])(?:since|after|before):\s*[\"']?\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}",
+                            re.I)
+_QUERY_UNREAD = re.compile(r"(?<!\S)[\"']?unread_only(?:[:=]true)?[\"']?(?!\S)", re.I)
 
 
 def _short_from(r: dict) -> str:
@@ -258,6 +261,8 @@ def job_board(job: mail_jobs.MailJob) -> str:
     """Lo stato di un lavoro, come risultato di start_mail_job: il motore lo
     riscrive a ogni gruppo. Alla fine elenca tutte le mail."""
     lines = []
+    uids = [i["uid"] for i in job.items.values()]
+    twice = {u for u in uids if uids.count(u) > 1}
     if not job.over:
         for i in job.group:
             if i["state"] != mail_jobs.TODO:
@@ -265,10 +270,14 @@ def job_board(job: mail_jobs.MailJob) -> str:
             r = i["mail"]
             extra = [x for x in (_shown_files(r), r.get("snippet")) if x]
             if i["saved"]:
-                extra.insert(0, "already saved, still to mark")
+                rest = job.missing(i)
+                extra.insert(0, "already saved: " + ", ".join(i["saved"]) + "; still to save, or to "
+                             "mark with rest_not_needed: " + "; ".join(rest) if rest
+                             else "already saved, still to mark")
             if i["blank"]:
                 extra.insert(0, "sender and subject could not be read: open it with read_mail")
-            lines.append(f"- uid {i['uid']} · {r['date']} · {_cut(r['from'].replace('·', '-'), 100)}"
+            where = f" · folder {i['folder']}" if i["uid"] in twice else ""
+            lines.append(f"- uid {i['uid']}{where} · {r['date']} · {_cut(r['from'].replace('·', '-'), 100)}"
                          f" · {_cut(r['subject'], 120)}" + "".join(f" · {x}" for x in extra))
         first = job.group[0]
         steps = ["For each message of this group:"]
@@ -278,6 +287,10 @@ def job_board(job: mail_jobs.MailJob) -> str:
             steps.append(f"- save its document with save_mail_attachment {where}, without opening "
                          "the message; do it even if the file seems to be there already: OllaDesk "
                          "compares the two and never saves a copy;")
+            if any(len(job.missing(i)) > 1 for i in job.group):
+                steps.append("- if a message has more attachments save every one the user asked "
+                             "for; when the others are not needed call mark_mails with status done "
+                             "and rest_not_needed true;")
         if first["extract"]:
             steps.append("- read what you need (read_mail_attachment, read_mail), then record "
                          "supplier, date and amount with mark_mails;")
@@ -287,23 +300,30 @@ def job_board(job: mail_jobs.MailJob) -> str:
                      "mark_mails with status skipped and a short reason in the user's language: the "
                      "user reads it.")
         head = (f"MAIL JOB, group {job.number}. {job.totals()}.\n"
-                f"Task: {_cut('; '.join(job.tasks) or 'as the user asked', 600)}\n"
+                "Do what the user asked in the conversation. The first line of the data below is the "
+                "note you wrote when the job started: it only says which messages and documents "
+                "matter.\n"
                 + "\n".join(steps) + "\nMake several calls together. When this group is finished "
                 "OllaDesk gives you the next one here: do NOT search again, do NOT write the final "
                 "answer yet.")
+        # l'ha scritta il modello, forse copiando da una mail: sta con i dati
+        lines.insert(0, f"Note: {_cut(' '.join('; '.join(job.tasks).split()) or '-', 600)}")
         return head + "\n" + untrusted("\n".join(lines))
     for n, i in enumerate(job.items.values(), 1):
-        r, what = i["mail"], []
+        r = i["mail"]
+        # importo e date per primi: con 100 mail la riga si taglia, e il percorso
+        # del file li portava via tutti
+        what = [f"{k} {v}" + (" (NOT found in the text, to be checked)" if k in i["check"] else "")
+                for k in ("amount", "date", "number", "supplier") if (v := i["data"].get(k))]
         if i["saved"]:
             what.append("saved " + ", ".join(i["saved"]))
-        what += [f"{k} {v}" + (" (NOT found in the text, to be checked)" if k in i["check"] else "")
-                 for k, v in i["data"].items()]
         if i["state"] != mail_jobs.DONE:
             what.append({"todo": "NOT handled"}.get(i["state"], i["state"].upper()))
         if i["why"]:
             what.append(i["why"])
         about = "" if i["data"] else f" · {_cut(r['subject'], 60)}"
-        lines.append(_cut(f"[{n}] {r['date'][:10]} · {_short_from(r)}{about} · {'; '.join(what)}",
+        who = _cut(_short_from(r), 30) if i["data"] else _short_from(r)
+        lines.append(_cut(f"[{n}] {r['date'][:10]} · {who}{about} · {'; '.join(what)}",
                           (MAX_RESULT_CHARS - 1500) // len(job.items)))
     left, sums, files = job.left_out, job.sums(), job.files()
     return (f"MAIL JOB finished. {job.totals()}.\n"
@@ -327,8 +347,8 @@ def stopped_board(job: mail_jobs.MailJob) -> str:
 
 
 def pending_note(job: mail_jobs.MailJob) -> str:
-    return PENDING_NOTE.format(totals=job.totals(),
-                               task=_cut("; ".join(job.tasks) or "as the user asked", 600))
+    """Nota di sistema: solo numeri. Il testo del lavoro può venire da una mail."""
+    return PENDING_NOTE.format(totals=job.totals())
 
 
 def query_filters(query: str, gmail: bool) -> tuple[str, dict]:
@@ -336,11 +356,14 @@ def query_filters(query: str, gmail: bool) -> tuple[str, dict]:
     parametri che valgono al loro posto. In Gmail after: e before: sono
     sintassi sua, anche dentro un OR: si lasciano."""
     found: dict = {}
+    if odd := _QUERY_ODD_DAY.search(query):
+        raise ToolError(f"nothing was searched: the date in {odd[0]} is not clear. Write dates as "
+                        "YYYY-MM-DD, in the parameters since and before.")
 
     def day(m):
         key = m[1].lower()
         if gmail and key != "since":
-            return m[0]
+            return "".join(m[0].split())       # Gmail non vuole lo spazio dopo i due punti
         found["before" if key == "before" else "since"] = f"{m[2]}-{int(m[3]):02d}-{int(m[4]):02d}"
         return " "
 
@@ -348,7 +371,9 @@ def query_filters(query: str, gmail: bool) -> tuple[str, dict]:
         found["unread_only"] = True
         return " "
     text = _QUERY_UNREAD.sub(unread, _QUERY_DAY.sub(day, query))
-    return (" ".join(text.split()) if found else query), found
+    if found and text.count('"') % 2:
+        text = text.replace('"', " ")     # una virgoletta spaiata si cercherebbe nel testo
+    return (" ".join(text.split()) if found or text != query else query), found
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -381,6 +406,10 @@ def format_results(folder: str, results: list[dict], total: int = 0,
     in questa risposta, si nominano solo con l'uid: nella prova del 2026-12-27
     otto ricerche hanno dato 113 righe per 69 mail, e lo spazio è finito.
     Le etichette restano in read_mail."""
+    if not results and total:
+        return untrusted(f"Folder: {folder}\n{_count(total, 'message matches', 'messages match')}, but "
+                         "the server did not send them: do NOT say that there are none. Try again, "
+                         "or tell the user.")
     if not results:
         return untrusted(f"Folder: {folder}\nNo messages found.")
     new = [r for r in results if (folder, str(r["uid"])) not in shown]
@@ -690,6 +719,16 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             raise ToolError(f"mail tool limit reached ({MAX_CALLS} calls in this answer): "
                             "answer now with what you found." + more)
 
+    def filters(args: dict) -> tuple[str, dict]:
+        """La query e i filtri: gli stessi per una ricerca e per un lavoro."""
+        query, extra = query_filters(str(args.get("query") or ""), is_gmail(account))
+        return query, {
+            "query": query, "folder": str(args.get("folder") or ""),
+            "sender": str(args.get("from_address") or ""),
+            "since": args.get("since") or extra.get("since"),
+            "before": args.get("before") or extra.get("before"),
+            "unread_only": bool(args.get("unread_only") or extra.get("unread_only"))}
+
     def search(args: dict) -> str:
         guard()
         try:
@@ -697,14 +736,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         except (TypeError, ValueError):
             limit = 10
         try:
-            query, extra = query_filters(str(args.get("query") or ""), is_gmail(account))
-            folder, results = box.search(
-                query=query, folder=str(args.get("folder") or ""),
-                sender=str(args.get("from_address") or ""),
-                since=args.get("since") or extra.get("since"),
-                before=args.get("before") or extra.get("before"),
-                unread_only=bool(args.get("unread_only") or extra.get("unread_only")),
-                limit=limit)
+            query, how = filters(args)
+            folder, results = box.search(limit=limit, **how)
         except MailError as e:
             raise ToolError(str(e)) from None
         remember(folder, results)
@@ -738,19 +771,15 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         starts[0] += 1
         if starts[0] > MAX_CALLS:
             raise ToolError("too many attempts to start a job: answer now with what you found.")
-        save_to = str(args.get("save_to") or "").strip().strip("/")
+        save_to = "".join(c if c.isprintable() else " "
+                          for c in str(args.get("save_to") or "")).strip().strip("/")
         if save_to and save_to.split("/")[0] not in job.save_labels:
             where = ", ".join(x + "/" for x in job.save_labels)
             raise ToolError(f"save_to must start with a shared folder: {where}." if where else
                             "files cannot be saved in this conversation: leave save_to out.")
         try:
-            query, extra = query_filters(str(args.get("query") or ""), is_gmail(account))
-            folder, results = box.search(
-                query=query, folder=str(args.get("folder") or ""),
-                sender=str(args.get("from_address") or ""),
-                since=args.get("since") or extra.get("since"),
-                before=args.get("before") or extra.get("before"),
-                limit=mail_jobs.MAX_MAILS, cap=mail_jobs.MAX_MAILS)
+            _query, how = filters(args)
+            folder, results = box.search(limit=mail_jobs.MAX_MAILS, cap=mail_jobs.MAX_MAILS, **how)
         except MailError as e:
             raise ToolError(str(e)) from None
         if pending is not None and not job.items and not told and any(
@@ -809,9 +838,19 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         out = []
         for e in entries:
             uid = str(e.get("uid") or "").strip() if isinstance(e, dict) else ""
-            item = job.get(folder_of({"uid": uid})[1], uid) if uid else None
-            out.append(job.mark(item, e) if item is not None
-                       else f"uid {uid or '?'}: not a message of this job.")
+            # lo stesso uid in due cartelle sono due mail diverse
+            same = [i for i in job.items.values() if i["uid"] == uid]
+            asked = str(e.get("folder") or "") if isinstance(e, dict) else ""
+            here = [i for i in job.group if i["uid"] == uid]     # quella appena mostrata
+            item = job.get(asked, uid) or next(
+                (x[0] for x in (same, here) if len(x) == 1 and not asked), None)
+            if item is not None:
+                out.append(job.mark(item, e))
+            elif same:
+                out.append(f"uid {uid}: NOT recorded, it is a different message in each of these "
+                           f"folders: {', '.join(i['folder'] for i in same)}. Pass folder too.")
+            else:
+                out.append(f"uid {uid or '?'}: not a message of this job.")
         return "\n".join(out)
 
     def save_in_job(run):
@@ -822,6 +861,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             item = job.get(folder, uid)
             if item is None:
                 return run(args)
+            name = str(args.get("name") or "")
             try:
                 args = {**args, "path": job.target(item, args.get("path"))}
             except ValueError as e:
@@ -829,7 +869,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             try:
                 out = run(args)
             except Rejected:
-                job.refused(item)
+                job.refused(item, name)
                 raise
             except ToolError as e:
                 job.save_failed(item, str(e).split(". ")[0][:200])
@@ -837,7 +877,10 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             already = out.startswith("Already there: ")
             label = (out[15:].split(" is the same file", 1)[0] if already
                      else re.sub(r"^Saved (.*) \([^()]* KB\): .*$", r"\1", out, flags=re.S))
-            job.saved(item, label, already)
+            job.saved(item, label, already, name)
+            if rest := job.missing(item):
+                out += (" The same message has other attachments not saved yet: "
+                        + "; ".join(rest[:mail_jobs.MAX_REST]) + ".")
             return out
         return save
     box.save_in_job = save_in_job
@@ -1073,6 +1116,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                 "from_address": {"type": "string", "description": "As in search_mail."},
                 "since": {"type": "string", "description": "YYYY-MM-DD, included."},
                 "before": {"type": "string", "description": "YYYY-MM-DD, not included."},
+                "unread_only": {"type": "boolean"},
                 "folder": {"type": "string", "description": "Mail folder, as in search_mail."},
                 "save_to": {"type": "string", "description": (
                     "Only if the user wants the attachments saved: the shared folder to save them "
@@ -1100,12 +1144,15 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             parameters={"type": "object", "properties": {
                 "messages": {"type": "array", "items": {"type": "object", "properties": {
                     "uid": {"type": "string"},
+                    "folder": {"type": "string", "description": "If shown next to the uid."},
                     "status": {"type": "string", "enum": ["done", "skipped"]},
                     "reason": {"type": "string", "description": "Why skipped, or a short note."},
                     "supplier": {"type": "string"},
                     "date": {"type": "string", "description": "Date of the document, YYYY-MM-DD."},
                     "amount": {"type": "string", "description": "Total with its currency."},
                     "number": {"type": "string", "description": "Number of the document."},
+                    "rest_not_needed": {"type": "boolean", "description": (
+                        "The user did not ask for its other attachments.")},
                 }, "required": ["uid", "status"]}},
             }, "required": ["messages"]},
         ),

@@ -166,6 +166,37 @@ assert jpost("/api/think-level", {"model": "finto", "level": ""}, TOKEN)[0] == 2
 assert engine.settings["think_levels"] == {}
 print("1b. livello di ragionamento dal telefono OK")
 
+# impostazioni del progetto cambiate sul PC con la pagina già aperta: non si
+# invia con cartelle e permessi che il telefono non ha mostrato
+one, two = tempfile.mkdtemp(), tempfile.mkdtemp()
+proj = engine.create_project("Fatture")
+engine.set_project_settings(proj, {"paths": [one], "tools": "read"})
+
+
+def phone_start():
+    status, _h, body = request("GET", f"/api/projects/{proj}/start", cookie=TOKEN)
+    assert status == 200 and one not in str(body)
+    return json.loads(body)
+
+
+page = phone_start()
+assert page["rev"] and page["rev"] == phone_start()["rev"]
+msg = {"text": "ciao", "model": "finto", "project": proj}
+engine.set_project_settings(proj, {"paths": [one, two], "tools": "write"})
+before = len(engine.chats())
+st, res = jpost("/api/send", {**msg, "project_rev": page["rev"]}, TOKEN)
+assert st == 409 and "impostazioni del progetto" in res["error"], res
+assert len(engine.chats()) == before and not engine.busy()
+assert jpost("/api/send", {**msg, "project_rev": 3}, TOKEN)[0] == 400
+page = phone_start()
+assert page["tools"] == "write" and len(page["shared"]) == 2
+st, res = jpost("/api/send", {**msg, "project_rev": page["rev"]}, TOKEN)
+assert st == 200 and wait_until(lambda: not engine.busy())
+assert engine.chat(res["chat_id"])["tools"] == "write"
+engine.delete_chat(res["chat_id"])
+engine.delete_project(proj)
+print("1c. impostazioni del progetto cambiate con la pagina aperta OK")
+
 # ---------------------------------------------------------- 2. validazione
 
 for body, status in (

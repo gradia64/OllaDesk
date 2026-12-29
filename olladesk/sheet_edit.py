@@ -21,6 +21,7 @@ import datetime
 import io
 import re
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from xml.parsers import expat
@@ -77,6 +78,40 @@ def _iso(text: str) -> datetime.date | None:
         return None
 
 
+_OTHER_DATE = re.compile(r"(\d{1,4})([-/.])(\d{1,2})\2(\d{2,4})")
+
+
+def _days(text) -> set[datetime.date]:
+    """Le date che `text` può indicare: «18/02/2026» una, «03/04/2026» due."""
+    if day := _iso(text):
+        return {day}
+    m = _OTHER_DATE.fullmatch(str(text).strip())
+    if not m:
+        return set()
+    a, sep, b, c = int(m[1]), m[2], int(m[3]), int(m[4])
+    if len(m[1]) == 4:
+        tries = [(a, b, c)]
+    elif len(m[1]) > 2 or len(m[4]) == 3:
+        return set()
+    else:
+        c += 2000 if len(m[4]) == 2 else 0
+        tries = [(c, b, a)] + ([(c, a, b)] if sep != "." else [])     # col punto il giorno è primo
+    out = set()
+    for y, month, d in tries:
+        try:
+            out.add(datetime.date(y, month, d))
+        except ValueError:
+            pass
+    return out
+
+
+def _close(have: float, wanted: float) -> bool:
+    """Uguali con i decimali di `wanted`, almeno due: 30.499999 è 30,50, ma
+    1.234 non è 1.236."""
+    decimals = len(repr(float(wanted)).partition(".")[2]) if abs(wanted) < 1e15 else 2
+    return abs(round(have, max(2, decimals)) - wanted) < 1e-9 * max(1.0, abs(wanted))
+
+
 def _norm(text) -> str:
     return " ".join(str(text).split()).casefold()
 
@@ -108,6 +143,19 @@ class _Row:
         cell = self.cells.get(col)
         return cell.text if cell else ""
 
+    def number(self, col: int) -> int | float | None:
+        """Il valore numerico. In una cella numerica il punto è sempre quello
+        dei decimali: riletta come testo, 1.234 diventava 1234."""
+        if col in self.new:
+            return number(self.new[col])
+        cell = self.cells.get(col)
+        if cell is not None and cell.kind == "n":
+            try:
+                return float(cell.text)
+            except ValueError:
+                pass                  # vuota, o una data
+        return number(cell.text) if cell else None
+
     def blank(self) -> bool:
         return not any(self.text(c).strip() for c in {*self.cells, *self.new}) \
             and not any(c.formula for c in self.cells.values())
@@ -136,6 +184,7 @@ class _Sheet:
         self.rows: list[_Row] = []
         self.tags: set[str] = set()
         self.protected = False
+        self.merged: list[tuple[int, int, int, int]] = []     # riga e colonna, da e a
         self.prefix = ""
         self.body: tuple[int, int] | None = None     # contenuto di <sheetData>
         stack: list[tuple[str, int, bool]] = []
@@ -169,6 +218,11 @@ class _Sheet:
                 self.tags.add(tag)
             if tag == "sheetProtection":
                 self.protected = attrs.get("sheet", "").lower() in ("1", "true")
+            elif tag == "mergeCell":
+                m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", attrs.get("ref", ""))
+                if m:
+                    self.merged.append((int(m[2]), office._col_index(m[1] + "1"),
+                                        int(m[4]), office._col_index(m[3] + "1")))
             elif tag == "sheetData":
                 self.prefix = name[:-len("sheetData")]
                 self.body = (end, end) if closed else (end, -1)
@@ -256,6 +310,14 @@ class _Sheet:
         return (f'<{q}c r="{ref}"{s} t="inlineStr"><{q}is><{q}t{space}>{escape(v)}</{q}t>'
                 f"</{q}is></{q}c>").encode()
 
+    def _visible(self, col: int, num: int, v) -> None:
+        """In una cella coperta da un'unione il testo si salva ma non si vede."""
+        for r1, c1, r2, c2 in self.merged:
+            if v != "" and r1 <= num <= r2 and c1 <= col <= c2 and (num, col) != (r1, c1):
+                raise SheetError(f"the cell {col_name(col)}{num} is merged with {col_name(c1)}{r1}, so "
+                                 "what is written there would not be visible. Nothing was changed: "
+                                 "tell the user to split the merged cells first.")
+
     def _row_xml(self, row: _Row, num: int) -> bytes:
         if row.raw and num == row.num and not row.new:
             return row.raw
@@ -274,6 +336,7 @@ class _Sheet:
             cell = row.cells.get(col)
             style = cell.style if cell else row.styles.get(col, "")
             if col in row.new or cell is None:
+                self._visible(col, num, row.new.get(col, ""))
                 out.append(self._cell_xml(col, num, row.new.get(col, ""), style))
             else:
                 raw = row.raw[cell.start:cell.end]
@@ -357,9 +420,28 @@ class _Book:
             elif tag == "definedName":
                 self.defined = True
         self.shared = self._shared()
+        if "xl/styles.xml" in self.names:
+            self._plain_xml("xl/styles.xml")
         self.date_styles = office._xlsx_date_styles(self.zf, office._Out(1, None))
 
+    def _plain_xml(self, name: str) -> None:
+        """Rifiuta un DOCTYPE, che Excel e LibreOffice non scrivono mai: può
+        definire entità. Sta prima dell'elemento radice, e lì ci si ferma."""
+        seen = []
+        p = expat.ParserCreate()
+        p.StartDoctypeDeclHandler = lambda *_a: seen.append("doctype")
+        p.StartElementHandler = lambda *_a: seen.append("root")
+        try:
+            with self.zf.open(name) as fh:
+                while not seen and (chunk := fh.read(65536)):
+                    p.Parse(chunk)
+        except (expat.ExpatError, zipfile.BadZipFile, zlib.error, OSError):
+            pass          # se è rovinato lo dice chi lo legge
+        if seen[:1] == ["doctype"]:
+            raise SheetError("the sheet is damaged.")
+
     def _iter(self, name: str):
+        self._plain_xml(name)
         return office._iterparse(self.zf, name, ("end",))
 
     def _shared(self) -> list[str]:
@@ -513,7 +595,9 @@ class _Table:
         rows = self.rows()
         self.dates = [c for c, title in self.titles.items()
                       if not any(w in title.casefold() for w in _DUE_WORDS)
-                      and self._mostly(rows, c, lambda x: _iso(x) is not None)]
+                      and self._mostly(rows, c, _days)]
+        # colonne con le date scritte AAAA-MM-GG: lì si scrivono tutte così
+        self.iso = {c for c in self.titles if self._mostly(rows, c, _iso)}
         self.amounts = [c for c, title in self.titles.items()
                         if any(w in title.casefold() for w in _AMOUNT_WORDS)
                         and self._mostly(rows, c, lambda x: number(x) is not None)]
@@ -523,7 +607,7 @@ class _Table:
     @staticmethod
     def _mostly(rows, col, test) -> bool:
         vals = [x for r in rows if (x := r.text(col).strip())]
-        return bool(vals) and sum(map(test, vals)) * 2 > len(vals)
+        return bool(vals) and sum(bool(test(x)) for x in vals) * 2 > len(vals)
 
     def _mostly_cells(self, rows, col) -> bool:
         cells = [c for r in rows if (c := r.cells.get(col)) and c.text]
@@ -581,15 +665,32 @@ class _Table:
         return out
 
     def _typed(self, col: int, v):
-        """Un importo scritto come testo diventa un numero, se la colonna ha numeri."""
-        n = number(v) if col in self.numeric and isinstance(v, str) else None
+        """Un importo scritto come testo diventa un numero, se la colonna ha
+        numeri; una data prende la forma delle altre."""
+        if not isinstance(v, str):
+            return v
+        if col in self.iso and not _iso(v) and (days := _days(v)):
+            if len(days) > 1:
+                raise SheetError(f"the date '{v}' can be read in two ways: write it as YYYY-MM-DD.")
+            return days.pop().isoformat()
+        n = number(v) if col in self.numeric else None
         return v if n is None else n
 
     @staticmethod
-    def _same(cell: str, wanted) -> bool:
-        a, b = number(cell), number(wanted)
-        return abs(a - b) < 0.005 if a is not None and b is not None \
-            else _norm(cell) == _norm(wanted)
+    def _same(row: _Row, col: int, wanted) -> bool:
+        text, have = row.text(col), row.number(col)
+        if have is not None:
+            tries = [number(wanted)]
+            cell = row.cells.get(col)
+            if isinstance(wanted, str) and cell is not None and cell.kind == "n":
+                try:
+                    tries.append(float(wanted))       # copiato da come lo legge read_file
+                except ValueError:
+                    pass
+            if any(n is not None and _close(have, n) for n in tries):
+                return True
+        days = _days(text)
+        return _norm(text) == _norm(wanted) or (len(days) == 1 and days == _days(wanted))
 
     # -- modifiche
 
@@ -599,7 +700,7 @@ class _Table:
                              "new value}}.")
         where = self.values(c["where"], f"change {n}, where")
         values = self.values(c["set"], f"change {n}, set")
-        found = [r for r in self.rows() if all(self._same(r.text(k), v) for k, v in where.items())]
+        found = [r for r in self.rows() if all(self._same(r, k, v) for k, v in where.items())]
         if len(found) != 1:
             if not found:
                 raise SheetError(f"change {n}: no row matches where. Read the file again and copy "
@@ -618,7 +719,7 @@ class _Table:
             v = self._typed(col, v)
             old = row.text(col)
             if v == old or (isinstance(v, (int, float)) and cell is not None
-                            and cell.kind == "n" and number(old) == v):
+                            and cell.kind == "n" and row.number(col) == v):
                 continue
             row.new[col] = v
             title = self.titles[col]
@@ -636,14 +737,14 @@ class _Table:
 
     def double(self, row: _Row) -> _Row | None:
         """Una riga con lo stesso importo e una data uguale, o uguale in tutto."""
-        amounts = {round(x * 100) for c in self.amounts if (x := number(row.text(c))) is not None}
-        days = {d for c in self.dates if (d := _iso(row.text(c)))}
+        amounts = {round(x * 100) for c in self.amounts if (x := row.number(c)) is not None}
+        days = {d for c in self.dates for d in _days(row.text(c))}
         for r in self.rows():
-            if all(self._same(r.text(c), row.text(c)) for c in self.titles):
+            if all(self._same(r, c, row.new.get(c, "")) for c in self.titles):
                 return r
             if amounts & {round(x * 100) for c in self.amounts
-                          if (x := number(r.text(c))) is not None} \
-                    and days & {d for c in self.dates if (d := _iso(r.text(c)))}:
+                          if (x := r.number(c)) is not None} \
+                    and days & {d for c in self.dates for d in _days(r.text(c))}:
                 return r
         return None
 

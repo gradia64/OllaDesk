@@ -261,7 +261,9 @@ def attachment_parts(msg) -> list[tuple[object, str]]:
     """Allegati del messaggio con un nome unico per ciascuno, lo stesso in
     read_mail e in read_mail_attachment. Due «doc.txt» diventano «doc.txt» e
     «doc (2).txt»; quelli senza nome «(unnamed)», con l'estensione presa dal
-    tipo MIME quando si conosce («(unnamed).pdf»), così si possono leggere."""
+    tipo MIME quando si conosce («(unnamed).pdf»), così si possono leggere. Due
+    nomi che cambiano solo per gli spazi contano come uguali: negli elenchi si
+    leggono allo stesso modo, e si salverebbe quello sbagliato."""
     out: list[tuple[object, str]] = []
     seen: set[str] = set()
     for part in msg.walk():
@@ -276,10 +278,10 @@ def attachment_parts(msg) -> list[tuple[object, str]]:
         stem, dot, ext = base.rpartition(".")
         stem, suffix = (stem, dot + ext) if stem and ext.isalnum() else (base, "")
         unique, n = base, 1
-        while unique.lower() in seen:
+        while " ".join(unique.split()).lower() in seen:
             n += 1
             unique = f"{stem} ({n}){suffix}"
-        seen.add(unique.lower())
+        seen.add(" ".join(unique.split()).lower())
         out.append((part, unique))
     return out
 
@@ -806,7 +808,7 @@ class Mailbox:
         if query and s.gmail:
             crit += ["X-GM-RAW", quote(query)]
         elif query:
-            for word in query.split()[:8]:
+            for word in search_terms(query)[:8]:
                 crit += ["TEXT", quote(word)]
         if sender:
             crit += ["FROM", quote(sender)]
@@ -830,6 +832,9 @@ class Mailbox:
         out: list[tuple] = []
         for uid in reversed(uids):
             if uid not in got:
+                if uid in self._refused:      # c'è, ma il server non l'ha mandata
+                    out.append((None, {"uid": uid, "date": "?", "from": "", "snippet": "",
+                                       "subject": "(the server did not send this message)"}))
                 continue
             msg, meta = got[uid]
             text, _names = body_text(msg)
@@ -839,6 +844,8 @@ class Mailbox:
                     "from": address_header(msg, "From"), "subject": header(msg, "Subject") or "(no subject)",
                     "snippet": " ".join(text.split())[:SNIPPET_CHARS],
                     "unread": b"\\Seen" not in meta}
+            if msgid := " ".join(header(msg, "Message-ID").split()):
+                item["msgid"] = msgid[:200]
             images = 0
             for part, name in attachment_parts(msg):
                 if part.get("Content-ID") and part.get_content_maintype() == "image":
@@ -1045,7 +1052,9 @@ class Mailbox:
 
     def _fetch(self, uids: list[str]) -> dict:
         """uid → (messaggio, metadati). Messaggi enormi: intestazioni e
-        l'inizio del corpo, non decine di MB di allegati."""
+        l'inizio del corpo, non decine di MB di allegati. Quelli che il server
+        rifiuta finiscono in `_refused`."""
+        self._refused: set[str] = set()
         if not uids:
             return {}
         s = self._s
@@ -1089,6 +1098,7 @@ class Mailbox:
             typ, data = s._cmd("uid", "FETCH", uid,
                                f"(UID BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.{PARTIAL_TEXT}>)")
             if typ != "OK":
+                self._refused.add(uid)
                 continue
             # l'ordine dei pezzi lo decide il server: prima le intestazioni
             pieces = [p[1] for p in sorted((p for p in data or [] if isinstance(p, tuple)),
@@ -1203,6 +1213,13 @@ def build_draft(sender: str, to, subject: str, body: str, cc=(),
         if [a for _n, a in address_list(back, name)] != [a.addr_spec for a in want]:
             raise MailError(f"{name.lower()}: these recipients cannot be written safely")
     return msg
+
+
+def search_terms(query: str) -> list[str]:
+    """Parole e frasi tra virgolette da cercare nel testo: fuori da Gmail le
+    virgolette sono caratteri qualunque, e «"cena"» non trovava «cena»."""
+    return [" ".join((a or b).split()) for a, b in re.findall(r'"([^"]*)"|([^\s"]+)', query)
+            if (a or b).strip()]
 
 
 def _fetched(data):

@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import context, document, sheet_edit, spreadsheet
+from . import config, context, document, sheet_edit, spreadsheet
 from .file_tools import Shared, _Files, _label_path
 from .i18n import _, language
 from .tools import Tool, ToolError
@@ -110,8 +110,12 @@ def backup_dir() -> str:
 
 
 def _backup_stem(stem: str) -> str:
-    """Il nome con la data non deve superare i 255 byte."""
-    return stem.encode("utf-8")[:200].decode("utf-8", "ignore")
+    """Il nome con la data non deve superare i 255 byte. Accorciato porta
+    un'impronta: due nomi lunghi con lo stesso inizio restano distinti."""
+    raw = stem.encode("utf-8")
+    if len(raw) <= 200:
+        return stem
+    return raw[:180].decode("utf-8", "ignore") + "~" + hashlib.sha256(raw).hexdigest()[:8]
 
 
 def save_backup(root: Path, parts, name: str, data: bytes, mode: int) -> Path:
@@ -150,19 +154,44 @@ def save_backup(root: Path, parts, name: str, data: bytes, mode: int) -> Path:
         os.close(dfd)
 
 
-def prune_backups(copy: Path, name: str, trash: Callable[[Path], object]) -> None:
-    """Tiene le ultime MAX_BACKUPS copie di `name`; le altre nel cestino. Solo
-    file con il nome dato da OllaDesk; se il cestino non va, restano."""
-    stem, ext = _backup_stem(Path(name).stem), Path(name).suffix
-    pattern = re.compile(rf"^{re.escape(stem)} \(({context.BACKUP_STAMP})\){re.escape(ext)}$")
+MAX_BACKUP_FILES = 500        # originali di cui si ricordano le copie
+
+
+def _backup_log() -> tuple[Path, dict]:
+    """Le copie fatte da OllaDesk: {originale: {cartella/nome della copia: impronta}}."""
+    path = config.config_dir() / "backups.json"
     try:
-        found = sorted((m.group(1), n) for n in os.listdir(copy.parent)
-                       if (m := pattern.match(n)))
-        for _stamp, n in found[:-MAX_BACKUPS]:
-            if n != copy.name and stat.S_ISREG((copy.parent / n).lstat().st_mode):
-                trash(copy.parent / n)
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    return path, data if isinstance(data, dict) else {}
+
+
+def prune_backups(copy: Path, original: Path, data: bytes, trash: Callable[[Path], object]) -> None:
+    """Annota la copia appena fatta e tiene le ultime MAX_BACKUPS di `original`;
+    le altre nel cestino. Solo file scritti da OllaDesk e mai cambiati: il nome
+    non basta, può averlo un file dell'utente. Se il cestino non va, restano.
+    La cartella è nel registro perché cambia nome con la lingua."""
+    path, log = _backup_log()
+    key = str(original)
+    mine = log.pop(key, None)
+    mine = {n: h for n, h in mine.items() if isinstance(h, str)
+            and len(Path(n).parts) == 2 and context.is_backup(*Path(n).parts)} \
+        if isinstance(mine, dict) else {}
+    base, name = copy.parent.parent, f"{copy.parent.name}/{copy.name}"
+    mine.pop(name, None)
+    mine[name] = hashlib.sha256(data).hexdigest()
+    try:
+        mine = {n: h for n, h in mine.items() if not (base / n).parent.is_symlink()
+                and (base / n).exists() and stat.S_ISREG((base / n).lstat().st_mode)}
+        for n in list(mine)[:-MAX_BACKUPS]:
+            if hashlib.sha256((base / n).read_bytes()).hexdigest() == mine[n]:
+                trash(base / n)
+            del mine[n]
     except OSError:
         pass
+    log[key] = mine
+    config._write_json(path, dict(list(log.items())[-MAX_BACKUP_FILES:]))
 
 
 def binary_refusal(label: str, suffix: str) -> str:
@@ -190,6 +219,9 @@ def binary_refusal(label: str, suffix: str) -> str:
 # modifiche coperte da «consenti per il resto della risposta»: spostare e
 # cestinare chiedono sempre
 ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir", "attachment"})
+# dato su un allegato vale solo per gli allegati, che sono sempre file nuovi: non
+# deve far passare senza scheda la riscrittura di un file che c'è già
+ALLOW_REST_OF = {"attachment": frozenset({"attachment"})}
 # allegati della posta che si possono salvare (S1): documenti e immagini. Niente
 # programmi, script, HTML, archivi né documenti con macro: li manda chiunque
 ATTACHMENT_EXTS = frozenset({
@@ -581,7 +613,7 @@ class ApprovalGate:
     vale come rifiuto. Una modifica identica a una già rifiutata non si
     ripropone all'utente: il modello riceve subito il rifiuto. Con
     «consenti per il resto della risposta» le modifiche successive passano
-    senza chiedere.
+    senza chiedere; dato su un allegato vale solo per gli altri allegati.
     """
 
     def __init__(self, notify: Callable[[Request], None] | None = None):
@@ -589,7 +621,7 @@ class ApprovalGate:
         self._lock = threading.Lock()
         self._pending: Request | None = None
         self._closed = False
-        self._allow_rest = False
+        self._allowed: frozenset[str] = frozenset()     # tipi che passano senza chiedere
         self._rejected: set[str] = set()
         self._rejects: dict[str, int] = {}      # rifiuti per percorso
 
@@ -610,7 +642,7 @@ class ApprovalGate:
                 raise Rejected(f"the user rejected {MAX_REJECTS_PER_PATH} changes to "
                                 f"{change.label} in this answer, so no more changes to it are "
                                 "proposed. Stop and ask the user what they want.")
-            if self._allow_rest and change.kind in ALLOW_REST_KINDS:
+            if change.kind in self._allowed:
                 return True
             req = self._pending = Request(next(_REQUEST_IDS), change)
         if self._notify is not None:
@@ -623,7 +655,7 @@ class ApprovalGate:
                 self._rejected.add(key)
                 self._rejects[change.label] = self._rejects.get(change.label, 0) + 1
             elif req.decision == ALLOW_REST:
-                self._allow_rest = True
+                self._allowed |= ALLOW_REST_OF.get(change.kind, ALLOW_REST_KINDS)
         if not req.decision:
             raise ToolError("the answer was stopped by the user: nothing was changed.")
         return req.decision in (APPLY, ALLOW_REST)
@@ -966,6 +998,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 # il file è ancora quello del diff mostrato all'utente?
                 if now != old:
                     raise changed(label)
+                if old is not None:
+                    check_open(real, label)      # aperto mentre si aspettava la conferma
                 if backup and old is not None and real not in backed_up:
                     copy = back_up(root, parts, real, label, old)
                 jr.remember(real, label, now)
@@ -978,7 +1012,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 os.close(dfd)
             if copy is None:
                 return ""
-            prune_backups(copy, real.name, trash_fn)
+            prune_backups(copy, real, old, trash_fn)
         return (f" OllaDesk first saved a safety copy of the previous file: "
                 f"{copy.parent.name}/{copy.name}, next to it.")
 
@@ -1228,6 +1262,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         verb = "Replaced" if old is not None else "Created"
         return f"{verb} {label} ({len(data) // 1024 or 1} KB) from the Markdown text.{note}"
 
+    def check_open(real: Path, label: str) -> None:
+        """LibreOffice salverebbe la sua versione sopra quella nuova."""
+        lock = f".~lock.{real.name}#"
+        if os.path.exists(real.parent / lock):     # falso anche se il nome è troppo lungo
+            raise ToolError(f"'{label}' is open in LibreOffice, so it was NOT changed. Ask "
+                            "the user to save and close it, then try again. If it is already "
+                            f"closed, the user can delete the leftover file {lock}.")
+
     def existing_binary(real: Path, label: str) -> bytes | None:
         """Contenuto di un file binario da sostituire per intero (per l'annullamento)."""
         if not real.exists():
@@ -1240,12 +1282,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 raise ToolError(f"'{label}' is too large to replace ({st.st_size} bytes).")
             if not os.access(real, os.W_OK):
                 raise ToolError(f"'{label}' is read-only: it cannot be changed. Tell the user.")
-            # LibreOffice salverebbe la sua versione sopra quella nuova
-            lock = f".~lock.{real.name}#"
-            if os.path.exists(real.parent / lock):     # falso anche se il nome è troppo lungo
-                raise ToolError(f"'{label}' is open in LibreOffice, so it was NOT changed. Ask "
-                                "the user to save and close it, then try again. If it is already "
-                                f"closed, the user can delete the leftover file {lock}.")
+            check_open(real, label)
             old = real.read_bytes()
         return old
 
@@ -1316,8 +1353,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if real.exists():
             raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
                             "overwritten. Choose another file name.")
+        whole = True
         if real not in twin_told:
-            twin = twin_elsewhere(s, real, data)
+            twin, whole = twin_elsewhere(s, real, data)
             if twin is not None:
                 twin_told.add(real)
                 return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte, "
@@ -1336,6 +1374,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         # di aver messo la data nel nome, come chiesto
         own = (" The file kept the attachment's own name: nothing was added to it." if into
                else "")
+        if not whole:
+            own += (" The shared folder has too many files to check them all: tell the user that "
+                    "the same file may already be in another subfolder.")
         return f"Saved {label} ({size}): the original attachment, unchanged.{own}"
 
     def same_file(s: Shared, real: Path, data: bytes) -> str | None:
@@ -1360,11 +1401,11 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     twin_told: set[Path] = set()
 
-    def twin_elsewhere(s: Shared, real: Path, data: bytes) -> str | None:
+    def twin_elsewhere(s: Shared, real: Path, data: bytes) -> tuple[str | None, bool]:
         """Un file identico nel resto della cartella condivisa: 15 PDF già nelle
         sottocartelle dei fornitori sono stati salvati di nuovo nella cartella
         che le contiene (prova del 2026-12-29). Solo tra i file che il modello
-        può vedere."""
+        può vedere; False se erano troppi per guardarli tutti."""
         root, seen = s.path.resolve(), 0
         for dirpath, dirnames, filenames in os.walk(root):
             base = Path(dirpath).relative_to(root).parts
@@ -1373,17 +1414,17 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             for name in sorted(filenames):
                 seen += 1
                 if seen > MAX_TWIN_FILES:
-                    return None
+                    return None, False
                 path = Path(dirpath, name)
                 try:
                     st = path.lstat()
                     if (stat.S_ISREG(st.st_mode) and st.st_size == len(data)
                             and not targets.files.excluded(s, [*base, name], False)
                             and path.read_bytes() == data):
-                        return "/".join((*base, name))
+                        return "/".join((*base, name)), True
                 except OSError:
                     continue
-        return None
+        return None, True
 
     def make_dirs(s: Shared, real: Path, label: str) -> None:
         """Crea `real` e le cartelle che mancano, senza seguire link."""

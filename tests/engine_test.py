@@ -449,6 +449,30 @@ start = engine.project_start(p1)
 assert not start["mail"] and start["mailbox"] == "" and start["model"] == ""
 assert len(start["warnings"]) == 3, start["warnings"]
 engine.set_project_settings(p1, full)
+# tolta con la chat nuova già pronta: neanche l'invio passa alla predefinita
+notes = []
+engine.notice.connect(lambda _c, t: notes.append(t))
+lost = engine.send(None, "leggi", "finto", project=p1, mail=True, mailbox="tolta")
+assert wait_until(lambda: not engine.busy())
+assert not engine.chat(lost).get("mail") and any("non è più configurata" in t for t in notes), notes
+engine.delete_chat(lost)
+# spostamento non salvato: la chat resta dov'era, in memoria e sul disco
+kept = engine.send(None, "ciao", "finto", project=p1)
+assert wait_until(lambda: not engine.busy())
+real_write = config._write_json
+for cached in (True, False):
+    if not cached:
+        engine._cache.pop(kept)
+    config._write_json = lambda *_a, **_k: False
+    try:
+        assert engine.move_chat(kept, p2) is False
+    finally:
+        config._write_json = real_write
+    assert config.load_chat(kept)["project"] == p1
+    assert next(c for c in engine.chats() if c["id"] == kept)["project"] == p1
+    assert (engine._cache.get(kept) or {"project": p1})["project"] == p1
+assert engine.move_chat(kept, p2) and config.load_chat(kept)["project"] == p2
+engine.delete_chat(kept)
 engine.mail_available, engine.calendar_available = real_mail, real_cal
 start = engine.project_start(p1)
 assert not start["mail"] and not start["calendar"] and len(start["warnings"]) == 3
@@ -465,6 +489,14 @@ pasted.write_text("x")
 engine.chat(made)["messages"][0]["attachments_meta"].append(
     {"path": str(pasted), "name": "incollato.txt", "kind": "text"})
 assert len(engine.shared_items(made)) == 3 and engine.settings_from_chat(made)["paths"] == [docs, note]
+# una foto allegata dal disco passa al progetto, una incollata no
+photo, shot = os.path.join(base, "foto.png"), config.attachments_dir() / "incollata.png"
+for f in (photo, shot):
+    open(f, "wb").write(b"\x89PNG\r\n\x1a\n")
+    engine.chat(made)["messages"][0]["attachments_meta"].append(
+        {"path": str(f), "name": os.path.basename(f), "kind": "image"})
+assert engine.settings_from_chat(made)["paths"] == [docs, note, photo]
+assert len(engine.shared_items(made)) == 3
 
 
 # istruzioni lette a ogni risposta: anche nelle chat già presenti e spostate
@@ -1817,6 +1849,7 @@ START_JOB = {"name": "start_mail_job", "arguments": {
     "task": "salva le fatture", "query": "Fattura", "since": "2026-06-01", "before": "2026-07-01",
     "save_to": "Fatture"}}
 engine.change_requested.connect(_job_ok)
+fake.ps_ctx = engine._ctx_seen["finto"] = 16384     # con 8192 l'ultimo giro restava senza tool
 try:
     secrets_store.save_mail_password(FakeImap.USER, FakeImap.PASSWORD)
     engine.set_settings({**engine.settings, "mail_default": "m1", "mail_accounts": [
@@ -1940,6 +1973,29 @@ try:
     assert "continue_mail_job" not in str(payloads[n0]["tools"])
     engine.delete_chat(cj)
 
+    # annullata la prima parte, «continua» rifà anche quella: il resoconto
+    # diceva 20 file salvati e sul disco ce n'erano 12 (revisione 0.11, B2)
+    for p in job_dir.iterdir():
+        p.unlink()
+    fake.script = [[START_JOB], [_save(n) for n in order[:8]]]
+    engine.tool_activity.connect(_stop_at_2)
+    cj = engine.send(None, "salva le fatture", "finto", mail=True, tools="write",
+                     attachments=att)
+    assert wait_until(lambda: not engine.busy(), 20000)
+    engine.tool_activity.disconnect(_stop_at_2)
+    assert len(list(job_dir.iterdir())) == 8
+    assert engine.undo_answer(cj, 1) == {"failed": [], "in_trash": []}
+    assert not list(job_dir.iterdir())
+    r = config.load_chat(cj)["messages"][1]["mail_job"]
+    assert (r["done"], r["left"], r["new_files"]) == (0, 20, 0), r
+    fake.script = [[RESUME], [_save(n) for n in order[:8]], [_save(n) for n in order[8:16]],
+                   [_save(n) for n in order[16:]]]
+    engine.send(cj, "continua", "finto", mail=True, tools="write")
+    assert wait_until(lambda: not engine.busy(), 20000)
+    r = config.load_chat(cj)["messages"][-1]["mail_job"]
+    assert (r["done"], r["new_files"], len(list(job_dir.iterdir()))) == (20, 20, 20), r
+    engine.delete_chat(cj)
+
     # il modello risponde subito: si riprende, ma non all'infinito
     fake.script = [[START_JOB]]
     n0 = len(payloads)
@@ -1954,6 +2010,7 @@ try:
 finally:
     fake.script = []
     engine.change_requested.disconnect(_job_ok)
+    fake.ps_ctx = engine._ctx_seen["finto"] = 8192
     secrets_store._keyring, mail._Session._open = orig_keyring, orig_open
     imap.close()
 print("9l2. lavori su molte mail, a gruppi OK")

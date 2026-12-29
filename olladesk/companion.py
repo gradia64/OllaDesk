@@ -375,6 +375,16 @@ def chat_snapshot(engine, hub, chat_id: str) -> dict | None:
     return snap
 
 
+_REV_KEY = os.urandom(16)      # i percorsi non escono dal PC, neanche come impronta
+
+
+def _project_rev(start: dict) -> str:
+    """Cambia quando cambia ciò con cui nasce una chat del progetto."""
+    what = [[a.get("path"), a["kind"]] for a in start["attachments"]] + [
+        start[k] for k in ("tools", "mail", "mailbox", "calendar")]
+    return hashlib.blake2b(json.dumps(what).encode(), key=_REV_KEY, digest_size=12).hexdigest()
+
+
 def project_start(engine, project_id: str) -> dict | None:
     """Thread principale: con cosa nasce una chat del progetto, da mostrare
     prima di scrivere. Come in `render_chat`: solo i nomi, mai i percorsi."""
@@ -384,6 +394,7 @@ def project_start(engine, project_id: str) -> dict | None:
     s = engine.project_start(project_id)
     mailbox = engine.mailbox_name({"mail": True, "mail_account": s["mailbox"]}) if s["mail"] else ""
     return {"id": p["id"], "name": p["name"], "model": s["model"], "warnings": s["warnings"],
+            "rev": _project_rev(s),
             "shared": [{"name": a["name"].rstrip("/"), "dir": a["kind"] == "folder"}
                        for a in s["attachments"]],
             "tools": s["tools"], "tools_on": s["tools"] != "off",
@@ -427,8 +438,10 @@ def models_info(engine) -> dict:
 
 
 def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: bool,
-             attachments: list[dict] = (), web: bool = False, project: str = ""):
-    """Thread principale: invio dal telefono.
+             attachments: list[dict] = (), web: bool = False, project: str = "",
+             project_rev: str = ""):
+    """Thread principale: invio dal telefono. `project_rev`: le impostazioni del
+    progetto che la pagina mostrava; se intanto sono cambiate non si invia.
 
     Restituisce (200, chat_id, seq) oppure (stato HTTP, messaggio, None).
     `seq` precede gli eventi di questo invio: lo stream SSE li riceve tutti.
@@ -450,6 +463,9 @@ def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: boo
         # le scelte le legge il PC, non arrivano dalla pagina: dal telefono non
         # si può accendere niente che non sia nelle impostazioni del progetto
         s = engine.project_start(project)
+        if project_rev and project_rev != _project_rev(s):
+            return 409, _("Le impostazioni del progetto sono cambiate sul PC: controlla che cosa "
+                          "è condiviso e invia di nuovo."), None
         attachments = s["attachments"] + attachments
         start = {k: s[k] for k in ("tools", "mail", "mailbox", "calendar")}
     seq = hub.seq()
@@ -1042,12 +1058,16 @@ class _Handler(BaseHTTPRequestHandler):
             if project and not (isinstance(project, str) and re.fullmatch(_CHAT_ID, project)):
                 self._error(400, _("progetto non valido"))
                 return
+            rev = data.get("project_rev") or ""
+            if not isinstance(rev, str):
+                self._error(400, _("progetto non valido"))
+                return
             atts = self.ctx.uploads.take(ids)
             if atts is None:
                 self._error(400, _("allegato sconosciuto o scaduto: caricalo di nuovo"))
                 return
             ok, res = self._main(web_send, self.ctx.engine, self.ctx.hub, chat_id,
-                                 text.strip(), model, think, atts, web, project)
+                                 text.strip(), model, think, atts, web, project, rev)
             if not ok or res[0] != 200:
                 self.ctx.uploads.give_back(atts)
             if not ok:

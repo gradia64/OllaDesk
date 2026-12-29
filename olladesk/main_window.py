@@ -261,7 +261,7 @@ class MainWindow(QMainWindow):
         self.sidebar.chatRenamed.connect(self._rename_chat)
         self.sidebar.chatDeleted.connect(self._delete_chat)
         self.sidebar.chatArchived.connect(self._archive_chat)
-        self.sidebar.chatMoved.connect(self.engine.move_chat)
+        self.sidebar.chatMoved.connect(self._move_chat)
         self.sidebar.projectCreated.connect(self._create_project)
         self.sidebar.newChatInProject.connect(self._new_chat_in)
         self.sidebar.projectSettingsRequested.connect(self._project_settings)
@@ -706,7 +706,9 @@ class MainWindow(QMainWindow):
         self._sync_busy_ui()
         # ripristina il modello con cui era nata la conversazione
         model = chat.get("model")
-        if model and self.model_combo.isEnabled():
+        if model and not self.model_combo.isEnabled():
+            self._preferred_model = model     # quando arriva l'elenco, non quello di prima
+        elif model:
             idx = self.model_combo.findData(model)
             if idx >= 0:
                 self.model_combo.setCurrentIndex(idx)
@@ -735,7 +737,12 @@ class MainWindow(QMainWindow):
         if project is None:
             self._project_failed()
         elif chat_id:
-            self.engine.move_chat(chat_id, project)
+            self._move_chat(chat_id, project)
+
+    def _move_chat(self, chat_id: str, project_id: str) -> None:
+        if not self.engine.move_chat(chat_id, project_id):
+            QMessageBox.warning(self, _("Progetti"), _(
+                "La conversazione non è stata spostata: spazio esaurito o permessi mancanti?"))
 
     def _rename_project(self, project_id: str, name: str) -> None:
         if self.engine.rename_project(project_id, name):
@@ -1345,6 +1352,12 @@ class MainWindow(QMainWindow):
         self.engine.set_settings(self.settings)
         self._show_model_caps()   # ✉ e 📅 compaiono o spariscono con i loro account
         self._show_mail_accounts()
+        box = self.chat_area.mail_account_id()
+        if self._view_id is None and box and self.chat_area.mail_active() \
+                and mail_account.entry(self.settings, box) is None:
+            # la chat nuova aperta ora aveva una casella che non c'è più
+            self.chat_area.set_mail(False)
+            self.chat_area.add_system_note("⚠ " + _("la casella di posta non è più configurata"))
         if not s.get("app_update_check", True):
             self._set_app_update(None)   # controllo disattivato: via l'avviso
         self._apply_theme_now()

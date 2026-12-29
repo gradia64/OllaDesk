@@ -246,7 +246,9 @@ def event_preview(account: str, title: str, start, end, place: str, note: str,
         lines.append(_("⚠ C'è già un evento con questo titolo e questo inizio nel calendario "
                        "{name} ({reminder}).").format(
                            name=name, reminder=_reminder_line(e.reminders, e.odd_reminder)))
-    if unchecked and not twins:
+    if unchecked and twins:
+        lines.append(_("⚠ Non è stato possibile controllare tutti i calendari."))
+    elif unchecked:
         lines.append(_("⚠ Non è stato possibile controllare se c'è già un evento uguale."))
     if place:
         lines.append(_("Luogo: {place}").format(place=place))
@@ -324,7 +326,8 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
     used = [0]
     saved: dict[tuple, str] = {}      # evento → indirizzo del suo file
     # salvataggi senza risposta: chi riprova usa lo stesso file, così il
-    # server può dire «c'è già» invece di averne due
+    # server può dire «c'è già» invece di averne due. Solo se tutto è uguale: con un
+    # altro luogo o promemoria sul server resterebbe il primo, non quello confermato
     unsure: dict[tuple, tuple[str, str]] = {}
     # id → (etichetta, account, client, calendario, indirizzo); None se due
     # eventi diversi hanno lo stesso id
@@ -456,10 +459,12 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         out, unread = [], False
         for label, (_account, client, cal) in zip(labels(found), found):
             try:
-                got, _bad = client.events(cal, first - day, first + day, zone)
+                got, bad = client.events(cal, first - day, first + day, zone)
             except (CalendarError, OverflowError):
                 unread = True
                 continue
+            # uno illeggibile con lo stesso titolo, o senza titolo, può essere proprio quello
+            unread = unread or any(b.startswith("(") or b.casefold() == title.casefold() for b in bad)
             out += [(label, e) for e in got
                     if e.title.casefold() == title.casefold() and e.all_day != timed
                     and e.start.astimezone(UTC) == first.astimezone(UTC)
@@ -517,10 +522,13 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         key = (cal.url, title.lower(), start, end)
         if key in saved:
             raise ToolError("this event was already saved in this answer: do not add it again.")
-        uid, text = unsure.get(key, (uid, text))
+        same = (*key, place, note, reminder)
+        uid, text = unsure.get(same, (uid, text))
         # un doppione si segnala e non si blocca: decide l'utente (nella prova del
         # 2026-12-28 un evento rifatto per il promemoria è finito due volte)
         twins, unchecked = same_events(found, title, midnight, timed, client.new_url(cal, uid))
+        # un account senza password o che non risponde: anche lì può esserci
+        unchecked = unchecked or bool(errors)
         already = "" if not twins else (
             " An event with the same title and start was already there: " + "; ".join(
                 f"calendar {name}, reminder {reminder_text(e)}" for name, e in twins[:MAX_TWINS])
@@ -538,15 +546,15 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         try:
             client.add(cal, uid, text)
         except Uncertain as e:
-            unsure[key] = uid, text
+            unsure[same] = uid, text
             raise ToolError(f"{e}. Tell the user it is not certain. Before trying again call "
                             "list_events for that day: if the event is there, it was saved.") from None
         except AlreadyThere as e:
-            if key not in unsure:
+            if same not in unsure:
                 raise ToolError(str(e)) from None       # altrimenti l'ha salvato il primo tentativo
         except CalendarError as e:
             raise ToolError(str(e)) from None
-        unsure.pop(key, None)
+        unsure.pop(same, None)
         saved[key] = client.new_url(cal, uid)
         shown = Event(start, end, False, title) if timed else Event(
             midnight, midnight + dt.timedelta(days=(end - start).days + 1), True, title)

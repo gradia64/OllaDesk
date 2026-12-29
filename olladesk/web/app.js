@@ -173,6 +173,7 @@ let listTimer = null;
 let listProject = "";      // progetto aperto nell'elenco ("" = elenco principale)
 let listWanted = 0;        // aperture dell'elenco: vale solo l'ultima
 let projectOf = {};        // conversazione → progetto, per il pallino sulla cartella
+let projectRev = "";       // impostazioni del progetto mostrate nella chat nuova
 let chatProject = "";      // progetto della conversazione aperta: lì torna ‹
 
 const projectHash = (id) => (id ? "#/p/" + encodeURIComponent(id) : "");
@@ -976,6 +977,7 @@ async function showChat(id) {
     startPending(chat.state === "search" ? tr("🌐 Ricerca web in corso") : "");
   }
   updateComposer();
+  retryModels(chat.model);
   // chat appena creata da qui: gli avvisi dell'invio non sono nella copia
   const na = sentNew && sentNew.id === id ? sentNew.after : null;
   sentNew = null;
@@ -1000,6 +1002,7 @@ async function showNewChat(projectId) {
   activeHere = false;
   currentId = null;
   chatProject = project ? project.id : "";
+  projectRev = project ? project.rev : "";
   $("title").textContent = tr("Nuova conversazione");
   $("chat-model").textContent = project ? "📁 " + project.name : "";
   $("messages").replaceChildren();
@@ -1012,6 +1015,29 @@ async function showNewChat(projectId) {
   show("chat");
   updateComposer();
   $("input").focus();
+  retryModels(project && project.model);
+}
+
+// il PC può non avere ancora l'elenco (OllaDesk o Ollama appena avviati):
+// senza riprovare, Invia resterebbe spento fino alla riapertura della pagina
+function retryModels(preferred) {
+  const here = viewNow;
+  if (haveModels) return;
+  setTimeout(async () => {
+    if (here !== viewNow) return;
+    try { await loadModels(preferred); } catch (e) { /* si riprova */ }
+    if (here === viewNow) retryModels(preferred);
+  }, 4000);
+}
+
+// impostazioni del progetto cambiate sul PC con la chat nuova già aperta: si
+// mostra che cosa è condiviso adesso, poi si preme di nuovo Invia
+async function refreshProject(id, here) {
+  const project = await api("/api/projects/" + encodeURIComponent(id) + "/start").catch(() => null);
+  if (!project || here !== viewNow || project.rev === projectRev) return;
+  projectRev = project.rev;
+  for (const w of project.warnings) addNote("⚠ " + w);
+  renderShared(project);
 }
 
 async function send() {
@@ -1039,14 +1065,15 @@ async function send() {
     const wanted = levelWanted.get(model);
     // livello non salvato: l'avviso c'è già, e il testo resta da inviare
     if (wanted && !(await wanted.saved)) return;
-    const res = await post("/api/send", { chat_id: chatId, text, model, think, web, project, attachments: ids });
+    const res = await post("/api/send", { chat_id: chatId, text, model, think, web, project,
+      project_rev: chatId === null ? projectRev : "", attachments: ids });
     // quello che si è scritto intanto (anche in un'altra chat) non si tocca
     if ($("input").value.trim() === text) {
       $("input").value = "";
       autosize();
     }
     // il modello preso da un progetto non diventa quello delle altre chat
-    if (chatId !== null || !project) store("olladesk.model", model);
+    if (!project) store("olladesk.model", model);
     if (here !== viewNow) return;
     clearAtts();   // il PC li ha presi in carico
     if (chatId === null) {
@@ -1059,6 +1086,7 @@ async function send() {
   } catch (e) {
     if (e instanceof Unauthorized) { route(); return; }
     if (e.status === 404 && here === viewNow) { chatGone(); return; }
+    if (here === viewNow && e.status === 409 && chatId === null && project) await refreshProject(project, here);
     addNote(e.message, true);
   } finally {
     if (sendingIn === here) sendingIn = null;

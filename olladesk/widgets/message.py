@@ -202,6 +202,9 @@ class ChangeCard(QFrame):
             self.apply_btn.setText(_("Salva la bozza"))
         elif view.get("kind") == "attachment":
             self.apply_btn.setText(_("Salva l'allegato"))
+            self.rest_btn.setText(_("Consenti per gli altri allegati"))
+            self.rest_btn.setToolTip(_("Salva questo allegato e i prossimi di questa risposta senza "
+                                       "chiedere di nuovo. Per le modifiche ai file la conferma resta."))
         elif view.get("kind") == "event_delete":
             self.apply_btn.setText(_("Cancella l'evento"))
         elif view.get("kind") == "event":

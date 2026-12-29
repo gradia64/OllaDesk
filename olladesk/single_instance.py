@@ -7,7 +7,9 @@ programmate, le eseguirebbero due volte.
   processo finisce, anche per un crash: niente file rimasti da cancellare a
   mano. Il file resta sul disco, vuoto, e da solo non blocca niente.
 - **Richiamo**: chi apre OllaDesk una seconda volta scrive su un socket
-  locale alla copia aperta, che mostra la finestra, e poi esce.
+  locale alla copia aperta, che mostra la finestra, e poi esce. Il percorso
+  del socket è scritto nel file del lucchetto: un secondo avvio con un altro
+  XDG_RUNTIME_DIR (o senza) lo trova lo stesso.
 """
 from __future__ import annotations
 
@@ -16,11 +18,12 @@ import fcntl
 import hashlib
 import os
 import socket
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QTimer
 from PySide6.QtNetwork import QLocalServer
 
 from . import config
@@ -29,6 +32,8 @@ LOCK_NAME = "olladesk.lock"
 WAIT = 8.0            # secondi: la copia aperta può essere in chiusura, o appena partita
 REPLY_TIMEOUT = 2.0
 _MAX_REQUEST = 4096
+_TOKEN = "XDG_ACTIVATION_TOKEN"
+_TOKEN_MS = 3000      # il tempo di mostrare la finestra
 
 
 def _socket_path() -> Path:
@@ -46,6 +51,7 @@ class SingleInstance(QObject):
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
         self._fd: int | None = None
+        self._tmp: str | None = None
         self._server: QLocalServer | None = None
         self._on_show: Callable[[], bool] | None = None
 
@@ -70,12 +76,23 @@ class SingleInstance(QObject):
         if self._fd is None:
             return          # senza lucchetto il socket potrebbe essere di un'altra copia
         self._on_show = on_show
-        path = str(_socket_path())
-        QLocalServer.removeServer(path)      # rimasto da un crash: il lucchetto è nostro
         self._server = QLocalServer(self)
         self._server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self._server.newConnection.connect(self._on_connection)
-        self._server.listen(path)
+        for path in (_socket_path, lambda: config.config_dir() / "olladesk.sock", self._short_path):
+            try:
+                path = str(path())
+                QLocalServer.removeServer(path)      # rimasto da un crash: il lucchetto è nostro
+                if self._server.listen(path):        # no se il percorso è troppo lungo
+                    os.ftruncate(self._fd, 0)
+                    os.pwrite(self._fd, os.fsencode(path), 0)
+                    return
+            except OSError:
+                pass
+
+    def _short_path(self) -> Path:
+        self._tmp = tempfile.mkdtemp(prefix="olladesk-", dir="/tmp")     # solo dell'utente
+        return Path(self._tmp) / "s"
 
     def _on_connection(self) -> None:
         while self._server is not None and (conn := self._server.nextPendingConnection()):
@@ -91,10 +108,14 @@ class SingleInstance(QObject):
             return
         words = bytes(conn.readLine(_MAX_REQUEST).data()).decode("utf-8", "replace").split()
         if words[:1] == ["show"]:
+            os.environ.pop(_TOKEN, None)
             if len(words) > 1:
                 # Wayland: senza il permesso avuto da chi ha premuto l'icona, la
                 # finestra lampeggerebbe soltanto; Qt lo legge da qui
-                os.environ["XDG_ACTIVATION_TOKEN"] = words[1]
+                os.environ[_TOKEN] = words[1]
+                # poi si toglie: non deve arrivare ai programmi avviati da qui
+                QTimer.singleShot(_TOKEN_MS, lambda t=words[1]: os.environ.pop(_TOKEN, None)
+                                  if os.environ.get(_TOKEN) == t else None)
             if self._on_show is not None and self._on_show():
                 conn.write(b"ok\n")
                 conn.flush()
@@ -105,17 +126,28 @@ class SingleInstance(QObject):
         if self._server is not None:
             self._server.close()
             self._server = None
+        if self._tmp is not None:
+            try:
+                os.rmdir(self._tmp)
+            except OSError:
+                pass
+            self._tmp = None
         if self._fd is not None:
+            try:
+                os.ftruncate(self._fd, 0)
+            except OSError:
+                pass
             os.close(self._fd)
             self._fd = None
 
 
 def _ask_to_show() -> bool:
-    token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
+    token = os.environ.get(_TOKEN, "")
     try:
+        path = os.fsdecode((config.config_dir() / LOCK_NAME).read_bytes()[:200]) or str(_socket_path())
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(REPLY_TIMEOUT)
-            s.connect(str(_socket_path()))
+            s.connect(path)
             s.sendall(f"show {token}\n".encode())
             return s.recv(16).startswith(b"ok")
     except OSError:

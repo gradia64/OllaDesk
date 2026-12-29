@@ -556,6 +556,9 @@ def _title(e: _Component) -> str:
     return " ".join(e.text("SUMMARY", TITLE_CHARS).split()) or "(no title)"
 
 
+MAX_REPEAT = 10        # ripetizioni di un promemoria che si elencano
+
+
 def _reminders(e: _Component, zones: _Zones, start: dt.datetime, end: dt.datetime
                ) -> tuple[tuple[dt.datetime, ...], bool]:
     """(quando avvisa, ce n'è uno illeggibile) dai VALARM di un evento che va
@@ -577,6 +580,11 @@ def _reminders(e: _Component, zones: _Zones, start: dt.datetime, end: dt.datetim
                     at = (at.replace(tzinfo=None) + days).replace(tzinfo=at.tzinfo)
                 at = at.astimezone(UTC) + exact
             out.add(at.astimezone(UTC))
+            if a.get("REPEAT") and (times := int(a.get("REPEAT")[2])):     # si ripete ogni DURATION
+                days, exact = _duration(a.get("DURATION")[2])
+                odd = odd or times > MAX_REPEAT
+                out |= {at.astimezone(UTC) + n * (days + exact)
+                        for n in range(1, min(times, MAX_REPEAT) + 1)}
         except _BROKEN:         # anche senza TRIGGER
             odd = True
     return tuple(t.astimezone(zones.local) for t in sorted(out)), odd

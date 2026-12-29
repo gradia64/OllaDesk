@@ -68,8 +68,9 @@ class Shared:
     is_dir: bool
 
 
-def shared_from_chat(chat: dict | None) -> list[Shared]:
-    """Cartelle e file (non immagini) allegati nei messaggi della chat.
+def shared_from_chat(chat: dict | None, images: bool = False) -> list[Shared]:
+    """Cartelle e file allegati nei messaggi della chat; le immagini solo con
+    `images`: i tool non le leggono.
 
     Un percorso allegato più volte conta una volta; nomi uguali si
     distinguono con « (2)», « (3)»… Le voci che non esistono più si saltano,
@@ -88,7 +89,8 @@ def shared_from_chat(chat: dict | None) -> list[Shared]:
         if not isinstance(m, dict) or m.get("role") != "user":
             continue
         for att in m.get("attachments_meta") or []:
-            if not isinstance(att, dict) or att.get("kind") == "image" or not att.get("path"):
+            if not isinstance(att, dict) or not att.get("path") \
+                    or (att.get("kind") == "image" and not images):
                 continue
             try:
                 p = Path(att["path"]).resolve()
@@ -253,7 +255,8 @@ class _Files:
                 return "is a dependency or cache folder: not shared."
             if context._ignored(sub, dir_here, rules):
                 return "is excluded by .gitignore: not shared."
-            if last and not dir_here and i and context.is_backup(parts[i - 1], name):
+            # anche se la cartella condivisa è proprio quella delle copie
+            if last and not dir_here and context.is_backup(parts[i - 1] if i else s.path.name, name):
                 return "is a safety copy made by OllaDesk: not shared."
             if last and not dir_here and context._looks_secret(name):
                 return "looks like a credentials file: not shared."

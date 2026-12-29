@@ -751,9 +751,11 @@ class ChatEngine(QObject):
 
     # ---------------------------------------------------------- conversazioni
 
-    def _persist(self, chat: dict) -> None:
-        """Salva la conversazione (file dedicato + indice)."""
-        if not config.save_chat(chat):
+    def _persist(self, chat: dict) -> bool:
+        """Salva la conversazione (file dedicato + indice); False se non riesce,
+        con l'avviso all'utente."""
+        done = config.save_chat(chat)
+        if not done:
             self.notice.emit(
                 chat["id"],
                 # senza percorso: gli avvisi arrivano anche al telefono abbinato,
@@ -765,6 +767,7 @@ class ChatEngine(QObject):
         entry = config.index_entry(chat)
         self._chats = [e for e in self._chats if e["id"] != chat["id"]] + [entry]
         self.chats_changed.emit()
+        return done
 
     def rename_chat(self, chat_id: str, title: str) -> None:
         cached = self._cache.get(chat_id)
@@ -875,7 +878,7 @@ class ChatEngine(QObject):
         # il progetto non può contarci
         private = config.attachments_dir().resolve()
         return config.project_settings({
-            "paths": [str(s.path) for s in file_tools.shared_from_chat(chat)
+            "paths": [str(s.path) for s in file_tools.shared_from_chat(chat, images=True)
                       if private not in s.path.parents],
             "mail": bool(chat.get("mail")),
             "mail_account": chat_mail_account(chat),
@@ -928,25 +931,33 @@ class ChatEngine(QObject):
 
     def move_chat(self, chat_id: str, project_id: str) -> bool:
         """Mette una chat in un progetto, o fuori con "". Permessi, cartelle e
-        data della chat non cambiano."""
+        data della chat non cambiano. False se non si è potuto salvare: la chat
+        resta dov'era, anche in memoria."""
         if project_id and not any(p["id"] == project_id for p in self._projects):
             return False
-        self._set_project(chat_id, project_id)
+        cached = self._cache.get(chat_id)
+        before = cached.get("project") if cached is not None else None
+        done = self._set_project(chat_id, project_id)
+        if not done and cached is not None:
+            if before:
+                cached["project"] = before
+            else:
+                cached.pop("project", None)
+            config.save_chat(cached)      # se si era scritto solo il file e non l'indice
         self._chats = config.load_chats()
         self.chats_changed.emit()
-        return True
+        return done
 
-    def _set_project(self, chat_id: str, project_id: str) -> None:
+    def _set_project(self, chat_id: str, project_id: str) -> bool:
         cached = self._cache.get(chat_id)
         if cached is None:
-            config.set_chat_project(chat_id, project_id)
-            return
+            return config.set_chat_project(chat_id, project_id)
         # come per rename_chat: vale la copia in memoria
         if project_id:
             cached["project"] = project_id
         else:
             cached.pop("project", None)
-        self._persist(cached)
+        return self._persist(cached)
 
     def archive_idle(self, days: int, now: float | None = None) -> int:
         """Archivia le conversazioni senza messaggi da `days` giorni; quante."""
@@ -1258,7 +1269,10 @@ class ChatEngine(QObject):
         chat, msg, journal = found
         if self._later_overlap(chat, index, journal):
             return None
+        written = {op.get("label") for op in journal.ops
+                   if op["kind"] == "write" and op.get("copy") is None}
         failed = journal.undo(self._undo_roots(chat))
+        mail_jobs.undone(chat["messages"], written - {None, "", *failed})
         for rnd in msg.get("tool_rounds") or []:
             for c in rnd.get("calls") or []:
                 if c.get("name") in tools.WRITE_TOOL_NAMES and not c.get("error"):
@@ -1344,6 +1358,10 @@ class ChatEngine(QObject):
         if tools is not None:
             tools = _normalize_level(tools)   # il parametro copre il modulo tools
         level = tools if tools is not None else (chat_tools_level(saved) if saved else "off")
+        if saved is None and mail and mailbox and mail_account.entry(self.settings, mailbox) is None:
+            # casella tolta mentre la chat nuova era aperta: mai un'altra al suo posto
+            mail, mailbox = False, None
+            warnings.append(_("la casella di posta non è più configurata"))
         mail_on = (bool(mail) if mail is not None else bool(saved and saved.get("mail"))
                    ) and self.mail_available()
         calendar_on = (bool(calendar) if calendar is not None
@@ -2162,7 +2180,8 @@ class ChatEngine(QObject):
                 msg["notice"] = end_note   # solo per l'utente, mai al modello
             if report:
                 msg["mail_job"] = report   # numeri di OllaDesk, non del modello
-                mail_jobs.forget(chat["messages"], self._mail_box.job)
+                mail_jobs.forget(chat["messages"], self._mail_box.job,
+                                 (self._turn_mail or {}).get("address", ""))
             if rounds:
                 msg["tool_rounds"] = rounds
                 if self._turn_mail and mail_tools.used_mail(rounds):

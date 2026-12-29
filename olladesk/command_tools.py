@@ -171,6 +171,8 @@ class Runner:
         shell = shutil.which("bash") or "/bin/sh"
         token = secrets.token_hex(16)
         env = {**os.environ, **QUIET_ENV, RUN_ENV: token}
+        for k in ("XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"):    # sono per la finestra
+            env.pop(k, None)
         out = _Output(self.limit)
         start = time.monotonic()
         with self._lock:

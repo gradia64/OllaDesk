@@ -27,6 +27,7 @@ MAX_MAILS = 100          # mail di un lavoro
 MAX_TRIES = 2            # gruppi in cui una mail può restare a metà
 MAX_ERRORS = 3           # salvataggi falliti della stessa mail
 MAX_PLACES = 20       # cartelle nominate nel resoconto
+MAX_REST = 10            # allegati non salvati nominati al modello
 MAX_IDLE = 2             # gruppi di fila senza nessuna mail finita, poi ci si ferma
 MAX_TEXT = 60_000        # testo tenuto per controllare importi e date
 
@@ -35,7 +36,18 @@ FIELDS = ("supplier", "date", "amount", "number")
 REFUSED = "the user refused to save it"
 UNFINISHED = "not finished after two attempts"
 
-_NUMBER = re.compile(r"\d+(?:[.,' \u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?(?!\d)")
+_NUMBER = r"\d+(?:[.,' \u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?(?!\d)"
+_CURRENCIES = (("EUR", ("€", "euro", "eur")), ("USD", ("$", "usd")), ("GBP", ("£", "gbp")),
+               ("CHF", ("chf",)))
+_CUR = "(?:€|\\$|£|(?<![^\\W\\d_])(?:euro|eur|usd|gbp|chf)(?![^\\W\\d_]))"
+_GAP = "[ \u00a0\u202f]?"
+_MINUS = "-−–"
+# un importo nel testo: valuta prima o dopo, segno attaccato alla cifra o alla valuta
+_AMOUNT = re.compile(rf"(?P<s1>[{_MINUS}]?)(?:(?P<c1>{_CUR}){_GAP}(?P<s2>[{_MINUS}]?))?"
+                     rf"(?P<n>{_NUMBER})(?(c1)|(?:{_GAP}(?P<c2>{_CUR}))?)(?P<s3>[{_MINUS}](?!\w))?", re.I)
+_TIME = re.compile(r"(?<![\d.,])\d{1,2}:\d{2}(?::\d{2})?(?!\d)")
+_REFUND = re.compile(r"rimbors|storno|nota di credito|refund|credit note|rembours|note d.avoir|erstatt|"
+                     r"gutschrift|reembols|devoluci", re.I)
 _DAY = re.compile(r"(?<!\d)(\d{1,4})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)")
 _DAY_WORD = re.compile(r"(?<!\d)(\d{1,2})\.?(?:º|°)?\s+(?:de\s+)?([^\W\d_]{3,})\.?,?\s+(?:de\s+)?(\d{4})")
 _WORD_DAY = re.compile(r"([^\W\d_]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})")
@@ -44,6 +56,13 @@ _MONTHS = (("gen", "jan", "ene"), ("feb", "fév", "fev"), ("mar", "mär"), ("apr
            ("mag", "may", "mai"), ("giu", "jun", "juin"), ("lug", "jul", "juil"),
            ("ago", "aug", "aoû", "aou"), ("set", "sep"), ("ott", "oct", "okt"), ("nov",),
            ("dic", "dec", "déc", "dez"))
+
+
+_THERE = " (already there)"
+
+
+def _plain(saved: str) -> str:
+    return saved.removesuffix(_THERE)
 
 
 def cents(value: object) -> int | None:
@@ -61,15 +80,58 @@ def cents(value: object) -> int | None:
 
 
 def _currency(text: str) -> str:
-    found = next((c for c, names in (("EUR", ("€", "eur")), ("USD", ("$", "usd")),
-                                     ("GBP", ("£", "gbp")), ("CHF", ("chf",)))
-                  if any(n in text.lower() for n in names)), "")
+    found = next((c for c, names in _CURRENCIES if any(n in text.lower() for n in names)), "")
     return found or "without currency"
 
 
+def money(value: object) -> tuple[int | None, str]:
+    """(centesimi con il segno, valuta) dell'importo scritto dal modello."""
+    text = str(value)
+    amount = cents(text)
+    first = re.search(r"\d", text)
+    if amount is None or first is None:
+        return None, _currency(text)
+    minus = any(c in _MINUS for c in text[:first.start()]) or re.search(
+        rf"\d[{_MINUS}](?!\w)", text)
+    return (-amount if minus else amount), _currency(text)
+
+
+def _without_dates(text: str) -> str:
+    """Il testo senza date e ore: «20 marzo 2026» non è un importo di 20 euro."""
+    def words(m, month):
+        return " # " if _month(m[month]) else m[0]
+    text = _DAY.sub(" # ", text)
+    text = _DAY_WORD.sub(lambda m: words(m, 2), text)
+    text = _WORD_DAY.sub(lambda m: words(m, 1), text)
+    return _TIME.sub(" # ", text)
+
+
 def has_amount(value: object, text: str) -> bool:
-    wanted = cents(value)
-    return wanted is not None and any(cents(m[0]) == wanted for m in _NUMBER.finditer(text))
+    """L'importo c'è nel testo, con lo stesso segno e senza un'altra valuta:
+    «−15,00 €» registrato come 15 euro entrava nella somma con il segno sbagliato."""
+    wanted, currency = money(value)
+    if wanted is None:
+        return False
+    text = _without_dates(text)
+    refund = None
+    for m in _AMOUNT.finditer(text):
+        if cents(m["n"]) != abs(wanted):
+            continue
+        cur = _currency(m["c1"] or m["c2"] or "")
+        if cur != currency and _currency("") not in (cur, currency):
+            continue
+        # «10-15 €» e «Ordine-12» non sono importi negativi
+        before = text[m.start() - 1] if m.start() else " "
+        minus = bool(m["s1"] and not before.isalnum()) or bool(m["s2"])
+        if m["s3"]:
+            return True               # «15,00-»: meno alla tedesca o solo un trattino
+        if minus == (wanted < 0):
+            return True
+        if wanted < 0 and not minus:  # «Rimborso: 15,00 €» si registra anche con il meno
+            refund = bool(_REFUND.search(text)) if refund is None else refund
+            if refund:
+                return True
+    return False
 
 
 def _month(word: str) -> int:
@@ -116,7 +178,7 @@ class MailJob:
         new = 0
         for r in results:
             key = (folder, str(r["uid"]))
-            if key in self.items:
+            if key in self.items or self._elsewhere(folder, r):
                 continue
             if len(self.items) >= MAX_MAILS:
                 self.left_out += 1
@@ -131,11 +193,20 @@ class MailJob:
                 self._pick()
         return new
 
+    def _elsewhere(self, folder: str, r: dict) -> bool:
+        """La stessa mail già presa da un'altra cartella: in Gmail un'etichetta
+        dà un altro uid, e l'importo finirebbe due volte nella somma."""
+        def same(m):
+            return m.get("msgid"), m.get("date"), m.get("from"), m.get("subject")
+        return bool(r.get("msgid")) and any(
+            i["folder"] != folder and same(i["mail"]) == same(r) for i in self.items.values())
+
     @staticmethod
     def _item(folder: str, r: dict, save_to: str, subfolders: bool, extract: bool) -> dict:
         return {"mail": r, "folder": folder, "uid": str(r["uid"]), "state": TODO, "why": "",
                 "saved": [], "data": {}, "check": [], "marked": False, "tries": 0, "errors": 0,
-                "asked": False, "save_to": save_to, "subfolders": subfolders, "extract": extract,
+                "asked": False, "parts": {}, "asked_parts": False, "closed": False,
+                "save_to": save_to, "subfolders": subfolders, "extract": extract,
                 # arrivata senza intestazioni: dall'elenco non si capisce cos'è
                 "blank": not str(r.get("from") or "").strip() and r.get("date") in ("?", None),
                 "text": "\n".join((str(r.get("date", "")), str(r.get("subject", "")),
@@ -151,46 +222,61 @@ class MailJob:
             return None
         out = []
         for i in items:
-            r, open_ = i["mail"], i["state"] in (TODO, FAILED)
+            # dopo un annullamento una mail già salvata può tornare da fare
+            r, open_ = i["mail"], i["state"] in (TODO, FAILED) or bool(i["saved"])
             mail = {"uid": i["uid"], "date": str(r.get("date") or "")[:16],
                     "from": str(r.get("from") or "")[:200],
-                    "subject": str(r.get("subject") or "")[:200]}
+                    "subject": str(r.get("subject") or "")[:200],
+                    "msgid": str(r.get("msgid") or "")[:200]}
             if open_:        # delle altre non serve più
                 mail["snippet"] = str(r.get("snippet") or "")[:300]
                 mail["attachments"] = [str(a) for a in r.get("attachments") or []][:20]
             out.append({"mail": mail, **{k: i[k] for k in (
-                "folder", "state", "why", "check", "marked", "save_to", "subfolders", "extract")},
-                "saved": list(i["saved"]), "data": dict(i["data"])})
+                "folder", "state", "why", "check", "marked", "closed", "save_to", "subfolders",
+                "extract")},
+                "saved": list(i["saved"]), "parts": dict(i["parts"]), "data": dict(i["data"])})
         return {"tasks": list(self.tasks), "left_out": self.left_out, "items": out}
 
     @classmethod
     def load(cls, saved: object) -> MailJob | None:
-        """Il lavoro da `dump`. None se manca o è malformato (chat modificata
-        a mano): si ricomincia con una ricerca."""
+        """Il lavoro da `dump`, da riprendere. None se manca o è malformato (chat
+        modificata a mano): si ricomincia con una ricerca."""
+        job = cls._restore(saved)
+        if job is None:
+            return None
+        for i in job.items.values():     # una non riuscita si ritenta: chi scrive «continua» se l'aspetta
+            if i["state"] == FAILED:
+                i["state"], i["why"] = TODO, ""
+        return job if job.count(TODO) else None
+
+    @classmethod
+    def _restore(cls, saved: object) -> MailJob | None:
         job = cls()
         try:
             for s in saved["items"][:MAX_MAILS]:
                 r = s["mail"]
                 mail = {"uid": str(r["uid"]), "date": str(r["date"]), "from": str(r["from"]),
                         "subject": str(r["subject"]), "snippet": str(r.get("snippet") or ""),
+                        "msgid": str(r.get("msgid") or ""),
                         "attachments": [str(a) for a in r.get("attachments") or []]}
                 i = cls._item(str(s["folder"]), mail, str(s["save_to"]), s["subfolders"] is True,
                               s["extract"] is True)
                 if s["state"] not in (TODO, DONE, SKIPPED, FAILED):
                     return None
-                # una non riuscita si ritenta: chi scrive «continua» se l'aspetta
-                i["state"] = TODO if s["state"] == FAILED else s["state"]
+                i["state"] = s["state"]
                 i["why"] = "" if i["state"] == TODO else str(s["why"])
                 i["check"] = [c for c in s["check"] if c in FIELDS]
                 i["marked"] = s["marked"] is True
+                i["closed"] = s.get("closed") is True
                 i["saved"] = [str(x) for x in s["saved"]]
+                i["parts"] = {str(k): str(v) for k, v in (s.get("parts") or {}).items()}
                 i["data"] = {k: str(v) for k, v in s["data"].items() if k in FIELDS}
                 job.items[(i["folder"], i["uid"])] = i
             job.tasks = [str(t) for t in saved["tasks"]]
             job.left_out = int(saved["left_out"])
         except (KeyError, TypeError, ValueError, AttributeError):
             return None
-        return job if any(i["state"] == TODO for i in job.items.values()) else None
+        return job
 
     def take(self, other: MailJob) -> None:
         """Riprende il lavoro `other` (da `load`)."""
@@ -232,26 +318,75 @@ class MailJob:
             raise ValueError(f"this job saves in {base}/: start the path with it.")
         return path
 
+    @staticmethod
+    def part(item: dict, name: str) -> str:
+        """L'allegato della mail indicato da `name`, come sta nell'elenco."""
+        names = [str(n) for n in item["mail"].get("attachments") or []]
+        if name in names:
+            return name
+
+        def flat(n):
+            return " ".join(n.split()).casefold()
+        near = [n for n in names if flat(n) == flat(name)] if name.strip() else names
+        return near[0] if len(near) == 1 else name
+
+    @staticmethod
+    def missing(item: dict) -> list[str]:
+        """Gli allegati di cui non si sa ancora nulla: né salvati né rifiutati.
+        Fuori le firme digitali, che nessuno chiede di salvare."""
+        if not item["save_to"]:
+            return []
+        return [n for n in map(str, item["mail"].get("attachments") or [])
+                if n not in item["parts"] and not n.lower().endswith((".p7s", ".asc", ".sig"))]
+
     def _settle(self, item: dict) -> None:
-        """Finita quando c'è tutto ciò che il lavoro chiede."""
+        """Finita quando c'è tutto ciò che il lavoro chiede. Con più allegati il
+        primo non basta: o ci sono tutti, o il modello dice che gli altri non
+        servono (`closed`)."""
         if item["state"] in (SKIPPED, FAILED) and not item["saved"]:
             return
-        saved = bool(item["saved"]) or not item["save_to"]
+        saved = not item["save_to"] or (bool(item["saved"])
+                                        and (item["closed"] or not self.missing(item)))
         marked = item["marked"] or (item["save_to"] and not item["extract"])
         item["state"] = DONE if saved and marked else TODO
 
-    def saved(self, item: dict, label: str, already: bool = False) -> None:
-        item["saved"].append(label + (" (already there)" if already else ""))
+    def saved(self, item: dict, label: str, already: bool = False, name: str = "") -> None:
+        item["parts"][self.part(item, name)] = label
+        # lo stesso allegato chiesto due volte non è un file in più
+        if label not in map(_plain, item["saved"]):
+            # scritto poco fa da questo lavoro per un'altra mail: non «c'era già»
+            already = already and not any(label in i["saved"] for i in self.items.values())
+            item["saved"].append(label + (_THERE if already else ""))
         self._settle(item)
 
-    def refused(self, item: dict) -> None:
-        if not item["saved"]:
+    def refused(self, item: dict, name: str = "") -> None:
+        item["parts"][self.part(item, name)] = ""
+        if item["saved"]:
+            self._settle(item)
+        elif not self.missing(item):
             item["state"], item["why"] = SKIPPED, REFUSED
 
     def save_failed(self, item: dict, why: str) -> None:
         item["errors"] += 1
-        if item["errors"] >= MAX_ERRORS and not item["saved"]:
+        if item["errors"] >= MAX_ERRORS and item["state"] == TODO:
             item["state"], item["why"] = FAILED, why
+
+    def undone(self, labels: set[str]) -> bool:
+        """I file `labels` sono stati tolti da «Annulla le modifiche»: le loro
+        mail tornano da fare. True se qualcosa è cambiato."""
+        changed = False
+        for i in self.items.values():
+            keep = [x for x in i["saved"] if _plain(x) not in labels]
+            if len(keep) == len(i["saved"]):
+                continue
+            changed, i["saved"] = True, keep
+            i["parts"] = {n: x for n, x in i["parts"].items() if x not in labels}
+            i["closed"] = False
+            if i["state"] == DONE:
+                i["state"], i["why"] = TODO, ""
+                if keep:
+                    self._settle(i)
+        return changed
 
     def mark(self, item: dict, entry: dict) -> str:
         """Ciò che il modello dichiara di una mail; la riga di risposta."""
@@ -260,7 +395,15 @@ class MailJob:
         why = " ".join(str(entry.get("reason") or "").split())[:200]
         if status == SKIPPED:
             if item["saved"]:
-                return f"uid {uid}: already saved, it stays done."
+                if item["extract"] and not item["marked"]:
+                    if not why:
+                        return (f"uid {uid}: NOT recorded, a file was already saved: give supplier, "
+                                "date and amount, or the reason why they are missing.")
+                    # restava da fare, e dopo due tentativi risultava non riuscita
+                    item["marked"], item["why"] = True, why
+                item["closed"] = True
+                self._settle(item)
+                return f"uid {uid}: something was already saved, so it is done and not skipped."
             if not why:
                 return f"uid {uid}: NOT recorded, give the reason for skipping it."
             if item["blank"]:
@@ -290,7 +433,15 @@ class MailJob:
         item["data"], item["check"], item["marked"] = data, bad, True
         item["why"] = why
         item["state"] = TODO
+        rest = self.missing(item) if item["saved"] else []
+        if rest and (entry.get("rest_not_needed") is True or item["asked_parts"]):
+            item["closed"] = True
         self._settle(item)
+        if rest and not item["closed"]:
+            item["asked_parts"] = True
+            return (f"uid {uid}: data recorded, but these attachments of the message were not "
+                    f"saved: {'; '.join(rest[:MAX_REST])}. Save the ones the user asked for. If the "
+                    "user did not ask for them, mark it again with rest_not_needed true.")
         if item["state"] != DONE:
             return (f"uid {uid}: data recorded, but no attachment was saved yet: call "
                     "save_mail_attachment, or mark it skipped with the reason.")
@@ -334,11 +485,11 @@ class MailJob:
         for i in list(self.items.values()):
             amount = i["data"].get("amount")
             asked = i["extract"] or not i["save_to"]
-            value = (cents(amount) if asked and i["state"] == DONE
-                     and "amount" not in i["check"] else None)
+            if not asked or i["state"] != DONE or "amount" in i["check"]:
+                continue
+            value, currency = money(amount)
             if value is not None:
-                sign = -1 if re.match(r"\W*-", amount) else 1
-                out.setdefault(_currency(amount), []).append(sign * value)
+                out.setdefault(currency, []).append(value)
         return out
 
     def sums(self) -> str:
@@ -347,21 +498,25 @@ class MailJob:
 
     def file_counts(self) -> tuple[int, int]:
         """I file scritti ora e quelli che c'erano già: con il solo «32 done» il
-        modello diceva «32 salvati» e quelli nuovi erano 6 (2026-12-29)."""
-        saved = [s for i in list(self.items.values()) for s in list(i["saved"])]
-        old = sum(s.endswith(" (already there)") for s in saved)
+        modello diceva «32 salvati» e quelli nuovi erano 6 (2026-12-29). Un file
+        uguale in due mail è uno solo."""
+        saved = {s for i in list(self.items.values()) for s in list(i["saved"])}
+        old = sum(s.endswith(_THERE) for s in saved)
         return len(saved) - old, old
 
     def old_folders(self) -> list[list]:
         """[cartella, file] per i file già presenti, dalla cartella con più file:
         il modello dice quanti sono ma non dove (prova del 2026-12-29)."""
         count: dict[str, int] = {}
-        for i in self.items.values():
-            for s in i["saved"]:
-                if s.endswith(" (already there)"):
-                    folder = s.removesuffix(" (already there)").rpartition("/")[0]
-                    count[folder] = count.get(folder, 0) + 1
+        for s in {s for i in self.items.values() for s in i["saved"]}:
+            if s.endswith(_THERE):
+                folder = _plain(s).rpartition("/")[0]
+                count[folder] = count.get(folder, 0) + 1
         return [[f, n] for f, n in sorted(count.items(), key=lambda x: (-x[1], x[0].lower()))]
+
+    def rest(self) -> list[str]:
+        """Allegati delle mail salvate che il modello ha lasciato fuori."""
+        return [n[:80] for i in self.items.values() if i["saved"] for n in self.missing(i)]
 
     def files(self) -> str:
         new, old = self.file_counts()
@@ -402,31 +557,49 @@ class MailJob:
                          "why": i["why"], "check": list(i["check"])})
         return {"total": len(items), "done": self.count(DONE), "skipped": self.count(SKIPPED),
                 "failed": self.count(FAILED), "left": self.count(TODO), "new_files": new,
-                "old_files": old, "old_folders": self.old_folders(), "left_out": self.left_out,
+                "old_files": old, "rest": self.rest(), "old_folders": self.old_folders(), "left_out": self.left_out,
                 "sums": [[cur, sum(v), len(v)] for cur, v in self.amounts().items()],
                 "rows": rows, "resume": self.dump()}
 
 
 def pending(messages: list[dict], address: str) -> MailJob | None:
-    """L'ultimo lavoro interrotto della conversazione, se è di questa casella:
-    in un'altra gli stessi uid sono mail diverse."""
+    """L'ultimo lavoro interrotto della conversazione in questa casella: in
+    un'altra gli stessi uid sono mail diverse."""
     for m in reversed(messages):
         saved = _resume_of(m)
-        if saved is not None:
-            return MailJob.load(saved) if saved.get("mailbox") == address else None
+        if saved is not None and saved.get("mailbox") == address:
+            return MailJob.load(saved)
     return None
 
 
-def forget(messages: list[dict], job: MailJob) -> None:
-    """Il lavoro nuovo comprende mail di uno interrotto prima: la lista
-    vecchia non serve più e «continua» non deve riprenderla."""
+def forget(messages: list[dict], job: MailJob, address: str) -> None:
+    """Le mail del lavoro nuovo escono dalle liste interrotte prima nella stessa
+    casella: «continua» non deve rifarle. Le altre restano da riprendere."""
     for m in messages:
         saved = _resume_of(m)
-        if saved is None:
+        if saved is None or saved.get("mailbox") != address:
             continue
         old = MailJob.load(saved)
-        if old is None or old.items.keys() & job.items.keys():
-            m["mail_job"]["resume"] = None
+        if old is not None and not old.items.keys() & job.items.keys():
+            continue
+        left = [] if old is None else [
+            s for s in saved["items"] if (str(s["folder"]), str(s["mail"]["uid"])) not in job.items]
+        m["mail_job"]["resume"] = {**saved, "items": left} if any(
+            s["state"] in (TODO, FAILED) for s in left) else None
+
+
+def undone(messages: list[dict], labels: set[str]) -> None:
+    """Dopo «Annulla le modifiche» i file tolti (`labels`) sono di nuovo da
+    salvare: altrimenti «continua» li contava ancora come salvati."""
+    for m in messages:
+        saved = _resume_of(m)
+        job = MailJob._restore(saved) if saved is not None else None
+        if job is None or not job.undone(labels):
+            continue
+        report = job.report()
+        if report["resume"] is not None:
+            report["resume"]["mailbox"] = saved.get("mailbox")
+        m["mail_job"] = report
 
 
 def _resume_of(m: dict) -> dict | None:
@@ -478,6 +651,10 @@ def report_view(report: object) -> dict | None:
         if report.get("old_folders"):       # manca nei resoconti salvati prima
             text += "\n" + _("Dove sono i file già presenti: {folders}").format(
                 folders=_places(report["old_folders"]))
+        if rest := report.get("rest"):
+            text += "\n" + _("Allegati non salvati nelle mail con più allegati: {n} ({names})").format(
+                n=len(rest), names=", ".join(map(str, rest[:MAX_REST]))
+                + (", …" if len(rest) > MAX_REST else ""))
         if report["sums"]:
             text += "\n" + _("Somma degli importi letti: {sums}").format(sums="; ".join(
                 _("{amount} (mail: {n})").format(amount=_money(int(a), str(cur)), n=n)
