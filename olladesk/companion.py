@@ -74,6 +74,7 @@ STATIC = {
 
 _CHAT_ID = config.CHAT_ID_PATTERN
 _CHAT_URL_RE = re.compile(rf"^/api/chats/({_CHAT_ID})$")
+_PROJECT_START_URL_RE = re.compile(rf"^/api/projects/({_CHAT_ID})/start$")
 _EVENTS_URL_RE = re.compile(rf"^/api/chats/({_CHAT_ID})/events$")
 
 # colori del Markdown reso: il foglio di stile della pagina li ridefinisce
@@ -374,6 +375,21 @@ def chat_snapshot(engine, hub, chat_id: str) -> dict | None:
     return snap
 
 
+def project_start(engine, project_id: str) -> dict | None:
+    """Thread principale: con cosa nasce una chat del progetto, da mostrare
+    prima di scrivere. Come in `render_chat`: solo i nomi, mai i percorsi."""
+    p = next((p for p in engine.projects() if p["id"] == project_id), None)
+    if p is None:
+        return None
+    s = engine.project_start(project_id)
+    mailbox = engine.mailbox_name({"mail": True, "mail_account": s["mailbox"]}) if s["mail"] else ""
+    return {"id": p["id"], "name": p["name"], "model": s["model"], "warnings": s["warnings"],
+            "shared": [{"name": a["name"].rstrip("/"), "dir": a["kind"] == "folder"}
+                       for a in s["attachments"]],
+            "tools": s["tools"], "tools_on": s["tools"] != "off",
+            "mail_on": s["mail"], "mailbox": mailbox, "calendar_on": s["calendar"]}
+
+
 def _task_info(t: dict | None) -> dict | None:
     """Stato di scarica/elimina per il telefono (solo i campi mostrati)."""
     if not t:
@@ -429,9 +445,16 @@ def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: boo
     # vecchio id (le chat nuove arrivano con chat_id nullo)
     if chat_id is not None and chat_id not in {c["id"] for c in engine.chats()}:
         return 404, _("conversazione inesistente: è stata eliminata sul PC?"), None
+    attachments, start = list(attachments), {}
+    if chat_id is None and any(p["id"] == project for p in engine.projects()):
+        # le scelte le legge il PC, non arrivano dalla pagina: dal telefono non
+        # si può accendere niente che non sia nelle impostazioni del progetto
+        s = engine.project_start(project)
+        attachments = s["attachments"] + attachments
+        start = {k: s[k] for k in ("tools", "mail", "mailbox", "calendar")}
     seq = hub.seq()
     cid = engine.send(chat_id or engine.new_chat_id(), text, model, think=think,
-                      attachments=list(attachments), web=web, project=project)
+                      attachments=attachments, web=web, project=project, **start)
     if cid is None:
         return busy
     return 200, cid, seq
@@ -920,6 +943,18 @@ class _Handler(BaseHTTPRequestHandler):
                 self._error(404, _("conversazione inesistente"))
                 return
             self._json(200, render_chat(chat))
+            return
+        m = _PROJECT_START_URL_RE.match(path)
+        if m:
+            if not self._authed():
+                return
+            ok, start = self._main(project_start, self.ctx.engine, m.group(1))
+            if not ok:
+                return
+            if start is None:
+                self._error(404, _("progetto non valido"))
+                return
+            self._json(200, start)
             return
         self._error(404, _("risorsa inesistente"))
 

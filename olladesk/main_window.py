@@ -630,11 +630,7 @@ class MainWindow(QMainWindow):
         sue impostazioni, e prima di inviare si può cambiare tutto."""
         self._new_chat()
         start = self.engine.project_start(project_id)
-        self._project_warnings = list(start["warnings"])
-        host = self.settings.get("host", "")
-        for on, module in ((start["mail"], mail_account), (start["calendar"], calendar_account)):
-            if on and (note := module.remote_ollama_note(host)):
-                self._project_warnings.append(note.removeprefix("⚠").strip())
+        self._project_warnings = start["warnings"]
         self._set_new_project(project_id)
         if start["model"]:
             # se l'elenco dei modelli non c'è ancora si sceglie quando arriva

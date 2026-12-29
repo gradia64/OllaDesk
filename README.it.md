@@ -85,7 +85,8 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   loro. Le istruzioni scritte lì valgono in tutte le chat del progetto. La ricerca web
   non c'è mai. Le chat di un progetto non si leggono tra loro, e spostarne una non
   ne cambia i permessi né le cartelle. Sul telefono i progetti stanno in cima
-  all'elenco: ＋ dentro un progetto crea lì la chat, il resto si fa dal PC.
+  all'elenco: ＋ dentro un progetto crea lì la chat con le stesse impostazioni,
+  che si vedono prima di scrivere; il resto si fa dal PC.
 - **Archivio delle conversazioni** (tasto destro → «Archivia»): la chat esce
   dall'elenco senza essere eliminata e si ritrova con «🗄 N» accanto al campo
   di ricerca, in cima alla barra laterale, da cui si apre o si ripristina. Scrivere un

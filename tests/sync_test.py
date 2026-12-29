@@ -421,7 +421,57 @@ assert paths() == [docs] and area.tools_level() == "read"      # la chat nuova a
 win.sidebar.projectSettingsRequested.emit(pid)
 assert len(shown) == 3 and shown[-1].settings() == engine.project_settings(pid)
 mw.ProjectSettingsDialog = real_dialog
+
+# dal telefono: la chat nuova nasce con le scelte del progetto, lette dal PC
+real_mail, engine.mail_available = engine.mail_available, lambda: True
+real_boxes = engine.settings.get("mail_accounts")
+engine.settings["mail_accounts"] = [
+    {"id": i, "name": n, "address": f"{i}@example.org", "host": "imap.example.org"}
+    for i, n in (("mb1", "Casa"), ("mb2", "Lavoro"))]
+engine.set_project_settings(pid, {**conf, "mail": True, "mail_account": "mb2"})
+url = f"/api/projects/{pid}/start"
+st, start = h.get_json(url, TOKEN)
+assert st == 200 and start["shared"] == [{"name": "Fatture", "dir": True}], start
+assert (start["tools"], start["tools_on"], start["mail_on"], start["mailbox"], start["model"]) == (
+    "write", True, True, "Lavoro", "finto")
+assert len(start["warnings"]) == 1 and "Fatture-sparita" in start["warnings"][0]
+assert os.path.dirname(docs) not in repr(start)              # solo nomi, mai percorsi del PC
+assert h.get_json(url, None)[0] == 401
+assert h.get_json("/api/projects/nessuno/start", TOKEN)[0] == 404
+
+
+def from_phone(**k):
+    st, res = h.post_json("/api/send", {"text": "dal telefono", "model": "finto", **k}, TOKEN)
+    assert st == 200 and wait_until(lambda: not engine.busy()), res
+    return config.load_chat(res["chat_id"])
+
+
+# la pagina non può accendere altro: i campi in più non contano
+c = from_phone(project=pid, tools="full", calendar=True, mail_account="mb1")
+assert (c["project"], c["tools"], c["mail"], c["mail_account"]) == (pid, "write", True, "mb2"), c
+assert [s["path"] for s in engine.shared_items(c["id"])] == [docs] and not c.get("calendar")
+seen = h.get_json(f"/api/chats/{c['id']}", TOKEN)[1]
+assert seen["shared"] == start["shared"] and seen["mailbox"] == "Lavoro" and seen["tools_on"]
+# una chat che c'è già non cambia, e fuori dal progetto si nasce come sempre
+engine.set_project_settings(pid, {"tools": "off"})
+again = from_phone(project=pid, chat_id=c["id"])
+assert again["tools"] == "write" and again["mail"] is True
+engine.set_project_settings(pid, conf)
+plain = from_phone()
+assert not plain.get("tools") and not plain.get("mail") and engine.shared_items(plain["id"]) == []
+# Ollama su un altro computer: con la posta accesa dal progetto si dice prima
+engine.set_project_settings(pid, {"mail": True, "mail_account": "mb1"})
+host, engine.settings["host"] = engine.settings["host"], "http://192.168.1.50:11434"
+warn = h.get_json(url, TOKEN)[1]["warnings"]
+engine.settings["host"] = host
+assert len(warn) == 1 and "192.168.1.50" in warn[0] and not warn[0].startswith("⚠"), warn
+engine.mail_available = real_mail
+if real_boxes is None:
+    engine.settings.pop("mail_accounts", None)
+else:
+    engine.settings["mail_accounts"] = real_boxes
 engine.delete_project(pid)
+assert from_phone(project=pid).get("project", "") == ""       # eliminato intanto: elenco generale
 win._open_chat("chat_a")
 print("6c. impostazioni del progetto: chat nuova pronta, finestra, nessun passaggio ad altre chat OK")
 

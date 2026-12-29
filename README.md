@@ -80,7 +80,8 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   changeable before sending; existing chats keep their own. The instructions written
   there apply to all the chats of the project. Web search is never among them. The chats of a project do not read each other, and moving one changes
   neither its permissions nor its folders. On the phone the projects are at the
-  top of the list: ＋ inside a project starts a chat in it, the rest is done on the PC.
+  top of the list: ＋ inside a project starts a
+  chat in it with the same settings, shown before you write; the rest is done on the PC.
 - **Conversation archive** (right-click → "Archive"): the chat leaves the
   list without being deleted and is found again via "🗄 N" next to the
   search field, at the top of the sidebar, from which it can be opened or restored. Writing a

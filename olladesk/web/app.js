@@ -913,9 +913,12 @@ function renderShared(chat) {
   const items = (chat && chat.shared) || [];
   const mail = Boolean(chat && chat.mail_on);
   const cal = Boolean(chat && chat.calendar_on);
-  if (!items.length && !mail && !cal) { box.replaceChildren(); box.hidden = true; return; }
-  const head = el("span", "", tr("Condivisi in questa chat:"));
+  // chat nuova di un progetto: si vede anche il livello, prima di inviare
+  const level = chat && { read: tr("Solo lettura"), write: tr("Scrivere file") }[chat.tools];
+  if (!items.length && !mail && !cal && !level) { box.replaceChildren(); box.hidden = true; return; }
+  const head = el("span", "", chat.warnings ? tr("Dal progetto:") : tr("Condivisi in questa chat:"));
   const chips = items.map((s) => el("span", "chip", (s.dir ? "📁 " : "📄 ") + s.name + (s.dir ? "/" : "")));
+  if (level) chips.push(el("span", "chip", "🔧 " + level));
   if (mail) {
     // ✉ acceso sul PC: la posta non dipende dai 🔧, il chip non si attenua
     const box = chat.mailbox || "";
@@ -984,9 +987,15 @@ async function showNewChat(projectId) {
   closeStream();
   clearAtts();
   const here = viewNow;
-  const [data] = await Promise.all([projectId ? api("/api/chats") : null, loadModels(null)]);
+  // progetto eliminato intanto: la chat nasce nell'elenco generale
+  const start = projectId
+    ? api("/api/projects/" + encodeURIComponent(projectId) + "/start").catch((e) => {
+      if (e.status === 404) return null;
+      throw e;
+    })
+    : null;
+  const [project] = await Promise.all([start, loadModels(null)]);
   if (here !== viewNow) return;
-  const project = data && data.projects.find((p) => p.id === projectId);
   viewNow++;
   activeHere = false;
   currentId = null;
@@ -994,7 +1003,12 @@ async function showNewChat(projectId) {
   $("title").textContent = tr("Nuova conversazione");
   $("chat-model").textContent = project ? "📁 " + project.name : "";
   $("messages").replaceChildren();
-  renderShared(null);
+  for (const w of project ? project.warnings : []) addNote("⚠ " + w);
+  if (project && [...$("model").options].some((o) => o.value === project.model)) {
+    $("model").value = project.model;
+    renderLevels();
+  }
+  renderShared(project);
   show("chat");
   updateComposer();
   $("input").focus();
@@ -1031,7 +1045,8 @@ async function send() {
       $("input").value = "";
       autosize();
     }
-    store("olladesk.model", model);
+    // il modello preso da un progetto non diventa quello delle altre chat
+    if (chatId !== null || !project) store("olladesk.model", model);
     if (here !== viewNow) return;
     clearAtts();   // il PC li ha presi in carico
     if (chatId === null) {

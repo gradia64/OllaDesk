@@ -913,6 +913,11 @@ class ChatEngine(QObject):
         if calendar and not self.calendar_available():
             calendar = False
             warnings.append(_("il calendario non è più configurato"))
+        # nessuno accende ✉ o 📅 a mano: l'avviso di Ollama remoto va dato qui
+        host = self.settings.get("host", "")
+        for on, module in ((mail, mail_account), (calendar, calendar_account)):
+            if on and (note := module.remote_ollama_note(host)):
+                warnings.append(note.removeprefix("⚠").strip())
         model, known = s["model"], self.chat_model_names()
         if model and known and model not in known:      # senza elenco non si sa
             warnings.append(_("il modello {model} non è installato").format(model=model))
