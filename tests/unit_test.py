@@ -954,6 +954,87 @@ def test_shorten_mail_list():
     assert mail.clean("a\u034f\u00adb\u2060c") == "abc"
 
 
+def test_mail_list_compact():
+    """L1 (0.11): nomi degli allegati nell'elenco, che resta corto con molte mail."""
+    from olladesk import mail, mail_tools
+
+    def row(n, **kw):
+        return {"uid": str(100 - n), "date": f"2026-{12 - n // 28:02d}-{28 - n % 28:02d} 10:00",
+                "from": f"Negozio {n} <n{n}@x.example>", "subject": f"Fattura {n}",
+                "snippet": f"Totale {n},00 € " + "x" * 110, **kw}
+
+    # elenco corto: anteprima anche con gli allegati
+    out = mail_tools.format_results("P", [row(0, attachments=["a b.pdf", "c.xml"])], 1)
+    assert "uid 100 · attachments: a b.pdf; c.xml · Totale 0,00 €" in out, out
+    assert "without opening its message" in out
+    # lungo: l'anteprima resta solo dove l'importo non sta in un allegato
+    rows = [row(n, **({} if n % 5 == 0 else {"attachments": [f"f{n}.pdf"]})) for n in range(50)]
+    out = mail_tools.format_results("P", rows, 50)
+    assert "50 messages" in out and "NOT complete" not in out and len(out) < 9000, len(out)
+    assert "attachments: f1.pdf\n" in out and "Totale 5,00 €" in out and "Totale 6,00 €" not in out
+    assert len(mail_tools.listed_uids(out)) == 50
+    # tanti nomi, immagini del testo, messaggi letti solo all'inizio
+    out = mail_tools.format_results("P", [row(0, attachments=[f"{i}.pdf" for i in range(7)]),
+                                          row(1, images=2), row(2, partial=True)], 3)
+    assert "4.pdf; and 2 more, see read_mail" in out and "5.pdf" not in out
+    assert "2 images in the text, names in read_mail · Totale 1,00" in out
+    assert "it may have other attachments" in out
+    # oltre lo spazio: mancano le più vecchie, detto con la data da cui riprendere
+    big = [row(n, attachments=["n" * 190 + f"{i}.pdf" for i in range(5)]) for n in range(50)]
+    out = mail_tools.format_results("P", big, 50)
+    left = len(mail_tools.listed_uids(out))
+    assert 5 < left < 50 and len(out) <= mail_tools.MAX_RESULT_CHARS
+    assert out.endswith(mail_tools.MAIL_DATA_CLOSE) and "[…" not in out
+    day = big[left - 1]["date"][:10]
+    assert f"50 messages match, only the newest {left} were returned" in out
+    assert f"before={mail_tools.dt.date.fromisoformat(day) + mail_tools.dt.timedelta(days=1)}" in out
+
+    # filtri scritti dentro la query
+    f = mail_tools.query_filters
+    assert f("fattura since:2026-01-01", True) == ("fattura", {"since": "2026-01-01"})
+    assert f("since:2026/1/5 before:2026-02-01 x", False) == (
+        "x", {"since": "2026-01-05", "before": "2026-02-01"})
+    assert f("fattura  after:2026/01/01 OR before:2026/02/01", True) == (
+        "fattura  after:2026/01/01 OR before:2026/02/01", {})      # sintassi di Gmail
+    assert f("unread_only", True) == ("", {"unread_only": True})
+    assert f("not-since:2026-01-01 since:ieri", True)[1] == {}
+
+    # sul server: i link non riempiono l'anteprima, lo scaricamento va a gruppi
+    srv = _mail_server()
+    from email.message import EmailMessage
+    for n in range(6):
+        m = EmailMessage()
+        m["From"], m["Subject"] = "Shop <s@shop.example>", f"Ricevuta {n}"
+        m["Date"] = f"Thu, {n + 1:02d} Oct 2026 10:00:00 +0000"
+        m.set_content(f"Vedi https://shop.example/{'k' * 200} Pagato {n},50 €")
+        m.add_attachment(b"%PDF " + b"0" * 3000, maintype="application", subtype="pdf",
+                         filename=f"r{n}.pdf")
+        srv.add(bytes(m))
+    old = mail.FETCH_BATCH, mail.FETCH_TOTAL, mail.PARTIAL_TEXT
+    _reg, box, call = _mail_tools(srv)
+    try:
+        mail.FETCH_BATCH = 11_000                      # due mail per comando
+        srv.commands.clear()
+        out, err = call("search_mail", query="Ricevuta since:2026-10-02", limit=50)
+        assert not err and "5 messages" in out and "shop.example/k" not in out, out
+        assert "attachments: r5.pdf · Vedi Pagato 5,50 €" in out, out
+        assert sum("BODY.PEEK[]" in c for c in srv.commands) == 3, srv.commands
+        # oltre il totale le più vecchie si leggono solo all'inizio, e si dice
+        box.shown.clear()
+        mail.FETCH_TOTAL, mail.PARTIAL_TEXT = 11_000, 600
+        out, err = call("search_mail", query="Ricevuta", limit=50)
+        assert not err and "6 messages" in out, out
+        assert out.count("it may have other attachments") == 4, out
+        # un anno come parola non trova nulla: il risultato lo spiega
+        out, err = call("search_mail", query="Ricevuta 2031")
+        assert "No messages found" in out and "use since and before" in out, out
+        assert not srv.written()
+    finally:
+        mail.FETCH_BATCH, mail.FETCH_TOTAL, mail.PARTIAL_TEXT = old
+        box.close()
+        srv.close()
+
+
 def test_fit_tool_results():
     from olladesk import mail_tools
     from olladesk.engine import (_CUT_HINT, _DROPPED_NOTE, _UNDONE_NOTE, _request_cost,
@@ -5036,7 +5117,8 @@ def test_mail_tools_read_only_gmail():
         # stessa data: prima la mail arrivata dopo
         assert [ln.split(" · ")[-1] for ln in lines] == [
             "F24", "Il tuo ordine è stato spedito", "Cena di Natale"], lines
-        assert "uid 1004 · unread, 3 attachments" in out and "labels" not in out
+        assert "uid 1004 · unread · attachments: F24.pdf; foto.jpg; importi.csv · Scade" in out, out
+        assert "labels" not in out
         assert any('X-GM-RAW "cena OR spedito OR F24" SINCE 14-Dec-2026' in c for c in srv.commands)
         # anteprima nel blocco 🔧: una riga per mail
         assert tools.result_preview("search_mail", out).splitlines() == lines

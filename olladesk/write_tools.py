@@ -1382,7 +1382,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             {"type": "object", "required": ["uid", "name", "path"], "properties": {
                 "uid": {"type": "string", "description": "The uid of the message."},
                 "name": {"type": "string",
-                         "description": "The attachment name shown by read_mail."},
+                         "description": "The attachment name shown by search_mail or read_mail."},
                 "path": {"type": "string", "description": (
                     "Where to save it, starting with a shared folder and ending with the "
                     "file name, same extension. If the user asked for something in the name "

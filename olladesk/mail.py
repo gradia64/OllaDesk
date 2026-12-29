@@ -52,8 +52,10 @@ MAX_COMMAND_SECONDS = 120     # e in tutto per un comando: un server che manda u
                               # byte ogni tanto non farebbe mai scattare TIMEOUT
 MAX_LITERAL = 30_000_000      # byte di un blocco del server, qualunque dimensione dichiari
 MAX_HTML = 1_000_000          # caratteri di HTML convertiti in testo
-MAX_RESULTS = 15              # risultati di una ricerca
+MAX_RESULTS = 50              # risultati di una ricerca
 SNIPPET_CHARS = 130           # anteprima del testo in una ricerca
+FETCH_BATCH = 8_000_000       # byte di messaggi chiesti con un solo comando
+FETCH_TOTAL = 40_000_000      # byte di una ricerca: oltre, solo l'inizio delle mail
 BODY_CHARS = 6000             # testo di un messaggio passato al modello
 MAX_FULL_FETCH = 5_000_000    # oltre, di un messaggio si scaricano intestazioni
 PARTIAL_TEXT = 500_000        # e al massimo questi byte di corpo
@@ -249,6 +251,10 @@ def html_to_text(s: str) -> str:
 def _is_attachment(part) -> bool:
     disposition = (part.get("Content-Disposition") or "").lower()
     return bool(part.get_filename()) or disposition.startswith("attachment")
+
+
+# nelle anteprime: un link con i suoi parametri si prendeva tutto lo spazio
+_LINK = re.compile(r"<?\b(?:https?://|www\.)[^\s<>]+>?", re.I)
 
 
 def attachment_parts(msg) -> list[tuple[object, str]]:
@@ -775,7 +781,9 @@ class Mailbox:
     def search(self, query: str = "", folder: str = "", sender: str = "", since=None,
                before=None, unread_only: bool = False, limit: int = 10) -> tuple[str, list[dict]]:
         """(cartella usata, risultati dal più recente). Ogni risultato:
-        uid, date, from, subject, snippet, unread, attachments, labels."""
+        uid, date, from, subject, snippet, unread, attachments (i nomi),
+        images (quante immagini del testo, come i loghi), partial (messaggio
+        letto solo all'inizio: può avere altri allegati), labels."""
         s = self._s
         s.ensure()
         folder = (folder or "").strip() or self.default_folder
@@ -818,14 +826,23 @@ class Mailbox:
             if uid not in got:
                 continue
             msg, meta = got[uid]
-            text, att = body_text(msg)
+            text, _names = body_text(msg)
+            text = _LINK.sub(" ", text[:20_000])
             d = message_date(msg)
             item = {"uid": uid, "date": d.strftime("%Y-%m-%d %H:%M") if d else "?",
                     "from": address_header(msg, "From"), "subject": header(msg, "Subject") or "(no subject)",
                     "snippet": " ".join(text.split())[:SNIPPET_CHARS],
                     "unread": b"\\Seen" not in meta}
-            if att:
-                item["attachments"] = len(att)
+            images = 0
+            for part, name in attachment_parts(msg):
+                if part.get("Content-ID") and part.get_content_maintype() == "image":
+                    images += 1
+                else:
+                    item.setdefault("attachments", []).append(name)
+            if images:
+                item["images"] = images
+            if b"PARTIAL" in meta:
+                item["partial"] = True
             labels = parse_labels(meta)
             if labels:
                 item["labels"] = labels
@@ -1036,10 +1053,21 @@ class Mailbox:
                 sizes[uid] = int(sz.group(1)) if sz else 0
                 metas[uid] = raw
         small = [u for u in uids if u in sizes and sizes[u] <= MAX_FULL_FETCH]
-        big = [u for u in uids if u in sizes and sizes[u] > MAX_FULL_FETCH]
+        # dalle più recenti (in fondo): oltre il totale basta l'inizio
+        total, batches = 0, []
+        for u in reversed(small):
+            total += sizes[u]
+            if total > FETCH_TOTAL and batches:
+                break
+            if not batches or batches[-1][1] + sizes[u] > FETCH_BATCH:
+                batches.append([[], 0])
+            batches[-1][0].append(u)
+            batches[-1][1] += sizes[u]
+        whole = {u for b, _size in batches for u in b}
+        big = [u for u in uids if u in sizes and u not in whole]
         out = {}
-        if small:
-            typ, data = s._cmd("uid", "FETCH", ",".join(small), "(UID BODY.PEEK[])")
+        for batch, _size in batches:        # più comandi: ognuno ha il suo tempo massimo
+            typ, data = s._cmd("uid", "FETCH", ",".join(batch), "(UID BODY.PEEK[])")
             if typ != "OK":
                 raise MailError("the server refused to send the messages")
             for uid, body in _fetched(data):
@@ -1053,7 +1081,8 @@ class Mailbox:
             pieces = [p[1] for p in data or [] if isinstance(p, tuple)]
             if pieces:
                 out[uid] = (email.message_from_bytes(b"".join(pieces), policy=email.policy.default),
-                            metas.get(uid, b"") + b" PARTIAL")
+                            metas.get(uid, b"")
+                            + (b" PARTIAL" if sizes[uid] > PARTIAL_TEXT else b""))
         return out
 
     def close(self):
