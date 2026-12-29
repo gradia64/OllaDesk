@@ -4612,6 +4612,78 @@ def test_edit_spreadsheet_tool():
             assert err and msg in out, out
 
 
+def test_edit_spreadsheet_folder():
+    """Cartella scritta nel foglio che non esiste: si dice prima della conferma."""
+    from olladesk import file_tools, spreadsheet, tools, write_tools
+
+    head = ["Fornitore", "Data", "Importo", "Cartella"]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        for d in ("Acme", "Beta", "FUMASONI IRENE", ".nascosta", "Copie di sicurezza"):
+            (root / d).mkdir(parents=True)
+        (Path(tmp) / "Fuori").mkdir()
+        (root / "Legame").symlink_to(Path(tmp) / "Fuori")
+        f = root / "indice.xlsx"
+
+        def sheet(rows, title="Cartella"):
+            f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+                [*head[:3], title], *rows]}]))
+        rows = [["Acme", "2026-05-10", 30.5, "Acme"], ["Beta", "2026-05-11", 8, "doc/Beta/"],
+                ["Gamma", "2026-05-12", 9, "Gamma"]]
+
+        def tool(shared=None):
+            seen = []
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [shared or file_tools.Shared("doc", root, True)],
+                lambda ch: seen.append(ch) or True))
+            path = "doc/indice.xlsx" if shared is None else shared.label
+
+            def call(**args):
+                return tools.run_call(reg, {"name": "edit_spreadsheet",
+                                            "arguments": {"path": path, **args}})
+            return call, seen
+
+        def row(folder, amount=97):
+            return dict(zip(head, ["FUMASONI IRENE BIOLOGA", "2026-10-06", amount, folder]))
+        sheet(rows)
+        before = f.read_bytes()
+        call, seen = tool()
+        out, err = call(add=[row("FUMASONI IRENE BIOLOGA")])
+        assert err and "nothing was changed yet" in out and not seen, out
+        assert "(probably: 'FUMASONI IRENE')" in out and "'Acme', 'Beta', 'FUMASONI IRENE'." in out
+        for hidden in ("nascosta", "Copie", "Legame", "Fuori"):
+            assert hidden not in out, out
+        assert f.read_bytes() == before
+        out, err = call(add=[row("FUMASONI IRENE")])
+        assert not err and "1 rows added" in out and "⚠" not in seen[-1].diff, out
+        assert "do not exist" not in out
+        # un altro nome si segnala di nuovo; ripetuto è voluto, e la scheda lo dice
+        for name in ("Delta", "Legame", "../Fuori"):
+            out, err = call(add=[row(name, len(name))])
+            assert err and f"'{name}'" in out, out
+        out, err = call(add=[row("Delta", 5)])
+        assert not err and "⚠ cartella che non esiste: «Delta»" in seen[-1].diff, out
+        assert "Tell the user that these folders written in the sheet do not exist: 'Delta'." in out
+        # correzioni: conta solo ciò che si scrive
+        out, err = call(change=[{"where": {"Fornitore": "Gamma"}, "set": {"Importo": 10}}])
+        assert not err and "⚠" not in seen[-1].diff, out
+        out, err = call(change=[{"where": {"Fornitore": "Gamma"}, "set": {"Cartella": "Gama"}}])
+        assert err and "'Gama'" in out, out
+        out, err = call(change=[{"where": {"Fornitore": "Gamma"}, "set": {"Cartella": ""}}])
+        assert not err, out
+        # nessun controllo se la colonna non indica cartelle vere, o se è
+        # condiviso solo il file: i nomi accanto non si dicono al modello
+        sheet([[*r[:3], "faldone " + r[0]] for r in rows])
+        call, _seen = tool()
+        assert not call(add=[row("Delta")])[1]
+        sheet(rows, title="Note")
+        assert not call(add=[{**dict(zip(head[:3], ["Z", "2026-01-01", 3])), "Note": "Delta"}])[1]
+        sheet(rows)
+        call, seen = tool(file_tools.Shared("indice.xlsx", f, False))
+        out, err = call(add=[row("Delta")])
+        assert not err and "FUMASONI IRENE'" not in out and "⚠" not in seen[-1].diff, out
+
+
 def test_write_document():
     """ROADMAP_0_6 n. 3: .pdf, .docx e .odt dal Markdown, con conferma e
     annullamento; le immagini non si caricano dai file locali."""

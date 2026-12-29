@@ -45,6 +45,8 @@ from .tools import Tool, ToolError
 MAX_WRITE_BYTES = 512 * 1024     # dimensione massima di un file scritto
 MAX_SHEET_BYTES = 5 * 1024 * 1024   # foglio di calcolo costruito o sostituito
 MAX_TWIN_FILES = 20_000   # file guardati cercando una copia identica
+MAX_FOLDERS_TOLD = 5     # cartelle inesistenti nominate al modello
+MAX_FOLDERS_LISTED = 40  # cartelle che ci sono, elencate al modello
 MAX_BACKUPS = 10          # copie di sicurezza tenute per ogni file
 MAX_DIFF_LINES = 400             # righe del diff mostrate per la conferma
 DIFF_CUT_MARK = "[... "          # inizio dell'ultima riga di un diff tagliato
@@ -1089,6 +1091,63 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     # probabili doppioni già segnalati in questa risposta, per file
     doubles_told: dict[Path, set[tuple]] = {}
+    # cartelle che non esistono già segnalate, per file
+    folders_told: dict[Path, set[str]] = {}
+
+    def folder_test(real: Path) -> Callable[[str], bool]:
+        """Dice se un nome scritto nel foglio `real` è una cartella condivisa che
+        esiste: accanto al foglio, dentro una condivisione o con il suo nome."""
+        roots = [(x.label, x.path.resolve()) for x in shared if x.is_dir]
+        inside = [r for _l, r in roots]
+
+        def test(value: str) -> bool:
+            value = value.strip()
+            places = [real.parent / value, *(r / value for r in inside)]
+            places += [r / value[len(label) + 1:] for label, r in roots
+                       if value == label or value.startswith(label + "/")]
+            for p in places:
+                try:
+                    if os.path.isdir(p) and _inside(p.resolve(), inside):
+                        return True
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            return False
+        return test
+
+    def check_folders(s: Shared, real: Path, missing: list[str]) -> None:
+        """Il nome di una cartella che non c'è («FUMASONI IRENE BIOLOGA
+        NUTRIZIONISTA», come in fattura, invece di «FUMASONI IRENE»: prova del
+        2026-12-29) si segnala prima della conferma, con le cartelle che ci sono.
+        Se il modello ripete la richiesta, il nome è voluto."""
+        told = folders_told.setdefault(real, set())
+        new = [m for m in missing if m not in told]
+        if not new:
+            return
+        told.update(new)
+        root = s.path.resolve()
+        there: list[str] = []
+        for base in dict.fromkeys((real.parent, root)):
+            parts = base.relative_to(root).parts
+            try:
+                there += sorted(p.name for p in base.iterdir()
+                                if p.is_dir() and not p.is_symlink()
+                                and p.name not in context.BACKUP_DIRS.values() and p.name not in there
+                                and not targets.files.excluded(s, [*parts, p.name], True))
+            except OSError:
+                pass
+        lines = []
+        for m in new[:MAX_FOLDERS_TOLD]:
+            near = [n for n in there if similar_names(n, m)]
+            lines.append(f"'{m}'" + (f" (probably: {', '.join(repr(n) for n in near[:3])})"
+                                     if near else ""))
+        more = f" and {len(there) - MAX_FOLDERS_LISTED} more" if len(there) > MAX_FOLDERS_LISTED \
+            else ""
+        raise ToolError("nothing was changed yet: these folders written in the sheet do not "
+                        f"exist: {'; '.join(lines)}. Existing folders: "
+                        f"{', '.join(repr(n) for n in there[:MAX_FOLDERS_LISTED])}{more}. Call "
+                        "edit_spreadsheet again with the right folder name, and leave the other "
+                        "columns as they were. If none of them is right, make this same call "
+                        "again and tell the user that the folder does not exist.")
 
     def edit_spreadsheet(args: dict) -> str:
         raw = args.get("path")
@@ -1111,9 +1170,12 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             lists.append(value)
         told = doubles_told.setdefault(real, set())
         try:
-            r = sheet_edit.edit(old, *lists, str(args.get("sheet") or ""), told)
+            r = sheet_edit.edit(old, *lists, str(args.get("sheet") or ""), told,
+                                folder_test(real) if s.is_dir else None)
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
+        if r.data:
+            check_folders(s, real, r.missing)
         doubles = ""
         if r.doubles:
             doubles = (" NOT added, because the sheet already has a row with the same amount and "
@@ -1132,9 +1194,12 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         told.update(r.double_keys)
         formulas = (" The formulas were not extended to new rows: tell the user to check them."
                     if r.formulas and r.added else "")
+        absent = (" Tell the user that these folders written in the sheet do not exist: "
+                  f"{', '.join(repr(m) for m in r.missing[:MAX_FOLDERS_TOLD])}."
+                  if r.missing else "")
         return (f"Changed {label}, sheet '{r.sheet}': {r.added} rows added, {r.changed} rows "
                 f"corrected; it had {r.rows_before} rows, now {r.rows_after}. Everything else is "
-                f"unchanged.{formulas}{doubles}{note}")
+                f"unchanged.{formulas}{absent}{doubles}{note}")
 
     def write_document(args: dict) -> str:
         raw = args.get("path")

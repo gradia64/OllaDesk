@@ -11,6 +11,9 @@ giusto per data, se il foglio è raggruppato così e spostare le righe non rompe
 riferimenti; altrimenti in fondo. Una riga con importo e data uguali a una che
 c'è già è un probabile doppione (la fattura e il suo pagamento PayPal): non si
 aggiunge finché la richiesta non si ripete.
+
+Se una colonna indica cartelle vere («Cartella»), i nomi scritti che non
+corrispondono a una cartella si riportano in `Result.missing`: decide chi chiama.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import datetime
 import io
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
@@ -40,6 +44,7 @@ _ANCHORED = {"mergeCells", "conditionalFormatting", "dataValidations", "hyperlin
 _AMOUNT_WORDS = ("importo", "totale", "prezzo", "amount", "total", "price", "montant", "prix",
                  "betrag", "summe", "preis", "importe", "precio")
 _DUE_WORDS = ("scad", "due", "échéance", "echeance", "fällig", "faellig", "venc")
+_FOLDER_WORDS = ("cartella", "folder", "directory", "dossier", "ordner", "verzeichnis", "carpeta")
 _NUMBER = re.compile(r"-?(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?")
 _CURRENCY = re.compile(r"^(?:€|\$|£|eur|usd|gbp|chf)\s*|\s*(?:€|\$|£|eur|usd|gbp|chf)$", re.I)
 _DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
@@ -315,6 +320,7 @@ class Result:
     doubles: list[str] = field(default_factory=list)      # per il modello
     double_keys: list[tuple] = field(default_factory=list)
     formulas: bool = False
+    missing: list[str] = field(default_factory=list)      # cartelle scritte che non esistono
 
 
 class _Book:
@@ -395,10 +401,12 @@ def _entries(value, what: str, limit: int) -> list[dict]:
     return value
 
 
-def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozenset()) -> Result:
+def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozenset(),
+         is_folder: Callable[[str], bool] | None = None) -> Result:
     """Il file con le righe di `add` ({colonna: valore}) e le correzioni di
     `change` ({"where": {colonna: valore}, "set": {colonna: valore}}).
-    `known`: doppioni già segnalati, che ora si aggiungono."""
+    `known`: doppioni già segnalati, che ora si aggiungono. `is_folder` dice se
+    un nome è una cartella che esiste (None = non si controlla)."""
     add, change = _entries(add, "add", MAX_ADD), _entries(change, "change", MAX_CHANGE)
     if not add and not change:
         raise SheetError("nothing to do: give the rows to add in add, or the corrections in "
@@ -423,6 +431,7 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
                          "here. Tell the user.")
     t = _Table(s, name, movable=not (formulas or book.defined or s.tags & _ANCHORED))
     out = Result(b"", name, "", rows_before=len(t.rows()), formulas=formulas)
+    folders = t.folders(is_folder) if is_folder else []       # prima delle modifiche
     lines = []
     for n, c in enumerate(change, 1):
         lines += t.change(c, n)
@@ -447,6 +456,10 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
         if twin is not None:
             lines.append("  ⚠ " + _("stessa data e stesso importo di: {row}").format(
                 row=t.summary(twin)))
+    for value in dict.fromkeys(str(r.new[c]) for r in t.rows() for c in folders if r.new.get(c)):
+        if not is_folder(value):
+            out.missing.append(value)
+            lines.append("  ⚠ " + _("cartella che non esiste: «{name}»").format(name=value))
     out.rows_after = len(t.rows())
     if not (out.added or out.changed):
         return out
@@ -516,6 +529,17 @@ class _Table:
         cells = [c for r in rows if (c := r.cells.get(col)) and c.text]
         return bool(cells) and sum(c.kind == "n" and not self.s._is_date(c.style)
                                    for c in cells) * 2 > len(cells)
+
+    def folders(self, is_folder: Callable[[str], bool]) -> list[int]:
+        """Le colonne che indicano cartelle vere: lo dice il titolo e più di metà
+        dei nomi già scritti corrisponde a una cartella che esiste."""
+        out = []
+        for c, title in self.titles.items():
+            if any(w in title.casefold() for w in _FOLDER_WORDS):
+                vals = {x for r in self.rows() if (x := r.text(c).strip())}
+                if sum(map(is_folder, vals)) * 2 > len(vals):
+                    out.append(c)
+        return out
 
     def rows(self) -> list[_Row]:
         at = next(i for i, r in enumerate(self.s.rows) if r is self.header)

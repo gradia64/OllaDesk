@@ -912,7 +912,7 @@ msgid "Cc: {cc}"
 msgstr "Cc : {cc}"
 
 #: olladesk/mail_tools.py:581
-#: olladesk/write_tools.py:1267
+#: olladesk/write_tools.py:1329
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Objet : {subject}"
@@ -1294,17 +1294,22 @@ msgstr "Modèle introuvable sur le serveur : téléchargez-le avec `ollama pull 
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "téléchargement interrompu : le serveur a fermé la connexion"
 
-#: olladesk/sheet_edit.py:439
+#: olladesk/sheet_edit.py:448
 #, python-brace-format
 msgid "non aggiunta, stessa data e stesso importo di: {row}"
 msgstr "non ajoutée, même date et même montant que : {row}"
 
-#: olladesk/sheet_edit.py:448
+#: olladesk/sheet_edit.py:457
 #, python-brace-format
 msgid "stessa data e stesso importo di: {row}"
 msgstr "même date et même montant que : {row}"
 
-#: olladesk/sheet_edit.py:456
+#: olladesk/sheet_edit.py:462
+#, python-brace-format
+msgid "cartella che non esiste: «{name}»"
+msgstr "dossier qui n'existe pas : « {name} »"
+
+#: olladesk/sheet_edit.py:469
 #, python-brace-format
 msgid "righe: {before} → {after}"
 msgstr "lignes : {before} → {after}"
@@ -4085,26 +4090,26 @@ msgstr "Diminuer la valeur (maintenir pour défiler)"
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr "Augmenter la valeur (maintenir pour défiler)"
 
-#: olladesk/write_tools.py:103
+#: olladesk/write_tools.py:101
+#, python-brace-format
+msgid "(prima OllaDesk ne salva una copia in «{folder}»)"
+msgstr "(OllaDesk en enregistre d'abord une copie dans « {folder} »)"
+
+#: olladesk/write_tools.py:105
 msgid "(il file esistente viene sostituito per intero)"
 msgstr "(le fichier existant est entièrement remplacé)"
 
-#: olladesk/write_tools.py:1265
+#: olladesk/write_tools.py:1327
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Pièce jointe : {name} ({size})"
 
-#: olladesk/write_tools.py:1266
+#: olladesk/write_tools.py:1328
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "De : {sender}"
 
-#: olladesk/write_tools.py:1268
+#: olladesk/write_tools.py:1330
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Date : {date}"
-
-#: olladesk/write_tools.py:99
-#, python-brace-format
-msgid "(prima OllaDesk ne salva una copia in «{folder}»)"
-msgstr "(OllaDesk en enregistre d'abord une copie dans « {folder} »)"
