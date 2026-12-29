@@ -189,6 +189,14 @@
       <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/models.png</image>
     </screenshot>
     <screenshot>
+      <caption>Projects: a new chat starts with the project's folder, model and tools</caption>
+      <caption xml:lang="it">Progetti: una chat nuova nasce con cartella, modello e strumenti del progetto</caption>
+      <caption xml:lang="fr">Projets : un nouveau chat commence avec le dossier, le modèle et les outils du projet</caption>
+      <caption xml:lang="de">Projekte: Ein neuer Chat beginnt mit Ordner, Modell und Werkzeugen des Projekts</caption>
+      <caption xml:lang="es">Proyectos: un chat nuevo empieza con la carpeta, el modelo y las herramientas del proyecto</caption>
+      <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/projects.png</image>
+    </screenshot>
+    <screenshot>
       <caption>The same conversation on a phone, through the companion</caption>
       <caption xml:lang="it">La stessa conversazione sul telefono, tramite la companion</caption>
       <caption xml:lang="fr">La même conversation sur le téléphone, via le companion</caption>

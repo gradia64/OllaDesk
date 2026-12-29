@@ -41,6 +41,10 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/calendar-settings.png" alt="Calendario: più account, uno predefinito" width="44%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/projects.png" alt="Progetti: chat nuova con cartella, modello e strumenti del progetto" width="50%" />
+  <img src="docs/screenshots/project-settings.png" alt="Impostazioni del progetto: cartelle, strumenti, modello, casella e istruzioni" width="39%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Companion web sul telefono" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Telefono: modifica in attesa di conferma sul PC" width="30%" />
 </p>
@@ -246,7 +250,8 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 - **Icona nella tray**: la finestra si riduce nell'area di notifica e si
   ripristina con un clic sull'icona (menu: Mostra/nascondi, Esci);
   facoltativamente la chiusura (X) riduce nella tray invece di uscire,
-  così la companion web e le generazioni in corso restano attive.
+  così la companion web e le generazioni in corso restano attive. Avviando OllaDesk
+  una seconda volta compare la finestra già aperta.
 - **Scelta del modello**: all'avvio e a ogni nuova conversazione il selettore mostra «Seleziona il modello» e nessun modello è scelto; inviando senza sceglierne uno compare un avviso. Riaprire una conversazione salvata ripristina il modello con cui era nata. Il selettore, anche sul telefono, elenca solo i modelli che sanno chattare: quelli di embedding, decisionali o vocali restano nel gestore dei modelli.
 - **Capacità del modello**: accanto al selettore, dei badge mostrano se il modello scelto accetta immagini, ragiona o usa strumenti.
 - **Gestione modelli** (pulsante «Modelli» nella sidebar, Ctrl+M): elenco dei

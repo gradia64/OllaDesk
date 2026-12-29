@@ -1141,6 +1141,7 @@ msgid "Impossibile salvare i progetti su disco: spazio esaurito o permessi manca
 msgstr ""
 
 #: olladesk/main_window.py:755
+#: olladesk/widgets/about.py:96
 #: olladesk/widgets/sidebar.py:287
 msgid "Progetti"
 msgstr ""
@@ -1879,63 +1880,78 @@ msgstr ""
 msgid "{main} non ha risposto ({error}): risultati da {spare}, il provider di riserva."
 msgstr ""
 
-#: olladesk/widgets/about.py:101
+#: olladesk/widgets/about.py:107
+msgid "Allegati e cartelle"
+msgstr ""
+
+#: olladesk/widgets/about.py:107
+msgid ""
+"Con la graffetta nell'input, trascinando o incollando:\n"
+"• file di testo e codice, PDF, documenti Word, Excel e OpenDocument: il modello ne riceve il testo;\n"
+"• immagini, per i modelli che leggono le immagini (badge con l'occhio accanto al modello);\n"
+"• una cartella intera, con i file di testo, codice, PDF e documenti che contiene.\n"
+"I file si leggono al momento dell'invio; un documento molto grande viene allegato in parte, con un avviso."
+msgstr ""
+
+#: olladesk/widgets/about.py:113
 msgid "Il globo nell'input allega al prossimo messaggio i risultati di una ricerca online. Con gli strumenti accesi è il modello a decidere che cosa cercare e quali pagine leggere. Il servizio (DuckDuckGo, Ollama Cloud o una tua istanza SearXNG) si sceglie in Impostazioni → Ricerca web; le fonti compaiono sotto la risposta."
 msgstr ""
 
-#: olladesk/widgets/about.py:101
+#: olladesk/widgets/about.py:113
 #: olladesk/widgets/settings_dialog.py:312
 #: olladesk/widgets/settings_dialog.py:103
 #: olladesk/web/index.html:94
 msgid "Ricerca web"
 msgstr ""
 
-#: olladesk/widgets/about.py:106
+#: olladesk/widgets/about.py:118
 msgid ""
 "La chiave inglese nell'input compare con i modelli che usano gli strumenti. Per ogni conversazione sceglie che cosa può fare il modello con le cartelle e i file allegati:\n"
 "• «Solo lettura»: elencare, leggere e cercare nei file;\n"
 "• «Scrivere file»: anche creare e modificare file di testo, fogli di calcolo e documenti;\n"
 "• «Accesso completo»: anche spostare, rinominare, mettere nel cestino ed eseguire comandi.\n"
+"In un foglio .xlsx che c'è già il modello può aggiungere righe o correggere celle: il resto del foglio non cambia. Prima di sostituire un foglio o un documento OllaDesk ne salva una copia nella cartella «Copie di sicurezza», lì accanto.\n"
 "Modifiche e comandi aspettano la tua conferma nella conversazione. «Annulla le modifiche» sotto la risposta rimette a posto i file, ma non gli effetti di un comando."
 msgstr ""
 
-#: olladesk/widgets/about.py:106
+#: olladesk/widgets/about.py:118
 msgid "Strumenti: file e comandi"
 msgstr ""
 
-#: olladesk/widgets/about.py:116
+#: olladesk/widgets/about.py:131
 msgid ""
 "Aggiungi un account in Impostazioni → Posta, poi accendi la busta nell'input: vale per quella conversazione e serve un modello che usa gli strumenti.\n"
 "• Il modello cerca e legge le mail e gli allegati di testo, PDF e documenti. Per esempio: «Cosa devo pagare questa settimana?»\n"
 "• Con la tua conferma salva una bozza di risposta o segna una mail come letta. Non invia, non sposta e non cancella nulla: la bozza la mandi tu dal tuo programma di posta.\n"
 "• Con una cartella allegata e gli strumenti su «Scrivere file» salva gli allegati originali (PDF, immagini, documenti, XML e P7M) nella cartella, con la tua conferma. I file che ci sono già non vengono sovrascritti.\n"
+"• Su molte mail lavora a gruppi e alla fine mostra il resoconto. Se si interrompe, scrivi «continua» nella stessa conversazione.\n"
 "• Con più account, la freccia accanto alla busta sceglie la casella."
 msgstr ""
 
-#: olladesk/widgets/about.py:116
+#: olladesk/widgets/about.py:131
 #: olladesk/widgets/settings_dialog.py:405
 #: olladesk/widgets/settings_dialog.py:104
 #: olladesk/web/app.js:925
 msgid "Posta"
 msgstr ""
 
-#: olladesk/widgets/about.py:127
+#: olladesk/widgets/about.py:144
 msgid ""
 "Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in Impostazioni → Calendario, poi accendi il calendario nell'input, come per la posta.\n"
 "• Chiedi gli impegni di un periodo: «Che impegni ho sabato?»\n"
-"• Con la tua conferma il modello aggiunge un evento, con il promemoria se lo chiedi, o ne cancella uno. La cancellazione non si può annullare da OllaDesk.\n"
+"• Con la tua conferma il modello aggiunge un evento, con il promemoria se lo chiedi, o ne cancella uno. Se un evento uguale c'è già, la conferma lo segnala. La cancellazione non si può annullare da OllaDesk.\n"
 "• Con la busta e il calendario accesi insieme può segnare una scadenza trovata in una mail.\n"
 "• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si ripetono e quelli con invitati si cancellano dal programma del calendario."
 msgstr ""
 
-#: olladesk/widgets/about.py:127
+#: olladesk/widgets/about.py:144
 #: olladesk/widgets/settings_dialog.py:462
 #: olladesk/widgets/settings_dialog.py:105
 #: olladesk/web/app.js:931
 msgid "Calendario"
 msgstr ""
 
-#: olladesk/widgets/about.py:137
+#: olladesk/widgets/about.py:155
 msgid ""
 "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude.\n"
 "• Se il modello ha più livelli, la freccia accanto al cervello li elenca: la scelta resta salvata per quel modello e accende il ragionamento. I livelli bassi di solito rispondono prima.\n"
@@ -1943,42 +1959,42 @@ msgid ""
 "• Il livello si sceglie anche dal telefono, ed è lo stesso del PC."
 msgstr ""
 
-#: olladesk/widgets/about.py:137
+#: olladesk/widgets/about.py:155
 msgid "Ragionamento"
 msgstr ""
 
-#: olladesk/widgets/about.py:147
+#: olladesk/widgets/about.py:165
 msgid "Risposte e codice"
 msgstr ""
 
-#: olladesk/widgets/about.py:147
+#: olladesk/widgets/about.py:165
 msgid ""
 "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
 "• Il pulsante di copia del messaggio compare passando con il mouse.\n"
 "• Il pulsante di invio diventa un quadrato durante la risposta: premilo per interromperla."
 msgstr ""
 
-#: olladesk/widgets/about.py:151
+#: olladesk/widgets/about.py:169
 msgid "Companion web: OllaDesk dal telefono"
 msgstr ""
 
-#: olladesk/widgets/about.py:151
-msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
+#: olladesk/widgets/about.py:169
+msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC, con i progetti in cima all'elenco: una conversazione creata lì dentro nasce con le impostazioni del progetto. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
 msgstr ""
 
-#: olladesk/widgets/about.py:156
+#: olladesk/widgets/about.py:175
 msgid "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale si scrivono il prompt di sistema e quanti messaggi precedenti inviare."
 msgstr ""
 
-#: olladesk/widgets/about.py:156
+#: olladesk/widgets/about.py:175
 msgid "Modelli e parametri"
 msgstr ""
 
-#: olladesk/widgets/about.py:160
+#: olladesk/widgets/about.py:179
 msgid "Se qualcosa non va"
 msgstr ""
 
-#: olladesk/widgets/about.py:160
+#: olladesk/widgets/about.py:179
 msgid ""
 "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
 "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del modello o riduci allegati e messaggi inviati.\n"
@@ -1987,52 +2003,52 @@ msgid ""
 "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema»."
 msgstr ""
 
-#: olladesk/widgets/about.py:175
+#: olladesk/widgets/about.py:194
 #: olladesk/web/app.js:1003
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr ""
 
-#: olladesk/widgets/about.py:176
+#: olladesk/widgets/about.py:195
 msgid "Cerca tra le conversazioni"
 msgstr ""
 
-#: olladesk/widgets/about.py:177
+#: olladesk/widgets/about.py:196
 msgid "Mostra o nasconde la barra laterale"
 msgstr ""
 
-#: olladesk/widgets/about.py:178
+#: olladesk/widgets/about.py:197
 msgid "Gestione dei modelli"
 msgstr ""
 
-#: olladesk/widgets/about.py:179
+#: olladesk/widgets/about.py:198
 #: olladesk/widgets/companion_dialog.py:92
 msgid "Companion web"
 msgstr ""
 
-#: olladesk/widgets/about.py:180
+#: olladesk/widgets/about.py:199
 #: olladesk/widgets/settings_dialog.py:956
 #: olladesk/widgets/sidebar.py:190
 msgid "Impostazioni"
 msgstr ""
 
-#: olladesk/widgets/about.py:181
+#: olladesk/widgets/about.py:200
 msgid "Questo aiuto"
 msgstr ""
 
-#: olladesk/widgets/about.py:182
+#: olladesk/widgets/about.py:201
 msgid "Ctrl+Invio"
 msgstr ""
 
-#: olladesk/widgets/about.py:182
+#: olladesk/widgets/about.py:201
 msgid "Invia sempre, anche con «Invio rapido» spento"
 msgstr ""
 
-#: olladesk/widgets/about.py:183
+#: olladesk/widgets/about.py:202
 msgid "A capo nel messaggio"
 msgstr ""
 
-#: olladesk/widgets/about.py:183
+#: olladesk/widgets/about.py:202
 msgid "Shift+Invio"
 msgstr ""
 
@@ -2097,20 +2113,17 @@ msgid ""
 "• «＋» in alto o Ctrl+N: nuova conversazione.\n"
 "• L'elenco è diviso per data; il campo di ricerca (Ctrl+K) filtra i titoli.\n"
 "• Tasto destro su una conversazione: rinomina, archivia o elimina.\n"
-"• L'archivio (accanto a «Nuova chat») contiene le conversazioni archiviate: non sono eliminate e si ripristinano con il tasto destro."
+"• L'archivio (accanto al campo di ricerca) contiene le conversazioni archiviate: non sono eliminate e si ripristinano con il tasto destro.\n"
+"• OllaDesk si apre una volta sola: se la avvii di nuovo compare la finestra già aperta."
 msgstr ""
 
-#: olladesk/widgets/about.py:95
-msgid "Allegati e cartelle"
-msgstr ""
-
-#: olladesk/widgets/about.py:95
+#: olladesk/widgets/about.py:96
 msgid ""
-"Con la graffetta nell'input, trascinando o incollando:\n"
-"• file di testo e codice, PDF, documenti Word, Excel e OpenDocument: il modello ne riceve il testo;\n"
-"• immagini, per i modelli che leggono le immagini (badge con l'occhio accanto al modello);\n"
-"• una cartella intera, con i file di testo, codice, PDF e documenti che contiene.\n"
-"I file si leggono al momento dell'invio; un documento molto grande viene allegato in parte, con un avviso."
+"Un progetto raccoglie le conversazioni sullo stesso tema, in cima alla barra laterale.\n"
+"• La cartella con il + accanto a «Nuova chat» crea un progetto; il + accanto al suo nome vi apre una conversazione nuova. Con il tasto destro su una conversazione la sposti in un progetto o la togli.\n"
+"• Tasto destro sul progetto → «Impostazioni del progetto…»: cartelle e file, strumenti, modello, casella e calendario con cui nascono le conversazioni nuove. Quelle che ci sono già tengono le loro.\n"
+"• Le istruzioni scritte lì valgono in tutte le conversazioni del progetto. Per esempio: «Nel riepilogo scrivi le date come 2026-12-31.»\n"
+"• Eliminare un progetto non elimina le sue conversazioni."
 msgstr ""
 
 #: olladesk/widgets/calendar_settings.py:104

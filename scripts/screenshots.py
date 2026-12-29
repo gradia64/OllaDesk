@@ -322,6 +322,8 @@ TEXTS["it"].update(
     event_q="Segna la riunione in calendario e avvisami un'ora prima",
     event=("Riunione progetto Atlante", "Sala 2", "Portare i numeri del terzo trimestre."),
     calendars=["Personale", "Studio"],
+    project="Contratti", project_dir="/home/anna/Documenti/Contratti",
+    project_note="Rispondi in modo breve.\nScrivi le date come 2026-12-31 e gli importi in euro.",
 )
 TEXTS["en"].update(
     draft_q="Reply to Bianchi Accountants that they can pay the tax for me",
@@ -335,6 +337,8 @@ TEXTS["en"].update(
     event_q="Put the meeting in my calendar and remind me an hour before",
     event=("Atlas project meeting", "Room 2", "Bring the third-quarter figures."),
     calendars=["Personal", "Studio"],
+    project="Contracts", project_dir="/home/anna/Documents/Contracts",
+    project_note="Keep answers short.\nWrite dates as 2026-12-31 and amounts in euros.",
 )
 TX = TEXTS[LANG]
 
@@ -843,6 +847,36 @@ def main() -> int:
     wait(500)
     save(sdlg, "calendar-settings.png")
     sdlg.done(0)
+
+    # progetto con due chat: la chat nuova aperta con «+», già pronta con le
+    # sue impostazioni, e la finestra per sceglierle
+    from olladesk.widgets.project_dialog import ProjectSettingsDialog
+    folder = os.path.join(tempfile.mkdtemp(dir=os.environ["XDG_CONFIG_HOME"]), TX["project"])
+    os.makedirs(folder)
+    win.engine.set_settings({**before, "mail_accounts": accounts, "mail_default": "m1"})
+    win.engine._mail_ready = True
+    pid = win.engine.create_project(TX["project"])
+    for c in win.engine.chats():
+        if c["title"] in (TX["chats"][0], TX["chats"][2]):
+            win.engine.move_chat(c["id"], pid)
+    project = {"paths": [folder], "tools": "write", "model": "qwen3:8b", "mail": True,
+               "mail_account": "m1", "instructions": TX["project_note"]}
+    win.engine.set_project_settings(pid, project)
+    win.sidebar.newChatInProject.emit(pid)
+    wait(500)
+    save(win, "projects.png")
+    pdlg = ProjectSettingsDialog(TX["project"], project, win.engine.chat_model_names(),
+                                 mail_account.entries(win.engine.settings), True, parent=win)
+    item = pdlg.paths.item(0)
+    item.setText(item.text().replace(folder, TX["project_dir"]))
+    pdlg.show()
+    wait(300)
+    save(pdlg, "project-settings.png")
+    pdlg.done(0)
+    win._new_chat()
+    win.engine.delete_project(pid)
+    win.engine._mail_ready = None
+    win.engine.set_settings(before)
 
     # companion: solo 127.0.0.1, porta libera (mai la 8765 dell'app installata)
     from olladesk import companion

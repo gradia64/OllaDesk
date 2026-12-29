@@ -41,6 +41,10 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/calendar-settings.png" alt="Calendar: several accounts, one default" width="44%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/projects.png" alt="Projects: a new chat with the project's folder, model and tools" width="50%" />
+  <img src="docs/screenshots/project-settings.png" alt="Project settings: folders, tools, model, mailbox and instructions" width="39%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Web companion on phone" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Phone: change waiting for confirmation on the PC" width="30%" />
 </p>
@@ -232,7 +236,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
 - **Tray icon**: the window minimizes to the notification area and is restored
   with a click on the icon (menu: Show/hide, Quit); optionally closing (X)
   minimizes to the tray instead of quitting, so the web companion and ongoing
-  generations stay active.
+  generations stay active. Starting OllaDesk a second time shows the window that is already open.
 - **Model choice**: at startup and for every new conversation the selector shows "Select a model" and no model is chosen; sending without choosing one shows a notice. Reopening a saved conversation restores the model it was started with. The selector, on the phone too, lists only models that can chat: embedding, decision and speech models stay in the model manager.
 - **Model capabilities**: next to the selector, badges show whether the chosen model accepts images, reasons, or uses tools.
 - **Model management** ("Models" button in the sidebar, Ctrl+M): list of

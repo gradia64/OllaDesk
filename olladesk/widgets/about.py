@@ -90,8 +90,20 @@ HELP_SECTIONS = (
         "• «＋» in alto o Ctrl+N: nuova conversazione.\n"
         "• L'elenco è diviso per data; il campo di ricerca (Ctrl+K) filtra i titoli.\n"
         "• Tasto destro su una conversazione: rinomina, archivia o elimina.\n"
-        "• L'archivio (accanto a «Nuova chat») contiene le conversazioni archiviate: "
-        "non sono eliminate e si ripristinano con il tasto destro.")),
+        "• L'archivio (accanto al campo di ricerca) contiene le conversazioni archiviate: "
+        "non sono eliminate e si ripristinano con il tasto destro.\n"
+        "• OllaDesk si apre una volta sola: se la avvii di nuovo compare la finestra già aperta.")),
+    (N_("Progetti"), N_(
+        "Un progetto raccoglie le conversazioni sullo stesso tema, in cima alla barra laterale.\n"
+        "• La cartella con il + accanto a «Nuova chat» crea un progetto; il + accanto al suo nome "
+        "vi apre una conversazione nuova. Con il tasto destro su una conversazione la sposti in "
+        "un progetto o la togli.\n"
+        "• Tasto destro sul progetto → «Impostazioni del progetto…»: cartelle e file, strumenti, "
+        "modello, casella e calendario con cui nascono le conversazioni nuove. Quelle che ci "
+        "sono già tengono le loro.\n"
+        "• Le istruzioni scritte lì valgono in tutte le conversazioni del progetto. Per esempio: "
+        "«Nel riepilogo scrivi le date come 2026-12-31.»\n"
+        "• Eliminare un progetto non elimina le sue conversazioni.")),
     (N_("Allegati e cartelle"), N_(
         "Con la graffetta nell'input, trascinando o incollando:\n"
         "• file di testo e codice, PDF, documenti Word, Excel e OpenDocument: il modello ne riceve il testo;\n"
@@ -111,6 +123,9 @@ HELP_SECTIONS = (
         "documenti;\n"
         "• «Accesso completo»: anche spostare, rinominare, mettere nel cestino ed eseguire "
         "comandi.\n"
+        "In un foglio .xlsx che c'è già il modello può aggiungere righe o correggere celle: il "
+        "resto del foglio non cambia. Prima di sostituire un foglio o un documento OllaDesk ne "
+        "salva una copia nella cartella «Copie di sicurezza», lì accanto.\n"
         "Modifiche e comandi aspettano la tua conferma nella conversazione. «Annulla le "
         "modifiche» sotto la risposta rimette a posto i file, ma non gli effetti di un comando.")),
     (N_("Posta"), N_(
@@ -123,13 +138,16 @@ HELP_SECTIONS = (
         "• Con una cartella allegata e gli strumenti su «Scrivere file» salva gli allegati "
         "originali (PDF, immagini, documenti, XML e P7M) nella cartella, con la tua conferma. I "
         "file che ci sono già non vengono sovrascritti.\n"
+        "• Su molte mail lavora a gruppi e alla fine mostra il resoconto. Se si interrompe, "
+        "scrivi «continua» nella stessa conversazione.\n"
         "• Con più account, la freccia accanto alla busta sceglie la casella.")),
     (N_("Calendario"), N_(
         "Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in "
         "Impostazioni → Calendario, poi accendi il calendario nell'input, come per la posta.\n"
         "• Chiedi gli impegni di un periodo: «Che impegni ho sabato?»\n"
         "• Con la tua conferma il modello aggiunge un evento, con il promemoria se lo chiedi, o "
-        "ne cancella uno. La cancellazione non si può annullare da OllaDesk.\n"
+        "ne cancella uno. Se un evento uguale c'è già, la conferma lo segnala. La cancellazione "
+        "non si può annullare da OllaDesk.\n"
         "• Con la busta e il calendario accesi insieme può segnare una scadenza trovata in una "
         "mail.\n"
         "• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si "
@@ -151,7 +169,8 @@ HELP_SECTIONS = (
     (N_("Companion web: OllaDesk dal telefono"), N_(
         "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla "
         "stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le "
-        "conversazioni sono le stesse del PC. Modifiche ai file, comandi, bozze ed eventi si "
+        "conversazioni sono le stesse del PC, con i progetti in cima all'elenco: una conversazione "
+        "creata lì dentro nasce con le impostazioni del progetto. Modifiche ai file, comandi, bozze ed eventi si "
         "confermano solo dal PC.")),
     (N_("Modelli e parametri"), N_(
         "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, "
