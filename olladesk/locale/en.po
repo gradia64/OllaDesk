@@ -126,53 +126,66 @@ msgstr "Other CalDAV server"
 msgid "Indirizzo del server CalDAV: di solito basta il nome, altrimenti quello completo delle istruzioni del tuo servizio. OllaDesk usa solo connessioni cifrate."
 msgstr "Address of the CalDAV server: usually the name is enough, otherwise the full address from your service's instructions. OllaDesk only uses encrypted connections."
 
-#: olladesk/calendar_tools.py:192
+#: olladesk/calendar_tools.py:220
 #, python-brace-format
 msgid "Quando: {start} – {end}"
 msgstr "When: {start} – {end}"
 
-#: olladesk/calendar_tools.py:193
+#: olladesk/calendar_tools.py:221
 #, python-brace-format
 msgid "Fuso orario: {zone}"
 msgstr "Time zone: {zone}"
 
-#: olladesk/calendar_tools.py:195
+#: olladesk/calendar_tools.py:223
 #, python-brace-format
 msgid "Quando: {days} (tutto il giorno)"
 msgstr "When: {days} (all day)"
 
-#: olladesk/calendar_tools.py:202
-#: olladesk/calendar_tools.py:223
-#, python-brace-format
-msgid "Account: {name}"
-msgstr "Account: {name}"
+#: olladesk/calendar_tools.py:230
+msgid "uno che OllaDesk non sa leggere"
+msgstr "one that OllaDesk cannot read"
 
-#: olladesk/calendar_tools.py:202
-#: olladesk/calendar_tools.py:224
-#, python-brace-format
-msgid "Titolo: {title}"
-msgstr "Title: {title}"
+#: olladesk/calendar_tools.py:231
+msgid "Promemoria: nessuno"
+msgstr "Reminder: none"
 
-#: olladesk/calendar_tools.py:205
-msgid "⚠ Questa data è già passata."
-msgstr "⚠ This date is already in the past."
-
-#: olladesk/calendar_tools.py:207
-#: olladesk/calendar_tools.py:227
-#, python-brace-format
-msgid "Luogo: {place}"
-msgstr "Place: {place}"
-
-#: olladesk/calendar_tools.py:208
+#: olladesk/calendar_tools.py:231
 #, python-brace-format
 msgid "Promemoria: {when}"
 msgstr "Reminder: {when}"
 
-#: olladesk/calendar_tools.py:210
-msgid "Promemoria: nessuno"
-msgstr "Reminder: none"
+#: olladesk/calendar_tools.py:241
+#: olladesk/calendar_tools.py:266
+#, python-brace-format
+msgid "Account: {name}"
+msgstr "Account: {name}"
 
-#: olladesk/calendar_tools.py:229
+#: olladesk/calendar_tools.py:241
+#: olladesk/calendar_tools.py:267
+#, python-brace-format
+msgid "Titolo: {title}"
+msgstr "Title: {title}"
+
+#: olladesk/calendar_tools.py:244
+msgid "⚠ Questa data è già passata."
+msgstr "⚠ This date is already in the past."
+
+#: olladesk/calendar_tools.py:246
+#, python-brace-format
+msgid "⚠ C'è già un evento con questo titolo e questo inizio nel calendario {name} ({reminder})."
+msgstr "⚠ There is already an event with this title and start in the calendar {name} ({reminder})."
+
+#: olladesk/calendar_tools.py:250
+msgid "⚠ Non è stato possibile controllare se c'è già un evento uguale."
+msgstr "⚠ It was not possible to check whether the same event is already there."
+
+#: olladesk/calendar_tools.py:252
+#: olladesk/calendar_tools.py:270
+#, python-brace-format
+msgid "Luogo: {place}"
+msgstr "Place: {place}"
+
+#: olladesk/calendar_tools.py:273
 msgid "⚠ Il testo è abbreviato: si cancella tutto l'evento."
 msgstr "⚠ The text is shortened: the whole event will be deleted."
 
@@ -793,7 +806,7 @@ msgid "Cc: {cc}"
 msgstr "Cc: {cc}"
 
 #: olladesk/mail_tools.py:420
-#: olladesk/write_tools.py:1078
+#: olladesk/write_tools.py:1104
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Subject: {subject}"
@@ -3934,17 +3947,17 @@ msgstr "Decrease the value (hold to scroll)"
 msgid "Aumenta il valore (tieni premuto per scorrere)"
 msgstr "Increase the value (hold to scroll)"
 
-#: olladesk/write_tools.py:1076
+#: olladesk/write_tools.py:1102
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Attachment: {name} ({size})"
 
-#: olladesk/write_tools.py:1077
+#: olladesk/write_tools.py:1103
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "From: {sender}"
 
-#: olladesk/write_tools.py:1079
+#: olladesk/write_tools.py:1105
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Date: {date}"

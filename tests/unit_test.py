@@ -7400,7 +7400,7 @@ def test_calendar_tools_add():
         n = len(srv.files)
         out, err = call(title="Perso", start="2027-01-08 15:30")
         assert not err and "Event saved" in out and len(srv.files) == n
-        assert set(srv.methods()) == {"PROPFIND", "PUT"}
+        assert set(srv.methods()) == {"PROPFIND", "PUT", "REPORT"}      # REPORT: i doppioni
 
         view = write_tools.Request(1, asked[1]).view()
         assert view["allow_rest"] is False and view["hidden"] == 0
@@ -7410,6 +7410,123 @@ def test_calendar_tools_add():
         assert card.apply_btn.text() == "Aggiungi al calendario" and card.rest_btn.isHidden()
         assert "Dentista" in card.diff.toPlainText()
         card.deleteLater()
+    finally:
+        srv.close()
+
+
+def test_calendar_reminders_shown():
+    """0.11, C1: il promemoria di un evento, anche scritto da altri programmi,
+    in list_events e nella scheda di cancellazione."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from fake_caldav import HOME, PASSWORD, USER, FakeCalDav, ics, vevent
+    from olladesk import calendar_tools as ct, tools
+    from olladesk.calendar_dav import Account
+
+    def alarm(*props):
+        return ["BEGIN:VALARM", "ACTION:DISPLAY", *props, "END:VALARM"]
+
+    rome, box = ZoneInfo("Europe/Rome"), HOME + "personale/"
+    timed = ("DTSTART:20270102T140000Z", "DTEND:20270102T150000Z")
+    # (nome, proprietà, promemoria mostrato)
+    cases = [
+        ("Senza", timed, "none"),
+        ("Unora", (*timed, *alarm("TRIGGER:-PT60M")), "Sat 2027-01-02 14:00 (1 hour before the start)"),
+        ("Cinque", (*timed, *alarm("TRIGGER:-PT5M")), "Sat 2027-01-02 14:55 (5 minutes before the start)"),
+        ("Fine", (*timed, *alarm("TRIGGER;RELATED=END:-PT5M")), "Sat 2027-01-02 15:55 (55 minutes after the start)"),
+        ("Fisso", (*timed, *alarm("TRIGGER;VALUE=DATE-TIME:20270101T080000Z")), "Fri 2027-01-01 09:00 (30 hours before the start)"),
+        ("Due", (*timed, *alarm("TRIGGER:PT0S"), *alarm("TRIGGER:-P1D"), *alarm("TRIGGER:-P1D")),
+         "Fri 2027-01-01 15:00 (1 day before the start), Sat 2027-01-02 15:00 (at the start)"),
+        ("Rotto", (*timed, *alarm("TRIGGER:domani")), "one that cannot be read"),
+        ("Vuoto", (*timed, *alarm()), "one that cannot be read"),
+        ("Apple", (*timed, "BEGIN:VALARM", "ACTION:NONE", "TRIGGER;VALUE=DATE-TIME:19760401T005545Z",
+                   "END:VALARM"), "none"),
+        ("Intero", ("DTSTART;VALUE=DATE:20270102", *alarm("TRIGGER:-PT900M")), "Fri 2027-01-01 09:00"),
+        # il giorno prima alla stessa ora, anche con il cambio dell'ora in mezzo
+        ("Cambio", ("DTSTART;TZID=Europe/Rome:20270328T120000", *alarm("TRIGGER:-P1D")),
+         "Sat 2027-03-27 12:00 (23 hours before the start)"),
+        ("Serie", ("DTSTART:20270104T080000Z", "RRULE:FREQ=DAILY;COUNT=2", *alarm("TRIGGER:-PT10M")),
+         "Mon 2027-01-04 08:50 (10 minutes before the start)"),
+    ]
+    srv, asked = FakeCalDav(), []
+    srv.files = {f"{box}{t}.ics": ics(*vevent(t, *props, f"SUMMARY:{t}")) for t, props, _r in cases}
+    reg = tools.ToolRegistry(ct.make_tools(
+        [("Casa", Account(srv.url, USER, PASSWORD))], zone=rome,
+        confirm=lambda ch: asked.append(ch) or False,
+        now=lambda: dt.datetime(2026, 12, 29, 10, tzinfo=rome)))
+    try:
+        out, err = tools.run_call(reg, {"name": "list_events", "arguments": {
+            "start": "2027-01-01", "end": "2027-03-31"}})
+        assert not err, out
+        lines, ids = out.splitlines(), {}
+        for title, _p, want in cases:
+            i = next(i for i, ln in enumerate(lines) if ln.startswith("[") and ln.endswith("· " + title))
+            assert lines[i + 2] == f"    reminder: {want}", (title, lines[i + 2])
+            ids[title] = re.match(r"    id: (\w+) ·", lines[i + 1])[1]
+        assert "    reminder: Tue 2027-01-05 08:50 (10 minutes before the start)" in lines         # ogni ripetizione il suo
+        for title, want in (("Senza", "Promemoria: nessuno"),
+                            ("Unora", "Promemoria: sabato 2 gennaio 2027, 14:00"),
+                            ("Rotto", "Promemoria: uno che OllaDesk non sa leggere")):
+            tools.run_call(reg, {"name": "delete_event", "arguments": {"id": ids[title]}})
+            assert want in asked[-1].diff.splitlines(), asked[-1].diff
+    finally:
+        srv.close()
+
+
+def test_calendar_duplicate_warning():
+    """0.11, C2: un evento uguale a uno che c'è già si segnala nella scheda e
+    al modello, senza bloccare l'aggiunta."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from fake_caldav import HOME, PASSWORD, USER, FakeCalDav, ics, vevent
+    from olladesk import calendar_tools as ct, tools
+    from olladesk.calendar_dav import Account
+
+    rome, srv, asked, answer = ZoneInfo("Europe/Rome"), FakeCalDav(), [], [True]
+    when = ("DTSTART:20270102T140000Z", "DTEND:20270102T150000Z")
+    srv.files = {
+        HOME + "personale/a.ics": ics(*vevent("a", *when, "SUMMARY:Lavare l'auto")),
+        HOME + "semplice/b.ics": ics(*vevent("b", "DTSTART;VALUE=DATE:20270115", "SUMMARY:Bollo",
+                                             "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT900M", "END:VALARM")),
+        HOME + "personale/c.ics": ics(*vevent("c", *when, "SUMMARY:Annullato", "STATUS:CANCELLED")),
+    }
+
+    def add(**a):
+        reg = tools.ToolRegistry(ct.make_tools(
+            [("Casa", Account(srv.url, USER, PASSWORD))], zone=rome,
+            confirm=lambda ch: asked.append(ch) or answer[0],
+            now=lambda: dt.datetime(2026, 12, 29, 10, tzinfo=rome)))
+        return tools.run_call(reg, {"name": "add_event", "arguments": a})
+
+    warn = "⚠ C'è già un evento con questo titolo e questo inizio nel calendario "
+    try:
+        n = len(srv.files)
+        out, err = add(title="lavare l'AUTO", start="2027-01-02 15:00", reminder_minutes=5)
+        assert not err and len(srv.files) == n + 1, out         # avvisa, non blocca
+        assert warn + "Città e casa (Promemoria: nessuno)." in asked[-1].diff, asked[-1].diff
+        assert "Promemoria: sabato 2 gennaio 2027, 14:55" in asked[-1].diff
+        assert "already there: calendar Città e casa, reminder none" in out and "both" in out, out
+        # rifiutato: il modello sa perché
+        answer[0] = False
+        out, err = add(title="Bollo", start="2027-01-15")
+        assert err and "calendar Semplice, reminder Thu 2027-01-14 09:00" in out and "both" not in out, out
+        assert "did not allow" in out and "the user chose not to add it" in out, out
+        assert warn + "Semplice (Promemoria: giovedì 14 gennaio 2027, 09:00)." in asked[-1].diff
+        # altro titolo, altra ora, giorno intero contro orario, evento annullato
+        for a in ({"title": "Lavare", "start": "2027-01-02 15:00"},
+                  {"title": "Lavare l'auto", "start": "2027-01-02 15:30"},
+                  {"title": "Lavare l'auto", "start": "2027-01-02"},
+                  {"title": "Bollo", "start": "2027-01-15 00:00"},
+                  {"title": "Annullato", "start": "2027-01-02 15:00"}):
+            out, err = add(**a)
+            assert "⚠" not in asked[-1].diff and "already there" not in out, (a, asked[-1].diff)
+        # controllo impossibile: lo dice la scheda, e si può salvare lo stesso
+        answer[0], srv.body = True, b"non xml"
+        out, err = add(title="Altro", start="2027-01-03 10:00")
+        assert not err and "Event saved" in out, out
+        assert "⚠ Non è stato possibile controllare se c'è già un evento uguale." in asked[-1].diff
     finally:
         srv.close()
 
@@ -7523,7 +7640,7 @@ def test_calendar_tools_delete():
         ch = asked[-1]
         assert ch.kind == "event_delete" and ch.target == "Città e casa" and ch.label == "Prova"
         assert ch.diff == ("Account: Casa\nTitolo: Prova\nQuando: sabato 26 dicembre 2026, 15:00 – 16:00\n"
-                           "Fuso orario: Europe/Rome\n\nNota\nlunga"), ch.diff
+                           "Fuso orario: Europe/Rome\nPromemoria: nessuno\n\nNota\nlunga"), ch.diff
         # cambiato mentre la scheda è aperta: resta
         changed = before[box + "a b.ics"].replace("Prova", "Prova spostata")
 

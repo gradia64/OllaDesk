@@ -121,6 +121,8 @@ class Event:
     status: str = ""
     uid: str = ""
     url: str = ""       # il file dell'evento; "" se non è dentro il calendario
+    reminders: tuple[dt.datetime, ...] = ()     # quando avvisa, in ordine
+    odd_reminder: bool = False      # ha un promemoria che non si è potuto leggere
 
 
 @dataclass(frozen=True)
@@ -554,6 +556,32 @@ def _title(e: _Component) -> str:
     return " ".join(e.text("SUMMARY", TITLE_CHARS).split()) or "(no title)"
 
 
+def _reminders(e: _Component, zones: _Zones, start: dt.datetime, end: dt.datetime
+               ) -> tuple[tuple[dt.datetime, ...], bool]:
+    """(quando avvisa, ce n'è uno illeggibile) dai VALARM di un evento che va
+    da `start` a `end`. Un promemoria strano non deve far sparire l'evento."""
+    out, odd = set(), False
+    for a in e.sub:
+        # ACTION:NONE: i calendari Apple lo scrivono per dire «nessun avviso»
+        if a.name != "VALARM" or a.text("ACTION", 20).upper() == "NONE":
+            continue
+        try:
+            p = a.get("TRIGGER")
+            if p[1].get("VALUE", "").upper() == "DATE-TIME":
+                t, tz, _ = _when(p)
+                at = zones.attach(t, tz)
+            else:
+                days, exact = _duration(p[2])
+                at = end if p[1].get("RELATED", "").upper() == "END" else start
+                if days:        # i giorni contano sul calendario, come in `_duration`
+                    at = (at.replace(tzinfo=None) + days).replace(tzinfo=at.tzinfo)
+                at = at.astimezone(UTC) + exact
+            out.add(at.astimezone(UTC))
+        except _BROKEN:         # anche senza TRIGGER
+            odd = True
+    return tuple(t.astimezone(zones.local) for t in sorted(out)), odd
+
+
 def _occurrences(e: _Component, zones: _Zones, lo, hi, moved) -> list[Event]:
     if not e.get("DTSTART"):
         raise CalendarError("event without a start")
@@ -605,7 +633,9 @@ def _occurrences(e: _Component, zones: _Zones, lo, hi, moved) -> list[Event]:
         if su in skip or not (su < hi.astimezone(UTC) and (fu > lo.astimezone(UTC)
                                                            or su >= lo.astimezone(UTC))):
             continue
+        reminders, odd = _reminders(e, zones, s, f if all_day else fu.astimezone(s.tzinfo))
         out.append(Event(
+            reminders=reminders, odd_reminder=odd,
             start=s if all_day else su.astimezone(zones.local),
             end=f if all_day else fu.astimezone(zones.local), all_day=all_day,
             title=" ".join(e.text("SUMMARY", TITLE_CHARS).split()),
