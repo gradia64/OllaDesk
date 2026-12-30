@@ -806,114 +806,114 @@ msgstr ""
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr ""
 
-#: olladesk/mail_jobs.py:615
+#: olladesk/mail_jobs.py:647
 #, python-brace-format
 msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:643
+#: olladesk/mail_jobs.py:675
 #, python-brace-format
 msgid "Mail trovate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:644
+#: olladesk/mail_jobs.py:676
 #, python-brace-format
 msgid "fatte: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:645
+#: olladesk/mail_jobs.py:677
 #, python-brace-format
 msgid "non riuscite: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:645
+#: olladesk/mail_jobs.py:677
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:646
+#: olladesk/mail_jobs.py:678
 #, python-brace-format
 msgid "file nuovi: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:646
+#: olladesk/mail_jobs.py:678
 #, python-brace-format
 msgid "non trattate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:647
+#: olladesk/mail_jobs.py:679
 #, python-brace-format
 msgid "file già presenti: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:652
+#: olladesk/mail_jobs.py:684
 #, python-brace-format
 msgid "Dove sono i file già presenti: {folders}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:655
+#: olladesk/mail_jobs.py:687
 #, python-brace-format
 msgid "Allegati non salvati nelle mail con più allegati: {n} ({names})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:659
+#: olladesk/mail_jobs.py:691
 #, python-brace-format
 msgid "Somma degli importi letti: {sums}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:660
+#: olladesk/mail_jobs.py:692
 #, python-brace-format
 msgid "{amount} (mail: {n})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:663
+#: olladesk/mail_jobs.py:695
 #, python-brace-format
 msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:666
+#: olladesk/mail_jobs.py:698
 msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr ""
 
-#: olladesk/mail_jobs.py:667
+#: olladesk/mail_jobs.py:699
 msgid "non riuscita"
 msgstr ""
 
-#: olladesk/mail_jobs.py:667
+#: olladesk/mail_jobs.py:699
 msgid "non trattata"
 msgstr ""
 
-#: olladesk/mail_jobs.py:667
+#: olladesk/mail_jobs.py:699
 msgid "saltata"
 msgstr ""
 
-#: olladesk/mail_jobs.py:668
+#: olladesk/mail_jobs.py:700
 msgid "da controllare"
 msgstr ""
 
-#: olladesk/mail_jobs.py:669
+#: olladesk/mail_jobs.py:701
 msgid "hai rifiutato il salvataggio"
 msgstr ""
 
-#: olladesk/mail_jobs.py:670
+#: olladesk/mail_jobs.py:702
 msgid "data"
 msgstr ""
 
-#: olladesk/mail_jobs.py:670
+#: olladesk/mail_jobs.py:702
 msgid "importo"
 msgstr ""
 
-#: olladesk/mail_jobs.py:677
+#: olladesk/mail_jobs.py:709
 #, python-brace-format
 msgid "non presente nel testo: {fields}"
 msgstr ""
 
-#: olladesk/mail_tools.py:1035
+#: olladesk/mail_tools.py:1036
 #, python-brace-format
 msgid "Il {date}, {sender} ha scritto:"
 msgstr ""
 
-#: olladesk/mail_tools.py:1076
+#: olladesk/mail_tools.py:1077
 #, python-brace-format
 msgid "Dalla mail «{subject}» di {sender}, {date}"
 msgstr ""
@@ -949,7 +949,7 @@ msgid "Cc: {cc}"
 msgstr ""
 
 #: olladesk/mail_tools.py:610
-#: olladesk/write_tools.py:1370
+#: olladesk/write_tools.py:1384
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
@@ -4259,17 +4259,22 @@ msgstr ""
 msgid "(il file esistente viene sostituito per intero)"
 msgstr ""
 
-#: olladesk/write_tools.py:1368
+#: olladesk/write_tools.py:1382
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr ""
 
-#: olladesk/write_tools.py:1369
+#: olladesk/write_tools.py:1383
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr ""
 
-#: olladesk/write_tools.py:1371
+#: olladesk/write_tools.py:1385
 #, python-brace-format
 msgid "Data: {date}"
+msgstr ""
+
+#: olladesk/write_tools.py:1386
+#, python-brace-format
+msgid "⚠ C'è già una copia identica: {path}"
 msgstr ""

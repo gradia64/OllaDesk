@@ -286,7 +286,7 @@ def job_board(job: mail_jobs.MailJob) -> str:
                      if first["subfolders"] else f"directly in {first['save_to']}/")
             steps.append(f"- save its document with save_mail_attachment {where}, without opening "
                          "the message; do it even if the file seems to be there already: OllaDesk "
-                         "compares the two and never saves a copy;")
+                         "compares the two and avoids copies, or asks the user;")
             if any(len(job.missing(i)) > 1 for i in job.group):
                 steps.append("- if a message has more attachments save every one the user asked "
                              "for; when the others are not needed call mark_mails with status done "
@@ -856,14 +856,15 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     def save_in_job(run):
         """save_mail_attachment che aggiorna la lista e salva dove dice il lavoro."""
         def save(args: dict) -> str:
-            from .write_tools import Rejected
+            from .write_tools import BY_SUBFOLDER, Rejected
             uid, folder = folder_of(args)
             item = job.get(folder, uid)
             if item is None:
                 return run(args)
             name = str(args.get("name") or "")
             try:
-                args = {**args, "path": job.target(item, args.get("path"))}
+                args = {**args, "path": job.target(item, args.get("path")),
+                        BY_SUBFOLDER: item["subfolders"]}
             except ValueError as e:
                 raise ToolError(str(e)) from None
             try:
@@ -1149,7 +1150,9 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                     "reason": {"type": "string", "description": "Why skipped, or a short note."},
                     "supplier": {"type": "string"},
                     "date": {"type": "string", "description": "Date of the document, YYYY-MM-DD."},
-                    "amount": {"type": "string", "description": "Total with its currency."},
+                    "amount": {"type": "string", "description": (
+                        "Total with its currency. If the message has several invoices or receipts, "
+                        "all their totals: 10,00 € + 5,00 €.")},
                     "number": {"type": "string", "description": "Number of the document."},
                     "rest_not_needed": {"type": "boolean", "description": (
                         "The user did not ask for its other attachments.")},

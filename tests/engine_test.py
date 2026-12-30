@@ -1820,6 +1820,8 @@ print("9l. posta per chat, indipendente dai 🔧, M5 OK")
 # richiesta, e una risposta scritta troppo presto non chiude il lavoro.
 from email.message import EmailMessage  # noqa: E402
 
+from olladesk import mail_jobs  # noqa: E402
+
 imap = _mail_server()
 for n in range(20):
     m = EmailMessage()
@@ -1964,7 +1966,7 @@ try:
     assert "20 done, 0 skipped, 0 failed, 0 left" in sent[-1]["messages"][-1]["content"]
     assert len(list(job_dir.iterdir())) == 20
     msgs = config.load_chat(cj)["messages"]
-    assert msgs[-1]["mail_job"]["resume"] is None and msgs[-1]["mail_job"]["new_files"] == 20
+    assert mail_jobs.pending(msgs, FakeImap.USER) is None and msgs[-1]["mail_job"]["new_files"] == 20
     assert msgs[1]["mail_job"]["resume"] is None           # la vecchia lista non torna
     n0 = len(payloads)
     engine.send(cj, "grazie", "finto", mail=True, tools="write")
@@ -1994,6 +1996,15 @@ try:
     assert wait_until(lambda: not engine.busy(), 20000)
     r = config.load_chat(cj)["messages"][-1]["mail_job"]
     assert (r["done"], r["new_files"], len(list(job_dir.iterdir()))) == (20, 20, 20), r
+    # annullato a lavoro finito (prova sulla posta vera del 2026-12-29)
+    assert engine.undo_answer(cj, 3) == {"failed": [], "in_trash": []}
+    r = config.load_chat(cj)["messages"][3]["mail_job"]
+    assert (r["done"], r["left"], r["new_files"], len(list(job_dir.iterdir()))) == (0, 20, 0, 0), r
+    fake.script = [[RESUME], [_save(n) for n in order[:8]], [_save(n) for n in order[8:16]],
+                   [_save(n) for n in order[16:]]]
+    engine.send(cj, "continua", "finto", mail=True, tools="write")
+    assert wait_until(lambda: not engine.busy(), 20000)
+    assert len(list(job_dir.iterdir())) == 20
     engine.delete_chat(cj)
 
     # il modello risponde subito: si riprende, ma non all'infinito

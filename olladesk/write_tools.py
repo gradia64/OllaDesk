@@ -221,6 +221,7 @@ def binary_refusal(label: str, suffix: str) -> str:
 ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir", "attachment"})
 # dato su un allegato vale solo per gli allegati, che sono sempre file nuovi: non
 # deve far passare senza scheda la riscrittura di un file che c'è già
+BY_SUBFOLDER = "_by_subfolder"     # argomento interno: lavoro che divide in sottocartelle
 ALLOW_REST_OF = {"attachment": frozenset({"attachment"})}
 # allegati della posta che si possono salvare (S1): documenti e immagini. Niente
 # programmi, script, HTML, archivi né documenti con macro: li manda chiunque
@@ -1354,26 +1355,50 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
                             "overwritten. Choose another file name.")
         whole = True
-        if real not in twin_told:
+        # la ripetizione si riconosce dall'allegato, non dal percorso: muse-glimmer
+        # riprovava con un altro nome e la copia chiesta non si faceva mai
+        # (prova sulla posta vera del 2026-12-29)
+        source = str(args.get("uid") or "").strip(), a["name"]
+        warn = ""
+        if source not in twin_told:
             twin, whole = twin_elsewhere(s, real, data)
-            if twin is not None:
-                twin_told.add(real)
+            # in una sottocartella precisa («salva in Prove fatture») la copia può
+            # essere voluta, e il modello spesso non insiste: decide l'utente dalla
+            # scheda. Non se la copia è già lì sotto, né in un lavoro in cui la
+            # sottocartella la sceglie il modello: lì sarebbe un doppione
+            root = s.path.resolve()
+            if twin is not None and not args.get(BY_SUBFOLDER) and real.parent != root \
+                    and real.parent not in root.joinpath(twin).parents:
+                warn = _label_path(s, twin)
+            elif twin is not None:
+                twin_told.add(source)
                 return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte, "
                         "in another folder. Nothing was saved again: tell the user where it is. "
-                        "Only if the user explicitly asked for a second copy, make this same "
-                        "call again.")
+                        "Only if the user explicitly asked for a second copy, or for all the "
+                        "files in this folder, make this same call again.")
         check_similar(s, real.parent, real)
         size = f"{len(data) // 1024 or 1} KB"
         view = "\n".join((
             _("Allegato: {name} ({size})").format(name=_one_line(a["name"]), size=size),
             _("Da: {sender}").format(sender=_one_line(a["from"])),
             _("Oggetto: {subject}").format(subject=_one_line(a["subject"])),
-            _("Data: {date}").format(date=a["date"]))) + "\n"
-        apply_data(s, raw, real, label, None, data, "attachment", view)
+            _("Data: {date}").format(date=a["date"]),
+            *([_("⚠ C'è già una copia identica: {path}").format(path=_one_line(warn))]
+              if warn else []))) + "\n"
+        try:
+            apply_data(s, raw, real, label, None, data, "attachment", view)
+        except Rejected:
+            if not warn:
+                raise
+            return (f"Already there: {warn} is the same file, byte for byte, in another folder. "
+                    "The user chose not to make a second copy: do not ask again.")
+        twin_told.discard(source)      # una copia in più: per un'altra ancora si richiede
         # Nanbeige (prova del 2026-12-29) passava solo la cartella e poi diceva
         # di aver messo la data nel nome, come chiesto
         own = (" The file kept the attachment's own name: nothing was added to it." if into
                else "")
+        if warn:
+            own += f" An identical copy was already in {warn}: tell the user."
         if not whole:
             own += (" The shared folder has too many files to check them all: tell the user that "
                     "the same file may already be in another subfolder.")
@@ -1399,7 +1424,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 continue
         return None
 
-    twin_told: set[Path] = set()
+    twin_told: set[tuple[str, str]] = set()
 
     def twin_elsewhere(s: Shared, real: Path, data: bytes) -> tuple[str | None, bool]:
         """Un file identico nel resto della cartella condivisa: 15 PDF già nelle
@@ -1749,8 +1774,9 @@ def _one_line(text: str) -> str:
 
 def similar_names(a: str, b: str) -> bool:
     """Due nomi di cartella che sembrano la stessa cosa: uguali senza badare a
-    maiuscole, segni e numeri, o uno con parole in più in fondo («Prima» e
-    «Prima Assicurazioni»). Con numeri diversi in entrambi («Fatture 2025» e
+    maiuscole, segni e numeri, con una sola lettera diversa («Prova fatture» e
+    «Prove fatture»), o uno con parole in più in fondo («Prima» e «Prima
+    Assicurazioni»). Con numeri diversi in entrambi («Fatture 2025» e
     «Fatture 2026») sono due cartelle."""
     def split(name: str) -> tuple[list[str], list[str]]:
         parts = re.findall(r"\d+|[^\W\d_]+", name.casefold())
@@ -1759,7 +1785,18 @@ def similar_names(a: str, b: str) -> bool:
     if not wa or not wb or (na and nb and na != nb):
         return False
     n = min(len(wa), len(wb))
-    return "".join(wa) == "".join(wb) or (len("".join(wa[:n])) >= 4 and wa[:n] == wb[:n])
+    return _one_letter("".join(wa), "".join(wb)) or (len("".join(wa[:n])) >= 4 and wa[:n] == wb[:n])
+
+
+def _one_letter(a: str, b: str) -> bool:
+    """Uguali, o con una lettera cambiata, in più o in meno. In un nome corto una
+    lettera basta a dire un'altra cosa («Casa» e «Cassa»)."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 6 or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + (len(a) >= len(b)):] == b[i + (len(b) >= len(a)):]
 
 
 def attachment_name(name: str) -> str:

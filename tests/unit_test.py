@@ -1387,7 +1387,7 @@ def test_mail_job_resume():
     assert mail_jobs.pending(msgs, "a@x") is None
     for i in k.items.values():
         i["state"] = "done"
-    assert k.dump() is None                                 # finito: nulla da riprendere
+    assert mail_jobs.MailJob.load(k.dump()) is None                                 # finito: nulla da riprendere
 
 
 def test_mail_job_resume_tool():
@@ -1481,6 +1481,25 @@ def test_mail_job_amounts():
         j.mark(i, {"status": "done", "amount": amount})
     assert j.amounts() == {"EUR": [4000, -1500, -500]} and "20.00 EUR" in j.sums()
 
+    # due ricevute nella stessa mail (prova sulla posta vera del 2026-12-29)
+    text = "RICEVUTA 19/01/2026 Totale 362,35 € RICEVUTA 18/02/2026 Totale 63,38 € 5 USD"
+    for value, ok in (("362.35 € + 63.38 €", True), ("362,35 + 63,38 €", True), ("362,35 €; 63,38 €", True),
+                      ("362,35 € + 5 USD", True), ("362,35 € + 64,00 €", False),
+                      ("425,73 €", False), ("362,35 € + 63,38 USD", False)):
+        assert has_amount(value, text) is ok, value
+    has_date = mail_jobs.has_date
+    assert has_date("2026-01-19 / 2026-02-18", text) and has_date("2026-01-19, 2026-02-18", text)
+    assert not has_date("2026-01-19 / 2026-02-19", text)
+    j = mail_jobs.MailJob()
+    j.add("P", [{"uid": "1", "date": "2026-12-29 10:00", "from": "N", "subject": "x", "snippet": text},
+                {"uid": "2", "date": "2026-12-29 10:00", "from": "N", "subject": "x", "snippet": "59,31 €"}])
+    a, b = j.group
+    assert "every amount" in j.mark(a, {"status": "done", "amount": "362,35 € + 1,00 €"})
+    assert "done." in j.mark(a, {"status": "done", "amount": "362.35 € + 63.38 €",
+                                 "date": "2026-01-19 / 2026-02-18"}) and not a["check"]
+    j.mark(b, {"status": "done", "amount": "59,31 €"})
+    assert j.amounts() == {"EUR": [42573, 5931]} and j.sums() == "485.04 EUR (2 messages)"
+
 
 def test_mail_job_many_attachments():
     """Revisione 0.11, B3: una mail con più allegati non è fatta dopo il primo."""
@@ -1506,7 +1525,7 @@ def test_mail_job_many_attachments():
     j.refused(i, "b.pdf")
     assert i["state"] == "todo"
     j.saved(i, "F/c.pdf", name="c.pdf")
-    assert i["state"] == "done" and j.dump() is None and j.report()["rest"] == []
+    assert i["state"] == "done" and mail_jobs.MailJob.load(j.dump()) is None and j.report()["rest"] == []
     # il modello lascia fuori gli altri: si chiede una volta, e l'utente lo vede
     j, i = job(extract=True)
     j.saved(i, "F/b.pdf", name="b.pdf")
@@ -7081,17 +7100,35 @@ def test_save_mail_attachment():
             out, err = save("altra.pdf", "Fatture/2026/marzo.pdf")
             assert err and "DIFFERENT" in out and f.read_bytes() == pdf and len(seen) == n, out
             # una cartella: il nome dell'allegato, ripulito
-            for path in ("Fatture/Negozio", "Fatture/Nuovo S.r.l./", "Fatture"):
-                # la copia nell'altra sottocartella si segnala, senza chiedere;
-                # la stessa chiamata rifatta vuol dire che è voluta
-                n = len(seen)
+            for path in ("Fatture/Negozio", "Fatture/Nuovo S.r.l./"):
+                # la copia è in un'altra sottocartella: decide l'utente dalla scheda
+                n, answer[0] = len(seen), False
                 out, err = save("Fattura 12.pdf", path)
-                assert not err and "is the same file, byte for byte, in another folder" in out, out
-                assert "Already there: Fatture/" in out and len(seen) == n, out
+                assert not err and "chose not to make a second copy" in out and len(seen) == n + 1, out
+                assert "⚠ C'è già una copia identica: Fatture/" in seen[-1].diff, seen[-1].diff
+                assert "marzo.pdf" in seen[-1].diff or "Fattura 12.pdf" in seen[-1].diff
+                answer[0] = True
                 out, err = save("Fattura 12.pdf", path)
                 assert not err and out.startswith("Saved") and "/Fattura 12.pdf" in out, out
                 assert "own name" in out, out      # il nome chiesto dall'utente non c'è
+                assert "An identical copy was already in Fatture/" in out, out
             assert (root / "Nuovo S.r.l." / "Fattura 12.pdf").read_bytes() == pdf
+            # nella cartella che le contiene tutte, o quando la sottocartella la
+            # sceglie il modello, non si chiede: conta solo se insiste, anche con
+            # un altro nome
+            def by_model(path):
+                return tools.run_call(wreg, {"name": "save_mail_attachment", "arguments": {
+                    "uid": uid, "name": "Fattura 12.pdf", "path": path,
+                    write_tools.BY_SUBFOLDER: True}})
+            for run, first, second in (
+                    (lambda p: save("Fattura 12.pdf", p), "Fatture", "Fatture"),
+                    (by_model, "Fatture/Prove/INV/12.pdf", "Fatture/Prove/2026-12 Negozio 12.pdf")):
+                n = len(seen)
+                out, err = run(first)
+                assert not err and "Already there: Fatture/" in out and len(seen) == n, out
+                assert "in another folder" in out, out
+                out, err = run(second)
+                assert not err and out.startswith("Saved") and len(seen) == n + 1, out
             out, err = save("../../.bashrc.pdf", "Fatture/Negozio/")
             assert not err and len(list((root / "Negozio").iterdir())) == 2, out
             assert sorted(p.name for p in Path(tmp).iterdir()) == ["Fatture", "nota.txt"]
@@ -9174,6 +9211,60 @@ def test_mail_job_deepseek():
     assert j.add("Etichetta", [mail("7", msgid="<a@x>"), mail("8", msgid="<b@x>"), mail("9")]) == 2
     # stesso id ma un'altra mail: non si perde
     assert j.add("Altra", [mail("5", msgid="<a@x>", subject="diverso")]) == 1
+
+
+def test_mail_job_undone_when_finished():
+    """Prova del 2026-12-29 sulla posta vera: lavoro già finito e poi annullato,
+    con due PDF che c'erano già altrove e salvati una seconda volta."""
+    from olladesk import mail_jobs, write_tools
+
+    def mail(uid):
+        return {"uid": uid, "date": "2026-12-09", "from": "A", "subject": "x", "snippet": "288,40 €",
+                "attachments": ["a.pdf"]}
+
+    def message(job, box="x"):
+        report = job.report()
+        if report["resume"]:
+            report["resume"]["mailbox"] = box
+        return {"mail_job": report}
+    for first in (False, True):
+        j = mail_jobs.MailJob()
+        j.add("P", [mail("1")], save_to="F", extract=True)
+        i = j.group[0]
+        if first:
+            j.saved(i, "F/Acinque/a.pdf", True, "a.pdf")
+        j.saved(i, "F/Prova/a.pdf", False, "a.pdf")
+        j.mark(i, {"status": "done", "amount": "288,40 €"})
+        assert j.file_counts() == (1, 0) and j.old_folders() == [] and i["state"] == "done"
+        msgs = [message(j)]
+        assert mail_jobs.pending(msgs, "x") is None        # finito: niente da continuare
+        mail_jobs.undone(msgs, {"F/Prova/a.pdf"})
+        r = msgs[0]["mail_job"]
+        assert (r["done"], r["left"], r["new_files"], r["old_files"]) == (0, 1, 0, 0), r
+        again = mail_jobs.pending(msgs, "x")
+        assert again is not None and again.count("todo") == 1
+    # un lavoro finito dopo non nasconde quello interrotto prima, né si perde
+    old, done = mail_jobs.MailJob(), mail_jobs.MailJob()
+    old.add("P", [mail("7")], save_to="F")
+    done.add("P", [mail("8")], save_to="F")
+    done.saved(done.group[0], "F/b.pdf", False, "a.pdf")
+    msgs = [message(old), message(done)]
+    assert list(mail_jobs.pending(msgs, "x").items) == [("P", "7")]
+    mail_jobs.forget(msgs, done, "x")
+    assert msgs[0]["mail_job"]["resume"] and msgs[1]["mail_job"]["resume"]
+    # senza file nuovi non resta nessuna lista
+    j = mail_jobs.MailJob()
+    j.add("P", [mail("1")], save_to="F")
+    j.saved(j.group[0], "F/v/a.pdf", True, "a.pdf")
+    assert j.dump() is None
+
+    same = write_tools.similar_names
+    for a, b in (("Prova fatture", "Prove fatture"), ("Fattura", "Fatture 2026"), ("Bollete", "Bollette"),
+                 ("Fatture", "Fatturex"), ("eFarma", "EFARMA")):
+        assert same(a, b) and same(b, a), (a, b)
+    for a, b in (("Casa", "Cassa"), ("Gennaio", "Febbraio"), ("Fatture 2025", "Fatture 2026"),
+                 ("Bollette", "Ricevute"), ("Giugno", "Luglio")):
+        assert not same(a, b) and not same(b, a), (a, b)
 
 
 def test_mail_search_deepseek():

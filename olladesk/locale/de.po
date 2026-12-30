@@ -822,114 +822,114 @@ msgstr "Anderer IMAP-Server"
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr "Adresse und Port des IMAP-Servers stehen in der Anleitung Ihres E-Mail-Anbieters. OllaDesk verwendet nur verschlüsselte Verbindungen."
 
-#: olladesk/mail_jobs.py:615
+#: olladesk/mail_jobs.py:647
 #, python-brace-format
 msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
 msgstr "Gruppe {group} von {groups} · bearbeitete E-Mails: {handled} von {total}"
 
-#: olladesk/mail_jobs.py:643
+#: olladesk/mail_jobs.py:675
 #, python-brace-format
 msgid "Mail trovate: {n}"
 msgstr "Gefundene E-Mails: {n}"
 
-#: olladesk/mail_jobs.py:644
+#: olladesk/mail_jobs.py:676
 #, python-brace-format
 msgid "fatte: {n}"
 msgstr "erledigt: {n}"
 
-#: olladesk/mail_jobs.py:645
+#: olladesk/mail_jobs.py:677
 #, python-brace-format
 msgid "non riuscite: {n}"
 msgstr "fehlgeschlagen: {n}"
 
-#: olladesk/mail_jobs.py:645
+#: olladesk/mail_jobs.py:677
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr "übersprungen: {n}"
 
-#: olladesk/mail_jobs.py:646
+#: olladesk/mail_jobs.py:678
 #, python-brace-format
 msgid "file nuovi: {n}"
 msgstr "neue Dateien: {n}"
 
-#: olladesk/mail_jobs.py:646
+#: olladesk/mail_jobs.py:678
 #, python-brace-format
 msgid "non trattate: {n}"
 msgstr "nicht bearbeitet: {n}"
 
-#: olladesk/mail_jobs.py:647
+#: olladesk/mail_jobs.py:679
 #, python-brace-format
 msgid "file già presenti: {n}"
 msgstr "schon vorhandene Dateien: {n}"
 
-#: olladesk/mail_jobs.py:652
+#: olladesk/mail_jobs.py:684
 #, python-brace-format
 msgid "Dove sono i file già presenti: {folders}"
 msgstr "Wo die schon vorhandenen Dateien liegen: {folders}"
 
-#: olladesk/mail_jobs.py:655
+#: olladesk/mail_jobs.py:687
 #, python-brace-format
 msgid "Allegati non salvati nelle mail con più allegati: {n} ({names})"
 msgstr "Nicht gespeicherte Anhänge in E-Mails mit mehreren Anhängen: {n} ({names})"
 
-#: olladesk/mail_jobs.py:659
+#: olladesk/mail_jobs.py:691
 #, python-brace-format
 msgid "Somma degli importi letti: {sums}"
 msgstr "Summe der gelesenen Beträge: {sums}"
 
-#: olladesk/mail_jobs.py:660
+#: olladesk/mail_jobs.py:692
 #, python-brace-format
 msgid "{amount} (mail: {n})"
 msgstr "{amount} (E-Mails: {n})"
 
-#: olladesk/mail_jobs.py:663
+#: olladesk/mail_jobs.py:695
 #, python-brace-format
 msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
 msgstr "Weitere E-Mails passen zur Suche, blieben aber außerhalb des Auftrags (höchstens {max}): {n}"
 
-#: olladesk/mail_jobs.py:666
+#: olladesk/mail_jobs.py:698
 msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr "Schreiben Sie «weiter», um mit den übrigen E-Mails fortzufahren."
 
-#: olladesk/mail_jobs.py:667
+#: olladesk/mail_jobs.py:699
 msgid "non riuscita"
 msgstr "fehlgeschlagen"
 
-#: olladesk/mail_jobs.py:667
+#: olladesk/mail_jobs.py:699
 msgid "non trattata"
 msgstr "nicht bearbeitet"
 
-#: olladesk/mail_jobs.py:667
+#: olladesk/mail_jobs.py:699
 msgid "saltata"
 msgstr "übersprungen"
 
-#: olladesk/mail_jobs.py:668
+#: olladesk/mail_jobs.py:700
 msgid "da controllare"
 msgstr "zu prüfen"
 
-#: olladesk/mail_jobs.py:669
+#: olladesk/mail_jobs.py:701
 msgid "hai rifiutato il salvataggio"
 msgstr "Sie haben das Speichern abgelehnt"
 
-#: olladesk/mail_jobs.py:670
+#: olladesk/mail_jobs.py:702
 msgid "data"
 msgstr "Datum"
 
-#: olladesk/mail_jobs.py:670
+#: olladesk/mail_jobs.py:702
 msgid "importo"
 msgstr "Betrag"
 
-#: olladesk/mail_jobs.py:677
+#: olladesk/mail_jobs.py:709
 #, python-brace-format
 msgid "non presente nel testo: {fields}"
 msgstr "nicht im Text gefunden: {fields}"
 
-#: olladesk/mail_tools.py:1035
+#: olladesk/mail_tools.py:1036
 #, python-brace-format
 msgid "Il {date}, {sender} ha scritto:"
 msgstr "Am {date} schrieb {sender}:"
 
-#: olladesk/mail_tools.py:1076
+#: olladesk/mail_tools.py:1077
 #, python-brace-format
 msgid "Dalla mail «{subject}» di {sender}, {date}"
 msgstr "Aus der E-Mail «{subject}» von {sender}, {date}"
@@ -965,7 +965,7 @@ msgid "Cc: {cc}"
 msgstr "Cc: {cc}"
 
 #: olladesk/mail_tools.py:610
-#: olladesk/write_tools.py:1370
+#: olladesk/write_tools.py:1384
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Betreff: {subject}"
@@ -1991,7 +1991,13 @@ msgid ""
 "• Con una cartella allegata e gli strumenti su «Scrivere file» o «Accesso completo» salva gli allegati originali (PDF, immagini, documenti, XML e P7M) nella cartella, con la tua conferma. I file che ci sono già non vengono sovrascritti.\n"
 "• Su molte mail lavora a gruppi e alla fine mostra il resoconto. Se si interrompe, scrivi «continua» nella stessa conversazione.\n"
 "• Con più account, la freccia accanto alla busta sceglie la casella."
-msgstr "Fügen Sie in Einstellungen → E-Mail ein Konto hinzu und schalten Sie dann den Umschlag im Eingabefeld ein: Er gilt für diese Unterhaltung und braucht ein Modell, das Werkzeuge verwendet.\n• Das Modell sucht und liest E-Mails und deren Anhänge (Text, PDF, Dokumente). Zum Beispiel: «Was muss ich diese Woche bezahlen?»\n• Mit Ihrer Bestätigung speichert es einen Antwortentwurf oder markiert eine E-Mail als gelesen. Es sendet, verschiebt und löscht nichts: Den Entwurf senden Sie selbst aus Ihrem E-Mail-Programm.\n• Mit einem angehängten Ordner und den Werkzeugen auf «Dateien schreiben» oder «Vollzugriff» speichert es die Originalanhänge (PDF, Bilder, Dokumente, XML und P7M) im Ordner, mit Ihrer Bestätigung. Vorhandene Dateien werden nie überschrieben.\n• Bei vielen E-Mails arbeitet es in Gruppen und zeigt am Ende einen Bericht. Wird die Arbeit unterbrochen, schreiben Sie in derselben Unterhaltung «weiter».\n• Bei mehreren Konten wählt der Pfeil neben dem Umschlag das Postfach."
+msgstr ""
+"Fügen Sie in Einstellungen → E-Mail ein Konto hinzu und schalten Sie dann den Umschlag im Eingabefeld ein: Er gilt für diese Unterhaltung und braucht ein Modell, das Werkzeuge verwendet.\n"
+"• Das Modell sucht und liest E-Mails und deren Anhänge (Text, PDF, Dokumente). Zum Beispiel: «Was muss ich diese Woche bezahlen?»\n"
+"• Mit Ihrer Bestätigung speichert es einen Antwortentwurf oder markiert eine E-Mail als gelesen. Es sendet, verschiebt und löscht nichts: Den Entwurf senden Sie selbst aus Ihrem E-Mail-Programm.\n"
+"• Mit einem angehängten Ordner und den Werkzeugen auf «Dateien schreiben» oder «Vollzugriff» speichert es die Originalanhänge (PDF, Bilder, Dokumente, XML und P7M) im Ordner, mit Ihrer Bestätigung. Vorhandene Dateien werden nie überschrieben.\n"
+"• Bei vielen E-Mails arbeitet es in Gruppen und zeigt am Ende einen Bericht. Wird die Arbeit unterbrochen, schreiben Sie in derselben Unterhaltung «weiter».\n"
+"• Bei mehreren Konten wählt der Pfeil neben dem Umschlag das Postfach."
 
 #: olladesk/widgets/about.py:131
 #: olladesk/widgets/settings_dialog.py:405
@@ -4371,17 +4377,22 @@ msgstr "(OllaDesk speichert vorher eine Kopie in «{folder}»)"
 msgid "(il file esistente viene sostituito per intero)"
 msgstr "(die vorhandene Datei wird vollständig ersetzt)"
 
-#: olladesk/write_tools.py:1368
+#: olladesk/write_tools.py:1382
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Anhang: {name} ({size})"
 
-#: olladesk/write_tools.py:1369
+#: olladesk/write_tools.py:1383
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "Von: {sender}"
 
-#: olladesk/write_tools.py:1371
+#: olladesk/write_tools.py:1385
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Datum: {date}"
+
+#: olladesk/write_tools.py:1386
+#, python-brace-format
+msgid "⚠ C'è già una copia identica: {path}"
+msgstr "⚠ Eine identische Kopie ist schon vorhanden: {path}"

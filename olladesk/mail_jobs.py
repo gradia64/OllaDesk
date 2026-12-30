@@ -96,6 +96,16 @@ def money(value: object) -> tuple[int | None, str]:
     return (-amount if minus else amount), _currency(text)
 
 
+def each_amount(value: object) -> list[str]:
+    """Gli importi di una mail con più documenti: «362,35 € + 63,38 €». La
+    valuta scritta una volta sola vale per tutti."""
+    parts = [p.strip() for p in re.split(r"[+;]", str(value)) if p.strip()]
+    known = {_currency(p) for p in parts} - {_currency("")}
+    if len(parts) > 1 and len(known) == 1:
+        parts = [p if _currency(p) in known else f"{p} {next(iter(known))}" for p in parts]
+    return parts
+
+
 def _without_dates(text: str) -> str:
     """Il testo senza date e ore: «20 marzo 2026» non è un importo di 20 euro."""
     def words(m, month):
@@ -108,7 +118,11 @@ def _without_dates(text: str) -> str:
 
 def has_amount(value: object, text: str) -> bool:
     """L'importo c'è nel testo, con lo stesso segno e senza un'altra valuta:
-    «−15,00 €» registrato come 15 euro entrava nella somma con il segno sbagliato."""
+    «−15,00 €» registrato come 15 euro entrava nella somma con il segno sbagliato.
+    Se sono più d'uno devono esserci tutti."""
+    parts = each_amount(value)
+    if len(parts) > 1:
+        return all(has_amount(p, text) for p in parts)
     wanted, currency = money(value)
     if wanted is None:
         return False
@@ -141,7 +155,11 @@ def _month(word: str) -> int:
 
 
 def has_date(value: object, text: str) -> bool:
-    """La data (AAAA-MM-GG) c'è nel testo, in uno dei modi di scriverla."""
+    """La data (AAAA-MM-GG) c'è nel testo, in uno dei modi di scriverla. Con più
+    documenti, tutte."""
+    parts = [p for p in re.split(r"[+;,/]", str(value)) if p.strip()]
+    if len(parts) > 1:
+        return all(has_date(p, text) for p in parts)
     m = re.fullmatch(r"\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*", str(value))
     if not m:
         return False
@@ -216,9 +234,10 @@ class MailJob:
 
     def dump(self) -> dict | None:
         """La lista da tenere nella chat finché restano mail da fare o non
-        riuscite; None quando non c'è nulla da riprendere."""
+        riuscite, o file nuovi: con «Annulla le modifiche» tornano da salvare
+        anche a lavoro finito. None quando non può servire più."""
         items = list(self.items.values())
-        if all(i["state"] in (DONE, SKIPPED) for i in items):
+        if all(i["state"] in (DONE, SKIPPED) for i in items) and not self.file_counts()[0]:
             return None
         out = []
         for i in items:
@@ -351,7 +370,13 @@ class MailJob:
         item["state"] = DONE if saved and marked else TODO
 
     def saved(self, item: dict, label: str, already: bool = False, name: str = "") -> None:
-        item["parts"][self.part(item, name)] = label
+        part = self.part(item, name)
+        before, item["parts"][part] = item["parts"].get(part), label
+        if before and before != label and before not in item["parts"].values() \
+                and before + _THERE in item["saved"]:
+            # c'era già altrove e l'utente ne ha voluto una seconda copia: conta
+            # quella, e se si annulla l'allegato torna da salvare
+            item["saved"].remove(before + _THERE)
         # lo stesso allegato chiesto due volte non è un file in più
         if label not in map(_plain, item["saved"]):
             # scritto poco fa da questo lavoro per un'altra mail: non «c'era già»
@@ -424,7 +449,8 @@ class MailJob:
             item["asked"] = True
             return (f"uid {uid}: NOT recorded. The {' and '.join(bad)} you gave cannot be found in "
                     "the text you read of this message: read the message or its attachment, then "
-                    "mark it again. If it is not there, leave the field out.")
+                    "mark it again. If it is not there, leave the field out. With several documents "
+                    "write every amount, like 10,00 € + 5,00 €, and every date.")
         # Nanbeige segnava fatte 50 mail senza un importo (prova del 2026-12-29)
         if (item["extract"] or not item["save_to"]) and "amount" not in data and not why:
             return (f"uid {uid}: NOT recorded. Give supplier, date and amount of the document; if "
@@ -487,8 +513,12 @@ class MailJob:
             asked = i["extract"] or not i["save_to"]
             if not asked or i["state"] != DONE or "amount" in i["check"]:
                 continue
-            value, currency = money(amount)
-            if value is not None:
+            mine: dict[str, int] = {}        # una mail con due fatture conta una volta
+            for part in each_amount(amount):
+                value, currency = money(part)
+                if value is not None:
+                    mine[currency] = mine.get(currency, 0) + value
+            for currency, value in mine.items():
                 out.setdefault(currency, []).append(value)
         return out
 
@@ -567,8 +597,8 @@ def pending(messages: list[dict], address: str) -> MailJob | None:
     un'altra gli stessi uid sono mail diverse."""
     for m in reversed(messages):
         saved = _resume_of(m)
-        if saved is not None and saved.get("mailbox") == address:
-            return MailJob.load(saved)
+        if saved is not None and saved.get("mailbox") == address and (job := MailJob.load(saved)):
+            return job          # uno finito non copre quello interrotto prima
     return None
 
 
@@ -580,6 +610,8 @@ def forget(messages: list[dict], job: MailJob, address: str) -> None:
         if saved is None or saved.get("mailbox") != address:
             continue
         old = MailJob.load(saved)
+        if old is None and MailJob._restore(saved) is not None:
+            continue            # finito: la lista serve solo ad «Annulla le modifiche»
         if old is not None and not old.items.keys() & job.items.keys():
             continue
         left = [] if old is None else [
