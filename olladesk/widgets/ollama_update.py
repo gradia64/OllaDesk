@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from .. import updater
+from .. import servers, updater
 from ..i18n import _
 from ..ollama_client import ApiWorker, shutdown_workers
 
@@ -157,7 +157,13 @@ class OllamaUpdateBox(QGroupBox):
         if self._check_pending > 0:
             return
         self._set_check_busy(False)
-        if self._latest_version and self._installed_version not in ("", "?"):
+        if servers.is_colibri(self._installed_version):
+            # le sue versioni non sono quelle di Ollama: «Aggiorna» installerebbe
+            # Ollama per un server che non lo è (prova del 2026-12-30)
+            self.update_status.setText(
+                _("Il server in uso è Colibrì, non Ollama: si aggiorna dal suo programma."))
+            self.update_btn.setEnabled(False)
+        elif self._latest_version and self._installed_version not in ("", "?"):
             if not updater.is_newer(self._latest_version, self._installed_version):
                 self.update_status.setText(_("✓ Ollama è aggiornato."))
                 self.update_btn.setEnabled(False)

@@ -16,13 +16,19 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import servers
 from .i18n import _
 
 APP_NAME = "olladesk"
 LEGACY_APP_NAME = "ollama-gui"   # nome usato prima del rebranding: i dati vengono migrati
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "host": "http://localhost:11434",
+    "host": "http://localhost:11434",    # indirizzo del server in uso
+    # server a cui collegarsi (servers.py, 0.12): {"id", "name", "host",
+    # "model"}; "server" è l'id di quello in uso. servers.sync li accorda con
+    # "host" a ogni lettura e salvataggio
+    "servers": [],
+    "server": "",
     "theme": "dark",            # "dark" | "light" | "system"
     "language": "auto",         # "auto" (lingua del sistema) | "it" | "en" | "fr" | "de" | "es"
     "font_size": 10,
@@ -193,6 +199,7 @@ def load_settings() -> dict:
         if legacy is not None:
             out["mail_accounts"] = [legacy]
             out["mail_default"] = legacy["id"]
+    servers.sync(out)
     return out
 
 
@@ -301,6 +308,7 @@ def save_settings(settings: dict) -> bool:
             # solo i campi noti: una "password" aggiunta a mano non resta nel file
             merged[name] = [{k: v for k, v in e.items() if k in keys}
                             for e in accounts if isinstance(e, dict)]
+    servers.sync(merged)
     return _write_json(config_dir() / "settings.json", merged)
 
 
@@ -338,6 +346,7 @@ def reset_share_host(settings: dict, share_port: int) -> bool:
     if share_port == 11434 or port != share_port or not _is_local_host(parts.hostname or ""):
         return False
     settings["host"] = default
+    servers.sync(settings)
     return True
 
 

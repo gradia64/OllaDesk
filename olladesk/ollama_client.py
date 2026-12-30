@@ -16,6 +16,7 @@ from PySide6.QtCore import QThread, Signal
 
 from . import net
 from .i18n import _
+from .servers import is_colibri
 
 # worker ancora bloccati su un socket quando il loro dialogo si chiude:
 # tenuti in vita qui (senza genitore) finché escono al timeout di rete
@@ -101,30 +102,30 @@ def friendly_error(e: Exception, host: str = "") -> str:
         except Exception:
             body = ""
         if "model" in body.lower() and "not found" in body.lower():
-            return _("Modello non trovato sul server: scaricalo con `ollama pull <modello>`.")
-        return _('Errore HTTP {code} dal server Ollama: {detail}').format(code=e.code, detail=body or e.reason)
+            return _("Modello non trovato sul server: scaricalo da «Modelli» (Ctrl+M) o scegline un altro.")
+        return _('Errore HTTP {code} dal server: {detail}').format(code=e.code, detail=body or e.reason)
     if isinstance(e, urllib.error.URLError):
         reason = getattr(e, "reason", e)
         if isinstance(reason, ConnectionRefusedError):
-            return _('Connessione rifiutata: Ollama non è in esecuzione su {host}? Avvialo '
-                     'con `ollama serve`.').format(host=host or 'localhost')
+            return _('Connessione rifiutata: nessun server risponde su {host}.').format(
+                host=host or 'localhost')
         if isinstance(reason, TimeoutError):
-            return _("Timeout di connessione con il server Ollama.")
-        return _('Impossibile raggiungere il server Ollama ({host}): {reason}').format(host=host, reason=reason)
+            return _("Timeout di connessione con il server.")
+        return _('Impossibile raggiungere il server ({host}): {reason}').format(host=host, reason=reason)
     return str(e)
 
 
 def reply_error(detail: object) -> str:
-    """Errore mandato da Ollama dentro la risposta: il server c'è."""
-    return _("Errore da Ollama: {detail}").format(detail=detail)
+    """Errore mandato dal server dentro la risposta: il server c'è."""
+    return _("Errore dal server: {detail}").format(detail=detail)
 
 
 def server_replied(err: str) -> bool:
     """L'errore è una risposta di Ollama (HTTP, modello mancante, errore a
     generazione iniziata), non un problema di connessione: i testi sono quelli
     di friendly_error e reply_error."""
-    http = _('Errore HTTP {code} dal server Ollama: {detail}').split("{code}")[0]
-    missing = _("Modello non trovato sul server: scaricalo con `ollama pull <modello>`.")
+    http = _('Errore HTTP {code} dal server: {detail}').split("{code}")[0]
+    missing = _("Modello non trovato sul server: scaricalo da «Modelli» (Ctrl+M) o scegline un altro.")
     return bool(err) and err.startswith((http, missing, reply_error("")))
 
 
@@ -527,6 +528,113 @@ class CapsWorker(QThread):
             thinking[name] = thinking_info(data)
         if not self._stopped:
             self.ready.emit(out, thinking)
+
+
+def _loaded(host: str) -> list[dict]:
+    """Modelli caricati su un server (/api/ps): [{"name", "size"}] con la
+    memoria della GPU in byte, 0 se il server non la dice.
+
+    Ollama mette `size_vram` a 0 quando il modello sta tutto nella RAM: non
+    occupa la GPU e non conta. Il gateway di Colibrì scrive sempre 0.
+    """
+    with _open(host, "/api/version", timeout=2) as r:
+        colibri = is_colibri(str(json.loads(r.read()).get("version") or ""))
+    with _open(host, "/api/ps", timeout=2) as r:
+        models = json.loads(r.read()).get("models")
+    out = []
+    for m in models if isinstance(models, list) else []:
+        name = (m.get("name") or m.get("model")) if isinstance(m, dict) else None
+        if not isinstance(name, str) or not name:
+            continue
+        size = m.get("size_vram")
+        size = size if isinstance(size, int) and not isinstance(size, bool) else None
+        if size == 0 and not colibri:
+            continue
+        out.append({"name": name, "size": size or 0})
+    return out
+
+
+class GpuCheckWorker(QThread):
+    """Altri server di questo computer con un modello caricato.
+
+    `ready` porta [{"name", "host", "models"}] dei soli `rivals` che ne hanno;
+    vuoto se `model` è già caricato sul server in uso (il posto ce l'ha) o se
+    non risponde nessuno: un controllo fallito non deve fermare l'invio.
+    """
+
+    ready = Signal(object)
+
+    def __init__(self, host: str, model: str, rivals: list[dict], parent=None):
+        super().__init__(parent)
+        self._host, self._model, self._rivals = host, model, list(rivals)
+        self._stopped = False
+
+    def stop(self) -> None:
+        self._stopped = True      # le richieste durano al più pochi secondi
+
+    def run(self) -> None:
+        out: list[dict] = []
+        try:
+            names = {m["name"] for m in _loaded(self._host)}
+        except Exception:
+            names = set()
+        if not names & {self._model, self._model + ":latest"}:
+            for e in self._rivals:
+                if self._stopped:
+                    return
+                try:
+                    models = _loaded(e["host"])
+                except Exception:
+                    continue      # spento, o non risponde
+                if models:
+                    out.append({"name": e["name"], "host": e["host"], "models": models})
+        if not self._stopped:
+            self.ready.emit(out)
+
+
+class GpuFreeWorker(QThread):
+    """Scarica dalla GPU i modelli indicati (`GpuCheckWorker.ready`) con
+    `keep_alive: 0`, e aspetta che siano usciti. `ready(False)` se qualcuno è
+    ancora lì: di solito sta rispondendo a un altro programma."""
+
+    ready = Signal(bool)
+    WAIT = 20.0
+
+    def __init__(self, busy: list[dict], parent=None):
+        super().__init__(parent)
+        self._busy = busy
+        self._stopped = False
+
+    def stop(self) -> None:
+        self._stopped = True
+
+    def run(self) -> None:
+        ok = True
+        for s in self._busy:
+            for m in s["models"]:
+                try:
+                    with _open(s["host"], "/api/generate",
+                               {"model": m["name"], "keep_alive": 0, "stream": False},
+                               timeout=self.WAIT) as r:
+                        r.read()
+                except Exception:
+                    pass      # decide /api/ps qui sotto
+        deadline = time.monotonic() + self.WAIT
+        for s in self._busy:
+            gone = {m["name"] for m in s["models"]}
+            while not self._stopped:
+                try:
+                    left = {m["name"] for m in _loaded(s["host"])} & gone
+                except Exception:
+                    left = set()      # spento nel frattempo: la GPU è libera
+                if not left:
+                    break
+                if time.monotonic() > deadline:
+                    ok = False
+                    break
+                time.sleep(0.3)
+        if not self._stopped:
+            self.ready.emit(ok)
 
 
 def format_stats(done: dict) -> str | None:

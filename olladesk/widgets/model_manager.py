@@ -53,7 +53,7 @@ class ModelManagerDialog(QDialog):
         self.setWindowTitle(_("Gestione modelli — OllaDesk"))
         self.setMinimumSize(680, 540)
         self.engine = engine
-        self.host = engine.settings["host"]
+        self.host = engine.host
         self.current_model = current_model   # modello selezionato nella chat
         self.changed = False
 
@@ -86,6 +86,7 @@ class ModelManagerDialog(QDialog):
         )
         hint.setObjectName("metaLabel")
         hint.setOpenExternalLinks(True)
+        hint.setHidden(engine.fixed_context())     # Colibrì ha un suo catalogo
         lay.addWidget(hint)
 
         self.progress = QProgressBar(self)

@@ -10,7 +10,7 @@ import html
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -29,10 +29,10 @@ from PySide6.QtWidgets import (
 )
 
 from . import (__version__, app_update, calendar_account, companion, config, icons,
-               mail_account, mail_jobs, theme, tools, updater, web_search)
+               mail_account, mail_jobs, servers, theme, tools, updater, web_search)
 from .i18n import _
-from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint
-from .ollama_client import shutdown_workers
+from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint, gpu_note
+from .ollama_client import GpuCheckWorker, GpuFreeWorker, shutdown_workers
 from .widgets.chat_area import ChatArea
 from .widgets.model_manager import ModelManagerDialog
 from .widgets.ollama_update import OllamaUpdateDialog
@@ -84,7 +84,9 @@ class MainWindow(QMainWindow):
         self._ollama_update_worker: updater.UpdateCheckWorker | None = None
         self._ollama_version = ""   # versione del server, se raggiungibile
         self._app_update: dict | None = None   # release più recente trovata
-        self._preferred_model: str | None = None
+        # modello da scegliere quando arriva l'elenco: il predefinito del server
+        self._preferred_model: str | None = self.engine.server()["model"] or None
+        self._gpu_worker = None        # controllo o liberazione della GPU prima di un invio
         self._workers = WorkerRegistry()
         # l'invio partito da questa finestra svuota l'input al commit; uno
         # partito dal telefono no (la bozza sul PC resta)
@@ -218,7 +220,7 @@ class MainWindow(QMainWindow):
         self.status_box = _ClickableFrame(top)
         self.status_box.setObjectName("statusBox")
         self.status_box.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.status_box.setToolTip(_("Stato di Ollama: clic per aggiornamenti, modelli e server"))
+        self.status_box.setToolTip(_("Server in uso: clic per cambiarlo, per i modelli e gli aggiornamenti"))
         status_lay = QHBoxLayout(self.status_box)
         status_lay.setContentsMargins(8, 3, 8, 3)
         status_lay.setSpacing(6)
@@ -314,6 +316,7 @@ class MainWindow(QMainWindow):
         e.generation_finished.connect(self._on_generation_finished)
         e.notice.connect(self._on_notice)
         e.status_changed.connect(self._on_status_changed)
+        e.server_changed.connect(self._on_server_changed)
         e.models_loading.connect(self._on_models_loading)
         e.models_changed.connect(self._set_models)
         e.caps_changed.connect(self._show_model_caps)
@@ -384,12 +387,16 @@ class MainWindow(QMainWindow):
         self.engine.check_server()
 
     def _on_status_changed(self, online: bool, version: str) -> None:
+        name = html.escape(self.engine.server()["name"])
         if online:
             self.status_dot.setProperty("status", "online")
-            self.status_label.setText(f"Ollama {html.escape(version)}")
+            # la versione che dichiara Colibrì è quella delle API, non la sua
+            self.status_label.setText(name if servers.is_colibri(version)
+                                      else f"{name} {html.escape(version)}")
         else:
             self.status_dot.setProperty("status", "offline")
-            self.status_label.setText(_("offline"))
+            self.status_label.setText(f"{name}: {_('offline')}" if len(servers.entries(self.settings)) > 1
+                                      else _("offline"))
         self._repolish(self.status_dot)
         self._ollama_version = version if online else ""
         self._sync_ollama_badge()
@@ -406,7 +413,8 @@ class MainWindow(QMainWindow):
         """
         latest = str(self.settings.get("ollama_latest") or "")
         if (not latest or not self._ollama_version
-                or not updater.is_local_host(self.settings.get("host", ""))):
+                or servers.is_colibri(self._ollama_version)     # non è Ollama
+                or not updater.is_local_host(self.engine.host)):
             return ""
         try:
             return latest if updater.is_newer(latest, self._ollama_version) else ""
@@ -424,7 +432,8 @@ class MainWindow(QMainWindow):
 
     def _maybe_check_ollama_update(self) -> None:
         if (self._ollama_update_worker is not None
-                or not updater.is_local_host(self.settings.get("host", ""))
+                or servers.is_colibri(self._ollama_version)
+                or not updater.is_local_host(self.engine.host)
                 or not app_update.due_for_check(self.settings, prefix="ollama_update")):
             return
         w = updater.UpdateCheckWorker(self)
@@ -443,27 +452,98 @@ class MainWindow(QMainWindow):
         self._sync_ollama_badge()
 
     def _show_status_menu(self) -> None:
+        menu = self._status_menu()
+        menu.exec(self.status_box.mapToGlobal(self.status_box.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _status_menu(self) -> QMenu:
+        def plain(text: str) -> str:
+            return text.replace("&", "&&")      # non è una lettera sottolineata
+
         menu = QMenu(self)
-        host = self.settings.get("host", "")
+        host, server = self.engine.host, self.engine.server()
+        name = plain(server["name"])
         if self._ollama_version:
-            head = _('Ollama {version} · {host}').format(version=self._ollama_version, host=host)
+            head = _('{server} {version} · {host}').format(
+                server=name, version=self._ollama_version, host=host)
         else:
-            head = _('Ollama non raggiungibile · {host}').format(host=host)
+            head = _('{server} non raggiungibile · {host}').format(server=name, host=host)
         title = menu.addAction(head)
         title.setEnabled(False)
         menu.addSeparator()
+        known = servers.entries(self.settings)
+        if len(known) > 1:
+            group = QActionGroup(menu)
+            for e in known:
+                a = menu.addAction(plain(e["name"]))
+                a.setToolTip(e["host"])
+                a.setCheckable(True)
+                a.setChecked(e["id"] == self.settings.get("server"))
+                a.setActionGroup(group)
+                a.triggered.connect(lambda _c=False, sid=e["id"]: self._switch_server(sid))
+            menu.addSeparator()
+        model = self.current_model()
+        if model and server["id"]:
+            a = menu.addAction(_("Usa {model} nelle nuove chat su {server}").format(
+                model=plain(model), server=name))
+            a.setCheckable(True)
+            a.setChecked(server["model"] == model)
+            a.triggered.connect(lambda on, sid=server["id"], m=model: self._set_default_model(
+                sid, m if on else ""))
+            menu.addSeparator()
         latest = self._ollama_update_available()
-        if updater.is_local_host(host):
+        if updater.is_local_host(host) and not servers.is_colibri(self._ollama_version):
             label = (_('⬆  Aggiorna Ollama a {latest}…').format(latest=latest) if latest
                      else _("Verifica aggiornamenti di Ollama…"))
             menu.addAction(label, self._open_ollama_update)
         menu.addAction(_("Modelli…"), self._open_models)
-        menu.addAction(_("Indirizzo del server…"), self.open_settings)
-        menu.exec(self.status_box.mapToGlobal(self.status_box.rect().bottomLeft()))
-        menu.deleteLater()
+        menu.addAction(_("Aggiungi o modifica i server…"), self.open_settings)
+        return menu
+
+    # ------------------------------------------------------- cambio di server
+
+    def _switch_server(self, server_id: str) -> None:
+        """Passa a un altro server; durante una risposta, dalla prossima."""
+        new = dict(self.settings)
+        if server_id == self.settings.get("server") or not servers.select(new, server_id):
+            return
+        self.settings = new
+        config.save_settings(new)
+        self.engine.set_settings(new)
+        if self.engine.server_waiting():
+            self.chat_area.add_system_note(
+                _("{server} si usa dalla prossima risposta: questa finisce su {current}.").format(
+                    server=servers.current(new)["name"], current=self.engine.server()["name"]))
+
+    def _set_default_model(self, server_id: str, model: str) -> None:
+        servers.set_model(self.settings, server_id, model)
+        config.save_settings(self.settings)
+
+    def _on_server_changed(self) -> None:
+        """Il motore è passato a un altro server: elenco e stato da rifare. La
+        chat aperta resta, con il suo modello se è nata qui."""
+        server, chat = self.engine.server(), self.current_chat
+        self.status_label.setText(_("connessione…"))
+        self._ollama_version = ""
+        self._sync_ollama_badge()
+        self._set_models([])
+        here = chat is not None and chat.get("server") == server["id"]
+        self._preferred_model = (chat["model"] if here else server["model"]) or None
+        self._check_server()      # se risponde, il motore ricarica i modelli
+
+    def _offer_server(self, chat: dict) -> None:
+        """La chat aperta ha usato un altro server: lo dice e offre di passarci."""
+        e = servers.entry(self.settings, chat.get("server"))
+        if e is None or e["id"] == self.settings.get("server"):
+            return
+        self.chat_area.add_system_note(
+            _("Questa conversazione ha usato {server} ({model}).").format(
+                server=e["name"], model=chat.get("model") or "?"),
+            (_("Passa a {server}").format(server=e["name"]),
+             lambda: self._switch_server(e["id"])))
 
     def _open_ollama_update(self) -> None:
-        dlg = OllamaUpdateDialog(self.settings.get("host", ""), self._ollama_version or "?", self)
+        dlg = OllamaUpdateDialog(self.engine.host, self._ollama_version or "?", self)
         dlg.box.latestFound.connect(self._on_ollama_release)
         dlg.exec()
         dlg.deleteLater()
@@ -667,12 +747,13 @@ class MainWindow(QMainWindow):
     def _new_chat(self) -> None:
         self._view_id = None
         self._set_new_project("")
-        # come all'avvio: nessun modello scelto, il selettore torna al
-        # segnaposto invece di tenere quello dell'ultima chat vista
-        # (senza modelli installati resta la voce «— nessun modello —»)
-        self._preferred_model = None
+        # come all'avvio: il predefinito del server o, senza, nessun modello:
+        # il selettore torna al segnaposto invece di tenere quello dell'ultima
+        # chat vista (senza modelli installati resta «— nessun modello —»)
+        self._preferred_model = self.engine.server()["model"] or None
         if self.model_combo.isEnabled():
-            self.model_combo.setCurrentIndex(-1)
+            self.model_combo.setCurrentIndex(
+                self.model_combo.findData(self._preferred_model) if self._preferred_model else -1)
         self.chat_area.clear_messages()
         self.chat_area.set_tools("off")   # spenti di default in ogni chat nuova
         self.chat_area.set_mail(False)
@@ -712,6 +793,7 @@ class MainWindow(QMainWindow):
             idx = self.model_combo.findData(model)
             if idx >= 0:
                 self.model_combo.setCurrentIndex(idx)
+        self._offer_server(chat)
         self.sidebar.set_chats(self.engine.chats(), chat_id)
         self.chat_area.focus_input()
 
@@ -816,7 +898,7 @@ class MainWindow(QMainWindow):
         if change is not None:
             self.chat_area.show_change(change)
 
-    def _on_send(self, text: str) -> None:
+    def _on_send(self, text: str, gpu_checked: bool = False) -> None:
         if self._busy():
             if not self._viewing_active():
                 self.chat_area.add_system_note(
@@ -835,13 +917,16 @@ class MainWindow(QMainWindow):
         if not model:
             self.chat_area.add_system_note(
                 _("Nessun modello disponibile.\n"
-                "Scaricalo dalla sezione «Modelli» (Ctrl+M) o controlla che Ollama sia avviato.")
+                "Scaricalo dalla sezione «Modelli» (Ctrl+M) o controlla che {server} sia "
+                "avviato.").format(server=self.engine.server()["name"])
             )
             return
         refusal = self.engine.send_refusal(model)
         if refusal:
             self.chat_area.add_system_note(_('Invio non possibile: {refusal}.').format(refusal=refusal))
             return
+        if not gpu_checked and self._check_gpu(text, model):
+            return      # si riprende quando gli altri server hanno risposto
         atts = self.chat_area.attachments()
         web_on = self.chat_area.web_search_active()
         self.chat_area.clear_attachments()
@@ -859,6 +944,77 @@ class MainWindow(QMainWindow):
         )
         self._project_paths = set()      # inviati: ora sono della chat
         self._set_new_project("")
+
+    # Ollama e Colibrì non sanno l'uno dell'altro: se uno tiene un modello
+    # nella GPU, l'altro parte quasi senza ed è lentissimo (2026-12-30)
+
+    def _check_gpu(self, text: str, model: str) -> bool:
+        """Chiede agli altri server di questo PC se occupano la GPU, prima di
+        inviare. False se non c'è niente da chiedere."""
+        if self._gpu_worker is not None:
+            return True      # controllo già in corso per questo invio
+        rivals = servers.gpu_rivals(self.settings, self.engine.host)
+        if not rivals:
+            return False
+        view, host = self._view_id, self.engine.host
+        w = GpuCheckWorker(host, model, rivals, self)
+        self._run_gpu(w, lambda busy: self._on_gpu_checked(busy, text, view, host))
+        return True
+
+    def _run_gpu(self, w, ready) -> None:
+        def done(result) -> None:
+            # prima di `ready`, che può inviare o avviare l'altro worker
+            self._workers.clear_ref(self, "_gpu_worker", w)()
+            if not self._closing:
+                ready(result)
+        w.ready.connect(done)
+        w.finished.connect(w.deleteLater)
+        w.finished.connect(self._workers.clear_ref(self, "_gpu_worker", w))
+        self._gpu_worker = w
+        self._workers.track(w)
+        w.start()
+
+    def _on_gpu_checked(self, busy: list, text: str, view: str | None, host: str) -> None:
+        if view != self._view_id or host != self.engine.host:
+            return      # intanto si è passati ad altro: il testo è ancora nell'input
+        choice = self._ask_gpu(busy) if busy else "send"
+        if view != self._view_id:
+            return      # eliminata dal telefono con la domanda aperta
+        if choice == "send":
+            self._on_send(text, gpu_checked=True)
+        elif choice == "free":
+            note = self.chat_area.add_system_note(_("Libero la GPU…"))
+
+            def freed(ok: bool) -> None:
+                try:
+                    note.dismiss()
+                except RuntimeError:      # già chiusa con ✕, o chat ridisegnata
+                    pass
+                if view != self._view_id or host != self.engine.host:
+                    return
+                if ok:
+                    self._on_send(text, gpu_checked=True)
+                else:
+                    self.chat_area.add_system_note(
+                        _("La GPU è ancora occupata: forse un altro programma sta usando quel "
+                          "modello. Il messaggio non è partito: riprova tra poco."))
+            self._run_gpu(GpuFreeWorker(busy, self), freed)
+
+    def _ask_gpu(self, busy: list) -> str:
+        """"free", "send" o "" (annullato)."""
+        box = QMessageBox(QMessageBox.Icon.Warning, _("GPU occupata"),
+                          gpu_note(busy, self.engine.server()["name"]), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(
+            _("Liberandola, un altro programma che usa quel modello dovrà ricaricarlo."))
+        free = box.addButton(_("Libera la GPU e invia"), QMessageBox.ButtonRole.AcceptRole)
+        send = box.addButton(_("Invia comunque"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(_("Annulla"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(send)
+        box.exec()
+        clicked = box.clickedButton()
+        box.deleteLater()
+        return "free" if clicked is free else "send" if clicked is send else ""
 
     def _on_stop(self) -> None:
         self.engine.stop()
@@ -1069,7 +1225,7 @@ class MainWindow(QMainWindow):
                 _("\n\nSuggerimento: il modello potrebbe non accettare il campo «think»: "
                 "riattiva il pulsante 🧠 nell'input.")
             )
-        hint = failure_hint(err)
+        hint = failure_hint(err, self.engine.server()["name"])
         self.chat_area.add_system_note(err + extra + ("\n\n" + hint if hint else ""))
 
     def _on_notice(self, chat_id: str, text: str) -> None:

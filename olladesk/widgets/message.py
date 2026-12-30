@@ -812,9 +812,11 @@ class SystemNoteWidget(QFrame):
     della conversazione (e non viene nemmeno salvato su disco).
     """
 
-    def __init__(self, text: str, parent=None):
+    def __init__(self, text: str, parent=None, action: tuple | None = None):
+        """`action`: (testo, funzione) di un pulsante; premuto, la nota si chiude."""
         super().__init__(parent)
-        self.setProperty("bubble", "error")
+        # con un pulsante è una proposta, non un errore: niente rosso
+        self.setProperty("bubble", "error" if action is None else "note")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 8, 10, 8)
@@ -822,10 +824,16 @@ class SystemNoteWidget(QFrame):
         self.label = QLabel(text, self)
         # i testi delle note contengono nomi di file: mai interpretati come HTML
         self.label.setTextFormat(Qt.TextFormat.PlainText)
-        self.label.setProperty("error", True)
+        self.label.setProperty("error", action is None)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.label, 1)
+        self.action_btn: QPushButton | None = None
+        if action is not None:
+            self.action_btn = QPushButton(action[0], self)
+            self.action_btn.clicked.connect(self.dismiss)
+            self.action_btn.clicked.connect(lambda _c=False: action[1]())
+            lay.addWidget(self.action_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.close_btn = QToolButton(self)
         self.close_btn.setText("✕")
         self.close_btn.setToolTip(_("Nascondi questa nota"))
@@ -833,10 +841,10 @@ class SystemNoteWidget(QFrame):
         self.close_btn.setStyleSheet(
             "QToolButton { border: none; background: transparent; padding: 0; }"
         )
-        self.close_btn.clicked.connect(self._dismiss)
+        self.close_btn.clicked.connect(self.dismiss)
         lay.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
 
-    def _dismiss(self) -> None:
+    def dismiss(self) -> None:
         # la nota vive dentro la riga creata da ChatArea._wrap_row: eliminando
         # la riga sparisce anche il buco che lascerebbe nella chat. Se per
         # qualche motivo non è in una riga, si elimina da sola (mai il parent,

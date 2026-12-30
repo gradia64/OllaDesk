@@ -176,6 +176,12 @@ HELP_SECTIONS = (
         "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, "
         "finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale "
         "si scrivono il prompt di sistema e quanti messaggi precedenti inviare.")),
+    (N_("Più server"), N_(
+        "In Impostazioni → Generale si aggiungono altri server con le API di Ollama, per esempio il "
+        "gateway di Colibrì per i modelli pesanti. Si passa dall'uno all'altro con un clic sullo stato "
+        "in alto a destra; lì si sceglie anche il modello delle nuove chat, uno per server. "
+        "OllaDesk non avvia i server. Se un altro server di questo PC occupa la GPU, "
+        "prima di inviare lo dice e lascia scegliere.")),
     (N_("Se qualcosa non va"), N_(
         "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del "
         "server.\n"

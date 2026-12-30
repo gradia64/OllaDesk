@@ -432,6 +432,7 @@ def models_info(engine) -> dict:
         "task": _task_info(engine.model_task()),
         "online": bool(engine.online()),
         "version": engine.version(),
+        "server": engine.server()["name"],
         "busy": engine.busy(),
         "thinking": bool(engine.settings.get("thinking", True)),
     }
@@ -473,6 +474,7 @@ def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: boo
                       attachments=attachments, web=web, project=project, **start)
     if cid is None:
         return busy
+    engine.warn_gpu(cid, model)     # dal telefono non si può chiedere prima
     return 200, cid, seq
 
 
@@ -662,6 +664,8 @@ class EventHub(QObject):
         e.chats_changed.connect(lambda: self._push("", "chats", {}))
         # livelli arrivati da Ollama o scelti dal PC (o da un altro telefono)
         e.caps_changed.connect(lambda: self._push("", "levels", {}))
+        # elenco nuovo: di solito perché dal PC si è passati a un altro server
+        e.models_changed.connect(lambda _names: self._push("", "models", {}))
         e.think_level_changed.connect(lambda: self._push("", "levels", {}))
         # modifiche ai file annullate dal PC: il telefono ricarica la chat
         e.answer_undone.connect(lambda cid, _i: self._push(cid, "undone", {}))
@@ -691,7 +695,8 @@ class EventHub(QObject):
         sources += [s for s in web_search.tool_sources(calls) if s["url"] not in urls]
         self._push(chat_id, "done", {
             "outcome": outcome, "stats": stats, "error": err, "ts": config.now(),
-            # Ollama ha risposto con un errore: è acceso, inutile dire di avviarlo
+            "server": self._engine.server()["name"],
+            # il server ha risposto con un errore: è acceso, inutile dire di avviarlo
             "replied": server_replied(err),
             "sources": sources, "tools": phone_tools(calls),
             "job": mail_jobs.report_view(self._engine.job_report()),

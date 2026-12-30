@@ -209,6 +209,9 @@ def build_qss(theme_name: str) -> str:
     }}
     QFrame[bubble="assistant"] {{ background: transparent; border: none; }}
     QFrame[bubble="error"] {{ background: {error_bg}; border: 1px solid {danger}; border-radius: 12px; }}
+    QFrame[bubble="note"] {{
+        background: {bubble_user}; border: 1px solid {bubble_user_border}; border-radius: 12px;
+    }}
     QLabel[error="true"] {{ color: {danger}; }}
     QLabel#metaLabel {{ color: {dim}; }}
     QLabel#chip {{

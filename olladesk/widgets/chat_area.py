@@ -648,12 +648,13 @@ class ChatArea(QWidget):
                 return True
         return False
 
-    def add_system_note(self, text: str) -> None:
-        w = SystemNoteWidget(text, self)
+    def add_system_note(self, text: str, action: tuple | None = None) -> SystemNoteWidget:
+        w = SystemNoteWidget(text, self, action)
         w.setMaximumWidth(ASSISTANT_MAX_W)
         self.msgs.addWidget(self._wrap_row(w, "assistant"), 0, Qt.AlignmentFlag.AlignTop)
         self.stack.setCurrentWidget(self.scroll)
         QTimer.singleShot(0, self, self._scroll_to_bottom)
+        return w
 
     def begin_stream(self, ts: float | None = None) -> MessageWidget:
         self._stream_buffer = ""  # evita di trascinare testo della risposta precedente

@@ -501,7 +501,7 @@ function finishPending(d) {
   }
   if (d.outcome === "failed") {
     addNote((d.error || tr("errore")) +
-      (d.replied ? "" : tr("\nVerifica sul PC che Ollama sia avviato.")), true);
+      (d.replied ? "" : trf("\nVerifica sul PC che {server} sia avviato.", { server: d.server || "Ollama" })), true);
   }
 }
 
@@ -536,6 +536,8 @@ function openStream(id, after, noticesAfter) {
     updateComposer();
   });
   on("levels", refreshLevels);
+  // altro server scelto sul PC: il modello di prima resta se c'è anche lì
+  on("models", () => loadModels($("model").value).catch(() => {}));
   on("user", (m) => { $("messages").append(renderMessage(m)); scrollToEnd(); });
   on("search", () => {
     activeHere = true;
@@ -759,7 +761,7 @@ async function loadModels(preferred) {
   }
   haveModels = info.models.length > 0;
   if (!haveModels) {
-    const opt = el("option", "", info.online ? tr("— nessun modello —") : tr("— Ollama non raggiungibile —"));
+    const opt = el("option", "", info.online ? tr("— nessun modello —") : trf("— {server} non raggiungibile —", { server: info.server || "Ollama" }));
     sel.append(opt);
   }
   const names = info.models.map((m) => m.name);

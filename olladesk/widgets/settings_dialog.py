@@ -43,6 +43,7 @@ from .calendar_settings import CalendarSettings
 from .mail_account_dialog import MailAccountDialog
 from .model_params import ModelParamsTab
 from .ollama_update import OllamaUpdateBox
+from .server_settings import ServerSettings
 from .steppers import IntStepper
 
 
@@ -192,14 +193,12 @@ class SettingsDialog(QDialog):
         return stepper
 
     def _build_general_page(self, s: dict) -> QWidget:
-        page, lay = self._page(_("Generale"), _("Server Ollama, lingua, invio dei messaggi e "
+        page, lay = self._page(_("Generale"), _("Server dei modelli, lingua, invio dei messaggi e "
                                                  "comportamento della finestra."))
         w = lay.parentWidget()
         form = self._form()
-        self.host_edit = QLineEdit(s.get("host", ""), w)
-        self.host_edit.setPlaceholderText("http://localhost:11434")
-        self.host_edit.setToolTip(_("URL del server Ollama (API locale)"))
-        form.addRow(_("Server Ollama:"), self.host_edit)
+        self.servers = ServerSettings(s, w)
+        form.addRow(_("Server:"), self.servers)
 
         self.lang_combo = QComboBox(w)
         self.lang_combo.addItem(_("Automatica (lingua del sistema)"), "auto")
@@ -444,7 +443,7 @@ class SettingsDialog(QDialog):
         self.mail_remote = QLabel("", w)
         self.mail_remote.setWordWrap(True)
         lay.addWidget(self.mail_remote)
-        self.host_edit.textChanged.connect(lambda _t: self._update_mail_remote())
+        self.servers.changed.connect(self._update_mail_remote)
         self._update_mail_remote()
 
         if not self._mail_keyring_ok:
@@ -464,9 +463,9 @@ class SettingsDialog(QDialog):
             "dopo la tua conferma, crearne di nuovi o cancellarne uno. OllaDesk non "
             "modifica gli eventi che ci sono già."))
         self.calendar = CalendarSettings(s, lay.parentWidget())
-        self.host_edit.textChanged.connect(
-            lambda _t: self.calendar.set_ollama_host(self._normalized_host()))
-        self.calendar.set_ollama_host(self._normalized_host())
+        self.servers.changed.connect(
+            lambda: self.calendar.set_ollama_host(self.servers.host()))
+        self.calendar.set_ollama_host(self.servers.host())
         lay.addWidget(self.calendar)
         lay.addStretch(1)
         return page
@@ -575,7 +574,7 @@ class SettingsDialog(QDialog):
             self._fill_mail_list(e["id"])
 
     def _update_mail_remote(self) -> None:
-        note = mail_account.remote_ollama_note(self._normalized_host())
+        note = mail_account.remote_ollama_note(self.servers.host())
         self.mail_remote.setText(note)
         self.mail_remote.setVisible(bool(note))
 
@@ -720,7 +719,7 @@ class SettingsDialog(QDialog):
         page, lay = self._page(_("Aggiornamenti"), _("Nuove versioni di OllaDesk e di Ollama."))
         w = lay.parentWidget()
         lay.addWidget(self._build_app_update_group(w, s))
-        self.ollama_update = OllamaUpdateBox(lambda: self.host_edit.text().strip(),
+        self.ollama_update = OllamaUpdateBox(self.servers.host,
                                              self._installed_version, w)
         self.ollama_update_chk = QCheckBox(
             _("Controlla automaticamente all'avvio (al massimo una volta al giorno)"), self.ollama_update
@@ -866,7 +865,7 @@ class SettingsDialog(QDialog):
             "think_levels": config.load_settings()["think_levels"],
             "app_update_check": self.app_update_chk.isChecked(),
             "ollama_update_check": self.ollama_update_chk.isChecked(),
-            "host": self._normalized_host(),
+            **self.servers.settings(),
             "theme": self.theme_combo.currentData() or "dark",
             "language": self.lang_combo.currentData() or "auto",
             "font_size": self.font_spin.value(),
@@ -894,13 +893,6 @@ class SettingsDialog(QDialog):
             # _file_key resta solo se il portachiavi ha rifiutato il salvataggio
             return self._file_key
         return "" if self._clear_key else self.web_key_edit.text().strip()
-
-    def _normalized_host(self) -> str:
-        """Completa l'URL con lo schema se manca (evita errori opachi)."""
-        host = self.host_edit.text().strip() or config.DEFAULT_SETTINGS["host"]
-        if not host.startswith(("http://", "https://")):
-            host = "http://" + host
-        return host
 
     def _clear_ref(self, attr: str, w):
         """Slot per `finished`: azzera `attr` solo se punta ancora a `w`."""

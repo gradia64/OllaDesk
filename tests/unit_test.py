@@ -574,7 +574,8 @@ def test_unreadable_settings_kept_as_backup():
             config._settings_backup = None
             path.write_text('{"host": "http://x:1", rotto', encoding="utf-8")
             s = config.load_settings()
-            assert s == config.DEFAULT_SETTINGS
+            assert {**s, "servers": [], "server": ""} == config.DEFAULT_SETTINGS
+            assert [e["host"] for e in s["servers"]] == [s["host"]]
             backup = config.settings_backup()
             assert backup and backup.parent == path.parent
             assert backup.read_text(encoding="utf-8") == '{"host": "http://x:1", rotto'
@@ -931,17 +932,18 @@ def test_context_overflow_note():
 
 def test_failure_hint():
     from olladesk.engine import context_size_from_error, empty_answer_note, failure_hint
-    err = ('Errore HTTP 400 dal server Ollama: {"error":"request (16639 tokens) exceeds '
+    err = ('Errore HTTP 400 dal server: {"error":"request (16639 tokens) exceeds '
            'the available context size (16384 tokens), try increasing it"}')
     assert context_size_from_error(err) == 16384
     hint = failure_hint(err)
     assert "16639 token" in hint and "16384 token" in hint and "num_ctx" in hint
     assert "ollama serve" not in hint
     # altra risposta di Ollama: niente consiglio sul server
-    assert failure_hint('Errore HTTP 500 dal server Ollama: {"error":"boom"}') == ""
-    assert failure_hint("Modello non trovato sul server: scaricalo con `ollama pull <modello>`.") == ""
+    assert failure_hint('Errore HTTP 500 dal server: {"error":"boom"}') == ""
+    assert failure_hint("Modello non trovato sul server: scaricalo da «Modelli» (Ctrl+M) o "
+                        "scegline un altro.") == ""
     # connessione: il consiglio sul server resta
-    assert "ollama serve" in failure_hint("Timeout di connessione con il server Ollama.")
+    assert "ollama serve" in failure_hint("Timeout di connessione con il server.")
     # lettura scaduta dopo 10 minuti: non è il server spento
     hint = failure_hint("timed out")
     assert "10 minuti" in hint and "ollama serve" not in hint
@@ -7888,9 +7890,10 @@ def test_mail_remote_ollama_warning():
         dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
         try:
             assert dlg.mail_remote.isHidden()
-            dlg.host_edit.setText("http://192.168.1.20:11434")
+            first = dlg.servers.settings()["servers"][0]
+            dlg.servers.put({**first, "host": "http://192.168.1.20:11434"})
             assert not dlg.mail_remote.isHidden() and "192.168.1.20" in dlg.mail_remote.text()
-            dlg.host_edit.setText("localhost:11434")
+            dlg.servers.put({**first, "host": "http://localhost:11434"})
             assert dlg.mail_remote.isHidden()
         finally:
             dlg.deleteLater()
@@ -10175,6 +10178,258 @@ def test_settings_calendar_page():
         secrets_store._keyring = orig_kr
         srv.close()
         app.processEvents()
+
+
+# ------------------------------------------------------- più server (0.12)
+
+def test_servers_list_and_sync():
+    """L'indirizzo unico delle versioni precedenti diventa la prima voce; se
+    `host` e `servers` non vanno d'accordo vale `host`."""
+    from olladesk import config, servers
+
+    assert servers.normalize_host(" localhost:8012/ ") == "http://localhost:8012"
+    for bad in ("", None, "http://", "http://x:porta", "http://a b:1", "http://[::1"):
+        assert servers.normalize_host(bad) == "", bad
+    assert servers.same_server("http://localhost:8012", "127.0.0.1:8012")
+    assert not servers.same_server("http://localhost:8012", "http://localhost:11434")
+
+    with _isolated_config():
+        path = config.config_dir() / "settings.json"
+        path.write_text('{"host": "http://192.168.1.5:11434", "theme": "light"}', encoding="utf-8")
+        s = config.load_settings()
+        assert s["servers"] == [{"id": "s1", "name": "Ollama", "host": "http://192.168.1.5:11434",
+                                 "model": ""}] and s["server"] == "s1" and s["theme"] == "light"
+        assert config.DEFAULT_SETTINGS["servers"] == []      # il predefinito non si tocca
+        s["servers"].append({"id": "c", "name": "Colibrì", "host": "http://127.0.0.1:8012",
+                             "model": "qwen4", "password": "x"})
+        assert servers.select(s, "c") and not servers.select(s, "boh")
+        assert config.save_settings(s)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        # chi legge solo «host» (versioni precedenti) trova il server in uso
+        assert raw["host"] == "http://127.0.0.1:8012" and raw["server"] == "c"
+        assert "password" not in raw["servers"][1]
+        s = config.load_settings()
+        assert servers.current(s)["name"] == "Colibrì" and servers.current(s)["model"] == "qwen4"
+        # indirizzo cambiato da fuori: quello di un'altra voce, o nuovo
+        s["host"] = "http://192.168.1.5:11434"
+        servers.sync(s)
+        assert s["server"] == "s1"
+        s["host"] = "http://nuovo:1"
+        servers.sync(s)
+        assert s["server"] == "s1" and servers.entry(s, "s1")["host"] == "http://nuovo:1"
+        assert servers.entry(s, "c")["host"] == "http://127.0.0.1:8012"
+        # voci rovinate: via quelle inutilizzabili, l'app parte lo stesso
+        s.update(servers=[1, {"id": "a"}, {"id": "a", "host": "x:1", "name": 3},
+                          {"id": "a", "host": "y:1"}], server=None, host="x:1")
+        servers.sync(s)
+        assert s["servers"] == [{"id": "a", "name": "http://x:1", "host": "http://x:1", "model": ""}]
+        assert s["server"] == "a" and s["host"] == "http://x:1"
+
+    local = {"servers": [{"id": "1", "name": "A", "host": "http://localhost:1"},
+                         {"id": "2", "name": "B", "host": "http://127.0.0.1:2"},
+                         {"id": "3", "name": "C", "host": "http://127.0.0.1:1"},
+                         {"id": "4", "name": "D", "host": "http://10.0.0.9:2"}]}
+    assert [e["id"] for e in servers.gpu_rivals(local, "http://localhost:1")] == ["2"]
+    assert servers.gpu_rivals(local, "http://10.0.0.9:2") == []      # la GPU è di un altro PC
+
+
+def test_server_names_in_errors():
+    """Un errore di connessione nomina il server scelto, non sempre Ollama; il
+    contesto pieno di Colibrì non consiglia «num_ctx», che lì non conta."""
+    from olladesk.context import context_overflow_note
+    from olladesk.engine import (context_full_note, context_size_from_error, failure_hint,
+                                 gpu_note)
+    assert "ollama serve" in failure_hint("Connessione rifiutata")
+    hint = failure_hint("Connessione rifiutata", "Colibrì")
+    assert "avvia Colibrì" in hint and "ollama" not in hint.lower()
+    # testo vero del gateway (prova del 2026-12-30)
+    err = ("Errore HTTP 400 dal server: {\"error\": \"This model's maximum context length is 65536 "
+           "tokens, however your messages resulted in at least 80025 tokens. Please shorten\"}")
+    assert context_size_from_error(err) == 65536
+    hint = failure_hint(err, "Colibrì")
+    assert "80025" in hint and "65536" in hint and "num_ctx" not in hint
+    big = [{"role": "user", "content": "parola " * 40000}]
+    assert "num_ctx" in context_overflow_note(big, 8192)
+    assert "num_ctx" not in context_overflow_note(big, 8192, fixed=True)
+    assert context_overflow_note(big, None, fixed=True) is None
+    assert "num_ctx" in context_full_note(100) and "num_ctx" not in context_full_note(100, True)
+    note = gpu_note([{"name": "Ollama", "models": [{"name": "m", "size": 12_300_000_000},
+                                                   {"name": "n", "size": 0}]}], "Colibrì")
+    assert "Ollama: m (12.3 GB), n" in note and "Colibrì" in note
+
+
+def test_server_settings_page():
+    """Elenco dei server nelle Impostazioni: niente doppioni, mai vuoto, e
+    «Salva» scrive anche l'indirizzo in uso."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config
+    from olladesk.widgets.server_settings import ServerDialog
+    from olladesk.widgets.settings_dialog import SettingsDialog
+
+    QApplication.instance() or QApplication([])
+    with _isolated_config():
+        dlg = SettingsDialog(config.load_settings(), lambda: [], "dark", "?")
+        try:
+            page = dlg.servers
+            assert not page.remove_btn.isEnabled() and not page.use_btn.isEnabled()
+            d = ServerDialog(None, page.settings()["servers"], page)
+            d.name_edit.setText("Colibrì")
+            d.host_edit.setText("127.0.0.1:11434")
+            assert "Ollama" in d.problem()            # lo stesso di localhost:11434
+            d.host_edit.setText("http://")
+            assert "non valido" in d.problem()
+            d.host_edit.setText("127.0.0.1:8012")
+            d.name_edit.setText("ollama")
+            assert "nome" in d.problem()
+            d.name_edit.setText("Colibrì")
+            assert d.problem() == ""
+            new = d.entry()
+            d.deleteLater()
+            page.put(new)
+            assert page.host() == "http://localhost:11434" and page.use_btn.isEnabled()
+            page.use_btn.click()
+            assert page.host() == "http://127.0.0.1:8012"
+            s = dlg.collect_settings()
+            assert s["host"] == "http://127.0.0.1:8012" and s["server"] == new["id"]
+            assert config.save_settings(s) and len(config.load_settings()["servers"]) == 2
+            # cambiare indirizzo toglie il predefinito, che era dell'altro
+            d = ServerDialog({**new, "model": "qwen4"}, [], page)
+            assert d.entry()["model"] == "qwen4"
+            d.host_edit.setText("127.0.0.1:9000")
+            assert d.entry()["model"] == ""
+            d.deleteLater()
+            page.remove_btn.click()                   # quello in uso: si torna all'altro
+            assert page.host() == "http://localhost:11434" and not page.remove_btn.isEnabled()
+        finally:
+            dlg.deleteLater()
+
+
+def _spin(app, pred, ms=6000):
+    import time
+    end = time.monotonic() + ms / 1000
+    while not pred() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    return pred()
+
+
+def test_window_switches_server():
+    """Cambio dalla finestra: elenco, predefinito, avviso di aggiornamento solo
+    per Ollama, chat nata sull'altro server, domanda sulla GPU occupata."""
+    from PySide6.QtWidgets import QApplication
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fake_ollama import FakeOllama
+
+    from olladesk import config
+
+    app = QApplication.instance() or QApplication([])
+    a, b = FakeOllama(), FakeOllama()
+    a.version, b.version = "0.30.0", "0.12.0-colibri"
+    a.models, b.models = ["leggero", "comune"], ["pesante"]
+    a.loaded, b.loaded = [], []
+    try:
+        with _isolated_config():
+            s = config.load_settings()
+            s.update(host=a.host, ollama_latest="0.40.0", app_update_check=False,
+                     ollama_update_check=False, companion=False, tray_icon=False,
+                     servers=[{"id": "a", "name": "Ollama", "host": a.host, "model": "leggero"},
+                              {"id": "b", "name": "Colibrì", "host": b.host, "model": ""}],
+                     server="a")
+            config.save_settings(s)
+            win = _make_window()
+            notes, asked, answers = [], [], []
+            real_note = win.chat_area.add_system_note
+            win.chat_area.add_system_note = (
+                lambda text, action=None: notes.append((text, action)) or real_note(text, action))
+            win._ask_gpu = lambda busy: asked.append(busy) or answers.pop(0)
+            try:
+                assert _spin(app, lambda: win.current_model() == "leggero")   # predefinito
+                assert win.status_label.text() == "Ollama 0.30.0"
+                assert not win.ollama_badge.isHidden()
+                win._on_send("ciao")
+                assert _spin(app, lambda: win.engine.chats() and not win._busy())
+                cid = win._view_id
+                assert win.current_chat["server"] == "a" and not asked
+
+                win._switch_server("b")
+                assert _spin(app, lambda: win.engine.models() and win.engine.online())
+                assert config.load_settings()["host"] == b.host
+                assert win.status_label.text() == "Colibrì" and win.ollama_badge.isHidden()
+                assert win._ollama_update_available() == ""
+                assert not any("⬆" in x.text() or "aggiornamenti" in x.text()
+                               for x in win._status_menu().actions())
+                assert win._view_id == cid and win.current_model() is None   # chat aperta, si sceglie
+                win.model_combo.setCurrentIndex(win.model_combo.findData("pesante"))
+                pick = next(x for x in win._status_menu().actions() if "pesante" in x.text())
+                assert not pick.isChecked()
+                pick.trigger()
+                assert config.load_settings()["servers"][1]["model"] == "pesante"
+                win._new_chat()
+                assert win.current_model() == "pesante"
+
+                # riaprendo la chat dell'altro server: nota con il pulsante
+                notes.clear()
+                win._open_chat(cid)
+                assert len(notes) == 1 and "Ollama" in notes[0][0] and notes[0][1], notes
+                win._new_chat()
+
+                # GPU occupata dall'altro: annulla, invia comunque, libera
+                a.loaded = [{"name": "leggero", "size_vram": 9_000_000_000},
+                            {"name": "in-ram", "size_vram": 0}]
+                answers += ["", "send", "free", "free"]
+                win.chat_area.input.setPlainText("pesa")
+                n = len(b.payloads)
+                win._on_send("pesa")
+                assert _spin(app, lambda: asked and win._gpu_worker is None)
+                assert len(b.payloads) == n and win.chat_area.input.toPlainText() == "pesa"
+                assert [m["name"] for m in asked[0][0]["models"]] == ["leggero"]
+                win._on_send("pesa")
+                assert _spin(app, lambda: len(b.payloads) == n + 1 and not win._busy())
+                assert not a.unloads
+                win._on_send("pesa")
+                assert _spin(app, lambda: len(b.payloads) == n + 2 and not win._busy())
+                assert a.unloads == ["leggero"] and len(asked) == 3
+                # niente domanda se il modello è già nella GPU sul server in uso
+                a.loaded = [{"name": "leggero", "size_vram": 9_000_000_000}]
+                b.loaded = [{"name": "pesante", "size_vram": 0}]
+                win._on_send("pesa")
+                assert _spin(app, lambda: len(b.payloads) == n + 3 and not win._busy())
+                assert len(asked) == 3
+                # l'altro non si libera: il messaggio non parte e si dice
+                from olladesk.ollama_client import GpuFreeWorker
+                a.keep_loaded, b.loaded, wait = True, [], GpuFreeWorker.WAIT
+                GpuFreeWorker.WAIT = 0.5
+                notes.clear()
+                win._on_send("pesa")
+                assert _spin(app, lambda: any("ancora occupata" in t for t, _x in notes)), notes
+                GpuFreeWorker.WAIT = wait
+                assert len(b.payloads) == n + 3
+
+                # risposta in corso: il cambio vale dalla prossima
+                a.loaded, notes[:] = [], []
+                win._on_send("lento")
+                assert _spin(app, lambda: win.engine.partial()[0])
+                win._switch_server("a")
+                assert win.engine.host == b.host and win.engine.model_names() == ["pesante"]
+                assert any("prossima risposta" in t for t, _x in notes), notes
+                b.release.set()
+                assert _spin(app, lambda: not win._busy() and win.engine.model_names()
+                             == ["comune", "leggero"])
+                assert win.engine.host == a.host and win.current_chat["server"] == "b"
+                assert "e finale" in win.current_chat["messages"][-1]["content"]
+
+                # server spento: lo si dice con il suo nome
+                b.close()
+                b._server.server_close()
+                win._switch_server("b")
+                assert _spin(app, lambda: win.engine.online() is False)
+                assert win.status_label.text() == "Colibrì: offline"
+            finally:
+                win._really_quit = True
+                win.close()
+    finally:
+        a.close()
 
 
 if __name__ == "__main__":

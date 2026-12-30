@@ -155,7 +155,8 @@ def prompt_tokens(messages: list[dict], tool_schemas: list[dict] | None = None) 
 
 
 def context_overflow_note(messages: list[dict], num_ctx: int | None,
-                          tool_schemas: list[dict] | None = None) -> str | None:
+                          tool_schemas: list[dict] | None = None,
+                          fixed: bool = False) -> str | None:
     """Avviso se il prompt stimato supera la finestra di contesto.
 
     `num_ctx` è la finestra vera (impostata in Parametri modelli o vista da
@@ -163,18 +164,24 @@ def context_overflow_note(messages: list[dict], num_ctx: int | None,
     confronta con ASSUMED_NUM_CTX e l'avviso lo dice, invece di dare per
     certo un numero che sul server può essere diverso (OLLAMA_CONTEXT_LENGTH).
     Le versioni recenti di Ollama rifiutano la richiesta troppo lunga, le
-    precedenti ne scartano l'inizio senza errore.
+    precedenti ne scartano l'inizio senza errore. `fixed`: la finestra la
+    decide il server quando si avvia (Colibrì), alzare «num_ctx» non serve;
+    finché non è nota non si avvisa.
     """
     used = prompt_tokens(messages, tool_schemas)
     if num_ctx:
         limit = int(num_ctx)
         if used <= limit * 0.9:
             return None
+        if fixed:
+            return _('il contesto stimato (~{used} token) supera la finestra del modello '
+                     '({limit} token), che su questo server si decide quando lo si avvia: '
+                     'riduci allegati e cronologia.').format(used=used, limit=limit)
         return _('il contesto stimato (~{used} token) supera la finestra del modello '
                  '({limit} token): Ollama può rifiutare la richiesta o scartarne '
                  "l'inizio. Aumenta «num_ctx» in Impostazioni → Parametri modelli, "
                  'oppure riduci allegati e cronologia.').format(used=used, limit=limit)
-    if used <= ASSUMED_NUM_CTX * 0.9:
+    if fixed or used <= ASSUMED_NUM_CTX * 0.9:
         return None
     return _('il contesto stimato (~{used} token) potrebbe superare la finestra del '
              'modello, che OllaDesk non conosce ancora: con le impostazioni predefinite '

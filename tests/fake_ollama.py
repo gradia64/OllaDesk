@@ -48,6 +48,10 @@ class FakeOllama:
         self.model_thinking: dict[str, dict] = {}    # campo «thinking» di /api/show
         self.shows: list[str] = []         # modelli chiesti a /api/show
         self.ps_ctx = 8192                 # finestra di contesto in /api/ps
+        self.version = "0.0.0-finto"
+        self.loaded: list[dict] | None = None    # voci di /api/ps; None = l'ultimo modello usato
+        self.keep_loaded = False           # keep_alive 0 non lo scarica (un altro lo usa)
+        self.unloads: list[str] = []       # modelli scaricati con keep_alive 0
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -68,7 +72,7 @@ class FakeOllama:
 
             def do_GET(self):  # noqa: N802 (API http.server)
                 if self.path == "/api/version":
-                    self._json({"version": "0.0.0-finto"})
+                    self._json({"version": fake.version})
                 elif self.path == "/api/tags":
                     tags = {"models": [
                         {"name": n, "digest": fake.digest,
@@ -78,6 +82,9 @@ class FakeOllama:
                     fake.tags_release.wait(10)   # risposta con l'elenco di prima
                     self._json(tags)
                 elif self.path == "/api/ps":
+                    if fake.loaded is not None:
+                        self._json({"models": fake.loaded})
+                        return
                     # il modello dell'ultima richiesta, caricato con ps_ctx
                     name = fake.payloads[-1]["model"] if fake.payloads else ""
                     self._json({"models": [{"name": name, "model": name,
@@ -105,6 +112,15 @@ class FakeOllama:
                     if body.get("model") in fake.model_thinking:
                         out["thinking"] = fake.model_thinking[body["model"]]
                     self._json(out)
+                    return
+                if self.path == "/api/generate":
+                    # richiesta senza testo: carica o, con keep_alive 0, scarica
+                    if body.get("keep_alive") == 0:
+                        fake.unloads.append(body["model"])
+                        if not fake.keep_loaded:
+                            fake.loaded = [m for m in fake.loaded or []
+                                           if m["name"] != body["model"]]
+                    self._json({"done": True})
                     return
                 if self.path == "/api/pull":
                     self.send_response(200)

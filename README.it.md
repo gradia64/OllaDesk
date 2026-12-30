@@ -325,13 +325,23 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   amministratore di KDE), i modelli e l'indirizzo del server. La stessa
   verifica è in Impostazioni → Aggiornamenti, dove si disattiva il controllo
   all'avvio. Solo con un server Ollama su questo computer.
+- **Più server**: in Impostazioni → Generale si tiene un elenco di server con
+  le API di Ollama, ognuno con nome e indirizzo: per esempio Ollama per l'uso
+  normale e il gateway di [Colibrì](https://github.com/JustVugg/colibri)
+  (`coli gateway`) per i modelli pesanti. Si cambia con un clic sull'indicatore di
+  stato in alto a destra, dove si sceglie anche il modello delle nuove chat, uno
+  per server. Una risposta in corso finisce sul server con cui è partita, e una
+  chat nata su un altro server lo dice e offre di tornarci. Se un altro server
+  di questo PC ha un modello nella GPU, prima di inviare OllaDesk avvisa e
+  lascia scegliere: inviare comunque o liberare la GPU. OllaDesk non avvia né
+  ferma i server.
 - **Aggiornamenti di OllaDesk**: all'avvio, al massimo una volta al giorno,
   l'app controlla su GitHub se è uscita una nuova versione e, in quel caso,
   mostra un avviso nella barra superiore con le istruzioni adatte a come è
   stata installata (.deb, .rpm, AUR, AppImage, pip o sorgenti). Solo un avviso: nessun
   download né installazione automatica. Si può saltare una versione, verificare
   a mano o disattivare il controllo in Impostazioni → Aggiornamenti.
-- **Impostazioni** (pagine Generale, Aspetto, Ricerca web, Posta, Calendario, Parametri modelli, Aggiornamenti, Aiuto e Info, scelte dal menu a sinistra; F1 apre l'Aiuto, con le funzioni principali e le scorciatoie; Info ha versioni, licenza, collegamenti e «Copia informazioni di sistema» per le segnalazioni): URL del server Ollama, tema
+- **Impostazioni** (pagine Generale, Aspetto, Ricerca web, Posta, Calendario, Parametri modelli, Aggiornamenti, Aiuto e Info, scelte dal menu a sinistra; F1 apre l'Aiuto, con le funzioni principali e le scorciatoie; Info ha versioni, licenza, collegamenti e «Copia informazioni di sistema» per le segnalazioni): elenco dei server, tema
   scuro/chiaro/**sistema** (segue KDE Plasma, anche a caldo quando lo cambi),
   dimensione del carattere, streaming on/off, invio con Invio, orario nei
   messaggi, esempi di domanda nella pagina iniziale (si possono nascondere), icona nella tray, quantità di contesto
@@ -696,6 +706,7 @@ olladesk/
   context.py                allegati: testo/PDF/immagini come contesto
   office.py                 testo di .docx/.doc/.xlsx/.xls/.odt/.ods
   web_search.py             ricerca web (DuckDuckGo/Ollama Cloud/SearXNG) + worker, tool web_search e fetch_page
+  servers.py                server a cui collegarsi: elenco, scelta, modello predefinito
   updater.py                aggiornamenti di Ollama (release GitHub + pkexec)
   app_update.py             aggiornamenti di OllaDesk (solo controllo e avviso)
   ollama_client.py          client API Ollama (stdlib) + worker QThread
@@ -734,6 +745,7 @@ olladesk/
     steppers.py             campi numerici con pulsanti tondi −/+
     model_manager.py        dialog scaricamento/eliminazione modelli
     ollama_update.py        aggiornamento di Ollama (impostazioni e indicatore di stato)
+    server_settings.py      Impostazioni → Generale: elenco dei server e dialogo di uno
     settings_dialog.py      finestra impostazioni (2 schede + aggiornamenti)
     companion_dialog.py     finestra della companion: servizio, abbinamento, dispositivi
 tests/gui_smoke.py          collaudo automatico offscreen (base)

@@ -2169,6 +2169,66 @@ finally:
     cald.close()
 print("9m. calendario per chat, conferma degli eventi OK")
 
+# ------------------------------- 10. più server: la risposta resta su uno solo
+
+here = engine.settings
+engine.tools = tools.ToolRegistry([tools.Tool("eco", "Ripete il testo", _eco)])
+other = FakeOllama()
+other.version, other.capabilities, other.ps_ctx = "0.12.0-colibri", ["completion", "tools"], 65536
+two = {**here, "servers": [{"id": "s1", "name": "Ollama", "host": fake.host, "model": ""},
+                           {"id": "s2", "name": "Colibrì", "host": other.host, "model": ""}]}
+engine.set_settings({**two, "host": fake.host, "server": "s1"})
+fake.capabilities = ["completion", "tools"]
+fake.digest = "con-tools"
+engine.refresh_models()
+assert wait_until(lambda: engine.tools_supported("finto"))
+switched: list[str] = []
+engine.server_changed.connect(lambda: switched.append(engine.host))
+
+
+def _switch(_cid, ev):
+    if ev["state"] == "started" and engine.settings["host"] == fake.host:
+        engine.set_settings({**two, "host": other.host, "server": "s2"})
+
+
+engine.tool_activity.connect(_switch)
+n0 = len(payloads)
+mid = engine.send(None, "strumento", "finto", tools=True)
+assert wait_until(lambda: not engine.busy())
+engine.tool_activity.disconnect(_switch)
+# il giro con i risultati andava al server nuovo (prova del 2026-12-30)
+assert len(payloads) == n0 + 2 and not other.payloads, (len(payloads) - n0, other.payloads)
+assert "Ho letto" in engine.chat(mid)["messages"][-1]["content"]
+assert engine.chat(mid)["server"] == "s1"
+assert switched == [other.host] and engine.host == other.host
+assert wait_until(lambda: engine.model_caps("finto") is not None and engine.online())
+
+# Colibrì: «num_ctx» non conta e «vision» arriva solo a modello caricato
+assert engine.fixed_context() and engine.context_window("finto", {"num_ctx": 4096}) is None
+assert "vision" not in engine.model_caps("finto")
+other.capabilities = ["completion", "tools", "vision"]
+engine.send(mid, "ciao", "finto")
+assert wait_until(lambda: not engine.busy() and "vision" in (engine.model_caps("finto") or []))
+assert engine.chat(mid)["server"] == "s2" and other.payloads
+assert engine.context_window("finto", {"num_ctx": 4096}) == 65536
+
+# GPU occupata: dal telefono si avvisa a invio già partito
+fake.loaded, other.loaded = [{"name": "finto-due", "size_vram": 5_000_000_000}], []
+events.clear()
+engine.warn_gpu(mid, "finto")
+assert wait_until(lambda: any(e[0] == "notice" and "finto-due (5.0 GB)" in e[2] for e in events))
+other.loaded = [{"name": "finto", "size_vram": 0}]      # già caricato: niente avviso
+events.clear()
+assert wait_until(lambda: engine._gpu_worker is None)
+engine.warn_gpu(mid, "finto")
+assert wait_until(lambda: engine._gpu_worker is None)
+wait_until(lambda: False, 100)
+assert not any(e[0] == "notice" for e in events), events
+engine.delete_chat(mid)
+engine.set_settings(here)
+other.close()
+print("10. più server OK")
+
 # ---------------------------------------------------------------- chiusura
 
 from olladesk.ollama_client import shutdown_workers  # noqa: E402

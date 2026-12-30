@@ -36,10 +36,10 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import (calendar_account, calendar_tools, command_tools, config, context, file_tools,
-               mail_account, mail_jobs, mail_tools, secrets_store, tools, web_search, write_tools)
+               mail_account, mail_jobs, mail_tools, secrets_store, servers, tools, web_search, write_tools)
 from .i18n import _
 from .ollama_client import (
-    ApiWorker, CapsWorker, ChatWorker, PostWorker, PullWorker, chat_capable, format_stats,
+    ApiWorker, CapsWorker, ChatWorker, GpuCheckWorker, PostWorker, PullWorker, chat_capable, format_stats,
     server_replied, visible_models,
 )
 from .workers import WorkerRegistry
@@ -48,6 +48,9 @@ from .workers import WorkerRegistry
 
 _CTX_ERROR = re.compile(r"request \((\d+) tokens?\) exceeds the available context size "
                         r"\((\d+) tokens?\)")
+# lo stesso errore dal gateway di Colibrì (prova del 2026-12-30)
+_CTX_ERROR_COLIBRI = re.compile(r"maximum context length is (\d+) tokens.*?"
+                                r"resulted in at least (\d+) tokens", re.S)
 
 
 def context_size_from_error(err: str) -> int | None:
@@ -55,7 +58,10 @@ def context_size_from_error(err: str) -> int | None:
     lunga («request (16639 tokens) exceeds the available context size
     (16384 tokens)»), None se l'errore è un altro."""
     m = _CTX_ERROR.search(err or "")
-    return int(m.group(2)) if m else None
+    if m:
+        return int(m.group(2))
+    m = _CTX_ERROR_COLIBRI.search(err or "")
+    return int(m.group(1)) if m else None
 
 
 # secondi senza nulla dalla generazione, con i tool, prima di dirlo nella bolla
@@ -64,13 +70,14 @@ QUIET_SECONDS = 12
 TOOLS_MAX_TOKENS = 16_384
 
 
-def failure_hint(err: str) -> str:
+def failure_hint(err: str, server: str = servers.DEFAULT_NAME) -> str:
     """Suggerimento da mostrare sotto un errore della generazione, o "".
 
     Prima a ogni errore si aggiungeva «avvia Ollama con `ollama serve`»,
     anche quando Ollama aveva risposto e rifiutato la richiesta (finestra
     di contesto superata): lì il consiglio giusto è un altro. Il
-    suggerimento sul server resta per gli errori di connessione.
+    suggerimento sul server resta per gli errori di connessione, con il nome
+    che `server` ha nelle Impostazioni.
     """
     m = _CTX_ERROR.search(err or "")
     if m:
@@ -79,12 +86,21 @@ def failure_hint(err: str) -> str:
                  "Parametri modelli, se la memoria della GPU lo permette, oppure riduci "
                  "allegati e cronologia o inizia una nuova chat.").format(
                      used=m.group(1), limit=m.group(2))
+    m = _CTX_ERROR_COLIBRI.search(err or "")
+    if m:
+        return _("Suggerimento: la richiesta ({used} token) supera la finestra di contesto del "
+                 "modello ({limit} token), che su questo server si decide quando lo si avvia. "
+                 "Riduci allegati e cronologia o inizia una nuova chat.").format(
+                     used=m.group(2), limit=m.group(1))
     if server_replied(err):
         return ""
     if "timed out" in (err or "").lower():
-        return _("Suggerimento: Ollama non ha mandato nulla per 10 minuti. Il modello si è "
+        return _("Suggerimento: il server non ha mandato nulla per 10 minuti. Il modello si è "
                  "probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara "
                  "uno strumento: riprova, oppure prova un altro modello.")
+    if not servers.looks_like_ollama(server):
+        return _("Suggerimento: avvia {server} e controlla il suo indirizzo nelle "
+                 "impostazioni (Ctrl+,).").format(server=server)
     return _("Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL "
              "nelle impostazioni (Ctrl+,).")
 
@@ -100,8 +116,24 @@ def empty_answer_note(thought: bool) -> str:
              "acceso, spegnilo.")
 
 
-def context_full_note(limit: int | None) -> str:
-    """Avviso per una risposta fermata perché il contesto è finito."""
+def gpu_note(busy: list[dict], server: str) -> str:
+    """Avviso per i modelli di altri server caricati nella GPU (`busy` da
+    `GpuCheckWorker.ready`): `server` parte con poco spazio."""
+    def label(m: dict) -> str:
+        return f"{m['name']} ({m['size'] / 1e9:.1f} GB)" if m["size"] else m["name"]
+    what = "; ".join(f"{s['name']}: {', '.join(map(label, s['models']))}" for s in busy)
+    return _("La GPU è occupata da un altro server ({what}). Su {server} la risposta può "
+             "essere molto più lenta.").format(what=what, server=server)
+
+
+def context_full_note(limit: int | None, fixed: bool = False) -> str:
+    """Avviso per una risposta fermata perché il contesto è finito. `fixed`: la
+    finestra la decide il server quando si avvia, «num_ctx» non conta."""
+    if fixed:
+        return _("Il contesto del modello è pieno ({limit} token): la risposta si è fermata "
+                 "perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più "
+                 "ristretta: su questo server la finestra si decide quando lo si "
+                 "avvia.").format(limit=limit or "?")
     if limit:
         return _("Il contesto del modello è pieno ({limit} token): la risposta si è fermata "
                  "perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più "
@@ -160,6 +192,7 @@ class ChatEngine(QObject):
     _command_output = Signal(object, str)
     # --- server Ollama e modelli
     status_changed = Signal(bool, str)        # online, versione
+    server_changed = Signal()                 # passato a un altro server (elenco vuoto)
     models_loading = Signal(bool)             # elenco modelli in caricamento
     models_changed = Signal(list)             # modelli da chat da mostrare ([] = nessuno)
     caps_changed = Signal()                   # arrivate le capacità di qualche modello
@@ -176,6 +209,12 @@ class ChatEngine(QObject):
         self._worker: ChatWorker | None = None
         self._search_worker: web_search.WebSearchWorker | None = None
         self._active_id: str | None = None   # chat in elaborazione
+        # indirizzo su cui è partita la risposta in corso, "" senza: cambiare
+        # server a metà mandava il giro dopo i tool all'altro (2026-12-30)
+        self._turn_host = ""
+        # modelli già caricati una volta su Colibrì, che dichiara «vision» solo allora
+        self._caps_warm: set[str] = set()
+        self._gpu_worker: GpuCheckWorker | None = None
         self._phase: str | None = None       # None | "search" | "chat"
         self._pending_user: dict | None = None
         # messaggio già in chat che attende i risultati della ricerca web
@@ -265,12 +304,61 @@ class ChatEngine(QObject):
         self._version = "?"
 
     def set_settings(self, settings: dict) -> None:
-        """Le impostazioni si leggono a ogni invio: valgono dal prossimo."""
-        if settings.get("host") != self.settings.get("host"):
-            self._forget_models()
+        """Le impostazioni si leggono a ogni invio: valgono dal prossimo.
+
+        Anche il server: durante una risposta restano quello di prima, il suo
+        elenco e le sue capacità, e si passa al nuovo quando finisce
+        (`_release_host`).
+        """
+        changed = settings.get("host") != self.host
         self.settings = settings
         self._mail_ready = None
         self._calendar_ready = None
+        if changed and not self._turn_host:
+            self._forget_models()
+            self.server_changed.emit()
+
+    @property
+    def host(self) -> str:
+        """Indirizzo del server in uso: quello della risposta in corso, se c'è."""
+        return self._turn_host or self.settings["host"]
+
+    def server(self) -> dict:
+        """Voce del server in uso (`servers.entries`)."""
+        return servers.by_host(self.settings, self.host)
+
+    def server_waiting(self) -> bool:
+        """È stato scelto un altro server, che si usa dalla prossima risposta."""
+        return self.host != self.settings["host"]
+
+    def fixed_context(self) -> bool:
+        """La finestra di contesto la decide il server quando si avvia
+        (Colibrì): ignora «num_ctx» dei Parametri modelli."""
+        return servers.is_colibri(self._version)
+
+    def _release_host(self) -> None:
+        """Risposta finita: se intanto si è scelto un altro server, ci si passa."""
+        waiting = self.server_waiting()
+        self._turn_host = ""
+        if waiting and not self._closed:
+            self._forget_models()
+            self.server_changed.emit()
+            self.check_server()      # se risponde, ricarica anche i modelli
+
+    def warn_gpu(self, chat_id: str, model: str) -> None:
+        """Avviso, a invio già partito, se un altro server di questo PC occupa
+        la GPU. È per il telefono: la finestra lo chiede prima di inviare."""
+        rivals = servers.gpu_rivals(self.settings, self.host)
+        if not rivals or self._gpu_worker is not None or self._closed:
+            return
+        w = GpuCheckWorker(self.host, model, rivals, self)
+        w.ready.connect(lambda busy: busy and self.notice.emit(
+            chat_id, "⚠ " + gpu_note(busy, self.server()["name"])))
+        w.finished.connect(w.deleteLater)
+        w.finished.connect(self._workers.clear_ref(self, "_gpu_worker", w))
+        self._gpu_worker = w
+        self._workers.track(w)
+        w.start()
 
     def _forget_models(self) -> None:
         """Server cambiato: elenco, capacità e livelli erano dell'altro.
@@ -284,6 +372,9 @@ class ChatEngine(QObject):
         self._caps.clear()
         self._thinking.clear()
         self._ctx_seen.clear()
+        self._cost_scales.clear()
+        self._caps_warm.clear()
+        self._online, self._version = None, "?"
         self._caps_again = False
         self._status_worker = self._models_worker = None
         self._caps_worker = self._ps_worker = None
@@ -441,7 +532,10 @@ class ChatEngine(QObject):
 
     def context_window(self, model: str, options: dict | None = None) -> int | None:
         """Finestra di contesto del modello: `num_ctx` dei Parametri modelli
-        se impostato, altrimenti quella vista da Ollama; None se non è nota."""
+        se impostato e il server ne tiene conto, altrimenti quella vista dal
+        server; None se non è nota."""
+        if self.fixed_context():
+            return self._ctx_seen.get(model)
         if options and options.get("num_ctx"):
             try:
                 return int(options["num_ctx"])
@@ -453,7 +547,7 @@ class ChatEngine(QObject):
         """Chiede a /api/ps la finestra con cui Ollama ha caricato `model`."""
         if self._closed or self._ps_worker is not None or not model:
             return
-        w = ApiWorker(self.settings["host"], "/api/ps", self)
+        w = ApiWorker(self.host, "/api/ps", self)
         w.ready.connect(lambda data, model=model, w=w:
                         self._ps_worker is w and self._on_ps(model, data))
         w.finished.connect(w.deleteLater)
@@ -470,6 +564,9 @@ class ChatEngine(QObject):
             n = m.get("context_length")
             if isinstance(n, int) and not isinstance(n, bool) and n > 0:
                 self._ctx_seen[model] = n
+            if self.fixed_context() and model not in self._caps_warm:
+                self._caps_warm.add(model)
+                self._fetch_caps(again=model)
             return
 
     def _tools_for(self, chat: dict, web: bool = False) -> tools.ToolRegistry:
@@ -565,7 +662,7 @@ class ChatEngine(QObject):
     def check_server(self) -> None:
         if self._status_worker is not None or self._closed:
             return
-        w = ApiWorker(self.settings["host"], "/api/version", self)
+        w = ApiWorker(self.host, "/api/version", self)
         # una risposta del server di prima (host cambiato) non conta
         w.ready.connect(lambda d, w=w: self._status_worker is w and self._on_server_ok(d))
         w.failed.connect(lambda e, w=w: self._status_worker is w and self._on_server_fail(e))
@@ -594,7 +691,7 @@ class ChatEngine(QObject):
         if self._models_worker is not None or self._closed:
             return
         self.models_loading.emit(True)
-        w = ApiWorker(self.settings["host"], "/api/tags", self)
+        w = ApiWorker(self.host, "/api/tags", self)
         w.ready.connect(lambda d, w=w: self._models_worker is w and self._on_models(d))
         w.failed.connect(lambda e, w=w: self._models_worker is w and self._on_models_fail(e))
         w.finished.connect(w.deleteLater)
@@ -625,8 +722,9 @@ class ChatEngine(QObject):
         self.models_changed.emit(self.chat_model_names())
         self._fetch_caps()
 
-    def _fetch_caps(self) -> None:
-        """Chiede a /api/show le capacità dei modelli che non si conoscono.
+    def _fetch_caps(self, again: str = "") -> None:
+        """Chiede a /api/show le capacità dei modelli che non si conoscono, e
+        di `again` anche se sono note (ora è caricato: può dirne altre).
 
         Senza digest non si sa se il modello è ancora quello: si richiedono a
         ogni elenco, e fino alla risposta valgono quelle note.
@@ -637,10 +735,10 @@ class ChatEngine(QObject):
             self._caps_again = True   # si riprende quando ha finito
             return
         want = {m["name"]: m["digest"] for m in self._models
-                if not m["digest"] or self.model_caps(m["name"]) is None}
+                if not m["digest"] or m["name"] == again or self.model_caps(m["name"]) is None}
         if not want:
             return
-        w = CapsWorker(self.settings["host"], list(want), self)
+        w = CapsWorker(self.host, list(want), self)
         w.ready.connect(lambda caps, thinking, want=want, w=w:
                         self._caps_worker is w and self._on_caps(want, caps, thinking))
         w.finished.connect(w.deleteLater)
@@ -706,7 +804,7 @@ class ChatEngine(QObject):
             return _("nome del modello mancante")
         if self._task_running():
             return _("un'altra operazione sui modelli è già in corso")
-        w = PullWorker(self.settings["host"], name, self)
+        w = PullWorker(self.host, name, self)
         w.progress.connect(lambda d, w=w: self._on_pull_progress(w, d))
         w.done.connect(lambda w=w: self._on_task_done(w))
         w.failed.connect(lambda err, w=w: self._task_update(w, state="failed", error=err))
@@ -728,7 +826,7 @@ class ChatEngine(QObject):
             return _("modello non installato")
         if self.busy():
             return _("il PC sta rispondendo: riprova alla fine")
-        w = PostWorker(self.settings["host"], "/api/delete", {"model": name}, self, "DELETE")
+        w = PostWorker(self.host, "/api/delete", {"model": name}, self, "DELETE")
         w.ready.connect(lambda _d, w=w: self._on_task_done(w))
         w.failed.connect(lambda err, w=w: self._task_update(w, state="failed", error=err))
         self._start_task("delete", name, w)
@@ -1390,6 +1488,7 @@ class ChatEngine(QObject):
             "project": project,
         }
         self._active_id = chat_id
+        self._turn_host = self.settings["host"]
         pre_search = web and not web_tool
         self._phase = "search" if pre_search else "chat"
         self.busy_changed.emit(True)
@@ -1518,6 +1617,8 @@ class ChatEngine(QObject):
                                         if a.get("kind") != "image"])
         chat["messages"].append(msg)
         chat["model"] = model
+        if self.server()["id"]:
+            chat["server"] = self.server()["id"]     # riaprendola si sa dov'era il modello
         chat["updated"] = ts
         chat.pop("archived", None)   # una chat ripresa torna nell'elenco
         if p["tools"] is not None:
@@ -1728,7 +1829,7 @@ class ChatEngine(QObject):
             warnings.append(_cut_note())
         # stima dopo i tool: anche le loro definizioni occupano il contesto
         note = context.context_overflow_note(messages, self.context_window(model, options),
-                                             payload.get("tools"))
+                                             payload.get("tools"), fixed=self.fixed_context())
         if note:
             warnings.append(note)
         if warnings:
@@ -1738,7 +1839,7 @@ class ChatEngine(QObject):
     def _launch_chat(self) -> None:
         """Avvia (o riprende, dopo un giro di tool) la richiesta del turno."""
         self._sent_cost = _request_cost(self._payload["messages"], self._payload.get("tools"))
-        w = ChatWorker(self.settings["host"], self._payload, self)
+        w = ChatWorker(self.host, self._payload, self)
         w.chunk.connect(self._on_chunk)
         w.think_chunk.connect(self._on_think_chunk)
         w.done.connect(self._on_done)
@@ -1850,7 +1951,8 @@ class ChatEngine(QObject):
         if full:
             options = self._payload.get("options")
             self._end_note = "⚠ " + context_full_note(
-                self.context_window(self._payload.get("model") or "", options))
+                self.context_window(self._payload.get("model") or "", options),
+                fixed=self.fixed_context())
             self.notice.emit(self._active_id, self._end_note)
         elif not held and not self._pending_stream[self._stream_mark:].strip():
             # senza testo la bolla restava vuota e sembrava che l'app si fosse
@@ -2301,6 +2403,7 @@ class ChatEngine(QObject):
         self._open_round = None
         self._held = ""
         self._tail = ""
+        self._release_host()     # prima dell'avviso: chi ascolta può inviare altro
         self.busy_changed.emit(False)
 
     # ---------------------------------------------------------------- chiusura
