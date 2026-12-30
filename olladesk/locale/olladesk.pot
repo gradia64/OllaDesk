@@ -332,7 +332,7 @@ msgid "nessuno scaricamento in corso"
 msgstr ""
 
 #: olladesk/companion.py:494
-#: olladesk/engine.py:727
+#: olladesk/engine.py:728
 msgid "modello non installato"
 msgstr ""
 
@@ -607,107 +607,107 @@ msgstr ""
 msgid "Il contesto del modello è pieno: la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
 msgstr ""
 
-#: olladesk/engine.py:1121
+#: olladesk/engine.py:1122
 #, python-brace-format
 msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
 msgstr ""
 
-#: olladesk/engine.py:1132
+#: olladesk/engine.py:1133
 #, python-brace-format
 msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
 msgstr ""
 
-#: olladesk/engine.py:1135
+#: olladesk/engine.py:1136
 #, python-brace-format
 msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
 msgstr ""
 
-#: olladesk/engine.py:1163
+#: olladesk/engine.py:1164
 #, python-brace-format
 msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
 msgstr ""
 
-#: olladesk/engine.py:1307
+#: olladesk/engine.py:1309
 #, python-brace-format
 msgid "il modello «{model}» è in eliminazione"
 msgstr ""
 
-#: olladesk/engine.py:1348
+#: olladesk/engine.py:1350
 #, python-brace-format
 msgid "file non leggibile: {name}"
 msgstr ""
 
-#: olladesk/engine.py:1352
+#: olladesk/engine.py:1354
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr ""
 
-#: olladesk/engine.py:1467
+#: olladesk/engine.py:1469
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
 "Procedo senza i risultati web."
 msgstr ""
 
-#: olladesk/engine.py:1493
+#: olladesk/engine.py:1495
 msgid "Allegati"
 msgstr ""
 
-#: olladesk/engine.py:1625
-#: olladesk/engine.py:1634
+#: olladesk/engine.py:1627
+#: olladesk/engine.py:1636
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr ""
 
-#: olladesk/engine.py:1840
+#: olladesk/engine.py:1842
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr ""
 
-#: olladesk/engine.py:1862
+#: olladesk/engine.py:1864
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr ""
 
-#: olladesk/engine.py:2016
+#: olladesk/engine.py:2018
 msgid "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova chat o con una richiesta più ristretta."
 msgstr ""
 
-#: olladesk/engine.py:2047
+#: olladesk/engine.py:2049
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr ""
 
-#: olladesk/engine.py:2197
+#: olladesk/engine.py:2199
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr ""
 
-#: olladesk/engine.py:2418
+#: olladesk/engine.py:2420
 msgid "I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat."
 msgstr ""
 
-#: olladesk/engine.py:703
-#: olladesk/engine.py:723
+#: olladesk/engine.py:704
+#: olladesk/engine.py:724
 msgid "OllaDesk si sta chiudendo"
 msgstr ""
 
-#: olladesk/engine.py:705
+#: olladesk/engine.py:706
 msgid "nome del modello mancante"
 msgstr ""
 
-#: olladesk/engine.py:707
-#: olladesk/engine.py:725
+#: olladesk/engine.py:708
+#: olladesk/engine.py:726
 msgid "un'altra operazione sui modelli è già in corso"
 msgstr ""
 
-#: olladesk/engine.py:729
+#: olladesk/engine.py:730
 msgid "il PC sta rispondendo: riprova alla fine"
 msgstr ""
 
-#: olladesk/engine.py:746
+#: olladesk/engine.py:747
 msgid "scaricamento annullato"
 msgstr ""
 
-#: olladesk/engine.py:763
+#: olladesk/engine.py:764
 msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
 msgstr ""
 
@@ -724,22 +724,22 @@ msgstr ""
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr ""
 
-#: olladesk/engine.py:905
+#: olladesk/engine.py:906
 #, python-brace-format
 msgid "«{name}» non c'è più o non si legge"
 msgstr ""
 
-#: olladesk/engine.py:914
-#: olladesk/engine.py:1364
+#: olladesk/engine.py:915
+#: olladesk/engine.py:1366
 #: olladesk/main_window.py:1360
 msgid "la casella di posta non è più configurata"
 msgstr ""
 
-#: olladesk/engine.py:918
+#: olladesk/engine.py:919
 msgid "il calendario non è più configurato"
 msgstr ""
 
-#: olladesk/engine.py:926
+#: olladesk/engine.py:927
 #, python-brace-format
 msgid "il modello {model} non è installato"
 msgstr ""
@@ -806,114 +806,119 @@ msgstr ""
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr ""
 
-#: olladesk/mail_jobs.py:647
+#: olladesk/mail_jobs.py:726
 #, python-brace-format
 msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:675
+#: olladesk/mail_jobs.py:754
 #, python-brace-format
 msgid "Mail trovate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:676
+#: olladesk/mail_jobs.py:755
 #, python-brace-format
 msgid "fatte: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:677
+#: olladesk/mail_jobs.py:756
 #, python-brace-format
 msgid "non riuscite: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:677
+#: olladesk/mail_jobs.py:756
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:678
+#: olladesk/mail_jobs.py:757
 #, python-brace-format
 msgid "file nuovi: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:678
+#: olladesk/mail_jobs.py:757
 #, python-brace-format
 msgid "non trattate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:679
+#: olladesk/mail_jobs.py:758
 #, python-brace-format
 msgid "file già presenti: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:684
+#: olladesk/mail_jobs.py:763
 #, python-brace-format
 msgid "Dove sono i file già presenti: {folders}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:687
+#: olladesk/mail_jobs.py:766
 #, python-brace-format
 msgid "Allegati non salvati nelle mail con più allegati: {n} ({names})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:691
+#: olladesk/mail_jobs.py:770
 #, python-brace-format
 msgid "Somma degli importi letti: {sums}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:692
+#: olladesk/mail_jobs.py:771
 #, python-brace-format
 msgid "{amount} (mail: {n})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:695
+#: olladesk/mail_jobs.py:774
+#, python-brace-format
+msgid "Trovate ma non presenti in {sheet}: {n} ({names})"
+msgstr ""
+
+#: olladesk/mail_jobs.py:778
 #, python-brace-format
 msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:698
+#: olladesk/mail_jobs.py:781
 msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr ""
 
-#: olladesk/mail_jobs.py:699
+#: olladesk/mail_jobs.py:782
 msgid "non riuscita"
 msgstr ""
 
-#: olladesk/mail_jobs.py:699
+#: olladesk/mail_jobs.py:782
 msgid "non trattata"
 msgstr ""
 
-#: olladesk/mail_jobs.py:699
+#: olladesk/mail_jobs.py:782
 msgid "saltata"
 msgstr ""
 
-#: olladesk/mail_jobs.py:700
+#: olladesk/mail_jobs.py:783
 msgid "da controllare"
 msgstr ""
 
-#: olladesk/mail_jobs.py:701
+#: olladesk/mail_jobs.py:784
 msgid "hai rifiutato il salvataggio"
 msgstr ""
 
-#: olladesk/mail_jobs.py:702
+#: olladesk/mail_jobs.py:785
 msgid "data"
 msgstr ""
 
-#: olladesk/mail_jobs.py:702
+#: olladesk/mail_jobs.py:785
 msgid "importo"
 msgstr ""
 
-#: olladesk/mail_jobs.py:709
+#: olladesk/mail_jobs.py:792
 #, python-brace-format
 msgid "non presente nel testo: {fields}"
 msgstr ""
 
-#: olladesk/mail_tools.py:1036
+#: olladesk/mail_tools.py:1060
 #, python-brace-format
 msgid "Il {date}, {sender} ha scritto:"
 msgstr ""
 
-#: olladesk/mail_tools.py:1077
+#: olladesk/mail_tools.py:1101
 #, python-brace-format
 msgid "Dalla mail «{subject}» di {sender}, {date}"
 msgstr ""
@@ -925,7 +930,7 @@ msgstr ""
 msgid "Scrivere file"
 msgstr ""
 
-#: olladesk/mail_tools.py:605
+#: olladesk/mail_tools.py:613
 #: olladesk/widgets/chat_area.py:976
 #: olladesk/widgets/message.py:50
 #: olladesk/web/app.js:927
@@ -933,28 +938,28 @@ msgstr ""
 msgid "Casella: {name}"
 msgstr ""
 
-#: olladesk/mail_tools.py:606
+#: olladesk/mail_tools.py:614
 #, python-brace-format
 msgid "Cartella: {folder}"
 msgstr ""
 
-#: olladesk/mail_tools.py:607
+#: olladesk/mail_tools.py:615
 #, python-brace-format
 msgid "A: {to}"
 msgstr ""
 
-#: olladesk/mail_tools.py:609
+#: olladesk/mail_tools.py:617
 #, python-brace-format
 msgid "Cc: {cc}"
 msgstr ""
 
-#: olladesk/mail_tools.py:610
-#: olladesk/write_tools.py:1384
+#: olladesk/mail_tools.py:618
+#: olladesk/write_tools.py:1400
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
 
-#: olladesk/mail_tools.py:612
+#: olladesk/mail_tools.py:620
 #, python-brace-format
 msgid "In risposta a: «{subject}» — {sender}"
 msgstr ""
@@ -4259,22 +4264,22 @@ msgstr ""
 msgid "(il file esistente viene sostituito per intero)"
 msgstr ""
 
-#: olladesk/write_tools.py:1382
+#: olladesk/write_tools.py:1398
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr ""
 
-#: olladesk/write_tools.py:1383
+#: olladesk/write_tools.py:1399
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr ""
 
-#: olladesk/write_tools.py:1385
+#: olladesk/write_tools.py:1401
 #, python-brace-format
 msgid "Data: {date}"
 msgstr ""
 
-#: olladesk/write_tools.py:1386
+#: olladesk/write_tools.py:1402
 #, python-brace-format
 msgid "⚠ C'è già una copia identica: {path}"
 msgstr ""

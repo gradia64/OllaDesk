@@ -309,12 +309,15 @@ def job_board(job: mail_jobs.MailJob) -> str:
         # l'ha scritta il modello, forse copiando da una mail: sta con i dati
         lines.insert(0, f"Note: {_cut(' '.join('; '.join(job.tasks).split()) or '-', 600)}")
         return head + "\n" + untrusted("\n".join(lines))
+    absent = [id(i) for i in job.absent()]
     for n, i in enumerate(job.items.values(), 1):
         r = i["mail"]
         # importo e date per primi: con 100 mail la riga si taglia, e il percorso
         # del file li portava via tutti
         what = [f"{k} {v}" + (" (NOT found in the text, to be checked)" if k in i["check"] else "")
                 for k in ("amount", "date", "number", "supplier") if (v := i["data"].get(k))]
+        if id(i) in absent:
+            what.append("NO ROW in the spreadsheet")
         if i["saved"]:
             what.append("saved " + ", ".join(i["saved"]))
         if i["state"] != mail_jobs.DONE:
@@ -333,7 +336,12 @@ def job_board(job: mail_jobs.MailJob) -> str:
                "them up yourself.\n" if sums else "")
             + (f"{left} more messages match but were not part of the job: tell the user.\n"
                if left else "")
-            + "Now do what is left of the user's request, then write the final answer with these "
+            + (f"{len(absent)} documents have NO ROW in the spreadsheet: add them if the user asked "
+               "to record them, otherwise tell the user.\n" if absent else "")
+            + "If the user asked to record the documents in an index or spreadsheet, a file that was "
+            "already there does NOT mean that its row is there too: compare every message below "
+            "with the rows.\n"
+            "Now do what is left of the user's request, then write the final answer with these "
             "EXACT numbers, in a few lines. OllaDesk shows the user the counts and the list of the "
             "messages skipped or failed, with the reasons, right below your answer: do not list "
             "them again, name only the ones the user should look at.\n" + untrusted("\n".join(lines)))
@@ -885,6 +893,22 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             return out
         return save
     box.save_in_job = save_in_job
+
+    def sheet_written(label: str, text: str) -> str:
+        """Un foglio letto dopo averlo scritto: cosa dire al modello dei
+        documenti del lavoro che non vi stanno."""
+        if not job.items:
+            return ""
+        job.sheets[label] = mail_jobs.Sheet(text)
+        names = [] if job.active else job.absent_names()      # nel mezzo ne mancano sempre
+        if not names:
+            return ""
+        shown = names[:mail_jobs.MAX_ABSENT]
+        more = f"\n… and {len(names) - len(shown)} more" if len(names) > len(shown) else ""
+        return (f" But {len(names)} documents of the mail job have NO ROW in this spreadsheet (a file "
+                "already in its folder is not a row). Add them now if the user asked to record "
+                "them, otherwise tell the user:\n" + untrusted("\n".join(shown) + more))
+    box.sheet_written = sheet_written
 
     def new_group() -> None:
         used[0] = saves[0] = 0

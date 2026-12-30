@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 
+from . import sheet_edit
 from .i18n import _, language
 
 START = "start_mail_job"
@@ -28,6 +29,7 @@ MAX_TRIES = 2            # gruppi in cui una mail può restare a metà
 MAX_ERRORS = 3           # salvataggi falliti della stessa mail
 MAX_PLACES = 20       # cartelle nominate nel resoconto
 MAX_REST = 10            # allegati non salvati nominati al modello
+MAX_ABSENT = 15          # documenti che mancano nel foglio, nominati
 MAX_IDLE = 2             # gruppi di fila senza nessuna mail finita, poi ci si ferma
 MAX_TEXT = 60_000        # testo tenuto per controllare importi e date
 
@@ -172,6 +174,58 @@ def has_date(value: object, text: str) -> bool:
                    for w, a, c in _WORD_DAY.findall(text)))
 
 
+def _cell_cents(text: str) -> set[int]:
+    """Gli importi che una cella può indicare: riletta come testo, 1.234 è
+    anche 1234."""
+    out = set()
+    for read in (float, sheet_edit.number):
+        try:
+            value = read(text)
+        except ValueError:
+            continue
+        if value is not None and abs(value) < 1e12:
+            out.add(round(abs(value) * 100))
+    return out
+
+
+class Sheet:
+    """Un foglio scritto durante il lavoro, per cercarvi i documenti trovati."""
+
+    def __init__(self, text: str):
+        self.rows: list[tuple[set[str], set[int], set, str]] = []
+        uid_cols: set[int] = set()
+        for line in text.splitlines():
+            if line.startswith("## "):          # un altro foglio, altre colonne
+                uid_cols = set()
+                continue
+            cells = [c.strip() for c in line.split("\t")]
+            titles = {n for n, c in enumerate(cells) if "uid" in re.split(r"\W+", c.casefold())}
+            if titles and not any(map(_cell_cents, cells)):
+                uid_cols = titles
+                continue
+            self.rows.append((
+                {cells[n].removesuffix(".0") for n in uid_cols if n < len(cells)} - {""},
+                {c for x in cells for c in _cell_cents(x)},
+                {d for x in cells for d in sheet_edit._days(x)}, line.casefold()))
+
+    def has(self, item: dict) -> bool:
+        """C'è una riga di questa mail: il suo uid, oppure importo e data, o
+        importo e numero del documento. Con più importi servono tutti."""
+        data = item["data"]
+        amounts = [abs(v) for p in each_amount(data.get("amount") or "")
+                   if (v := money(p)[0]) is not None]
+        mine = [r for r in self.rows if item["uid"] in r[0]]
+        if mine and (len(mine) >= len(amounts) or any(sum(amounts) in r[1] for r in mine)):
+            return True
+        days = {d for x in (*re.split(r"[+;,/\s]", data.get("date") or ""),
+                            str(item["mail"].get("date") or "")[:10]) for d in sheet_edit._days(x)}
+        numbers = [n for x in re.split(r"[+;,\s]", (data.get("number") or "").casefold())
+                   if len(n := x.strip("#")) >= 4]
+        return all(any(a in cents_ and (days & when or item["uid"] in uids
+                                        or any(n in line for n in numbers))
+                       for uids, cents_, when, line in self.rows) for a in amounts)
+
+
 class MailJob:
     """Le mail di un lavoro e il loro stato, nell'ordine in cui si trattano."""
 
@@ -185,6 +239,7 @@ class MailJob:
         self.over = False
         self.number = 0                          # gruppi già dati al modello
         self._idle = 0
+        self.sheets: dict[str, Sheet] = {}       # fogli scritti in questa risposta
 
     @property
     def active(self) -> bool:
@@ -548,6 +603,23 @@ class MailJob:
         """Allegati delle mail salvate che il modello ha lasciato fuori."""
         return [n[:80] for i in self.items.values() if i["saved"] for n in self.missing(i)]
 
+    def absent(self) -> list[dict]:
+        """I documenti trovati che non stanno in nessuno dei fogli scritti.
+        muse-glimmer ha preso «il file c'è già» per «è già nell'indice» e ha
+        lasciato fuori una ricevuta senza dirlo (prova del 2026-12-30)."""
+        sheets = list(self.sheets.values())
+        return [i for i in list(self.items.values())
+                if sheets and i["state"] == DONE
+                # senza importo, o a zero come certe condizioni di contratto, non è da registrare
+                and any(money(p)[0] for p in each_amount(i["data"].get("amount") or ""))
+                and "amount" not in i["check"] and not any(s.has(i) for s in sheets)]
+
+    def absent_names(self) -> list[str]:
+        return [" · ".join(x[:60] for x in (
+            i["data"].get("date") or str(i["mail"].get("date") or "")[:10],
+            i["data"].get("supplier") or str(i["mail"].get("from") or ""),
+            i["data"]["amount"]) if x) for i in self.absent()]
+
     def files(self) -> str:
         new, old = self.file_counts()
         return f"{new} new files saved, {old} files were already there" if new or old else ""
@@ -589,6 +661,7 @@ class MailJob:
                 "failed": self.count(FAILED), "left": self.count(TODO), "new_files": new,
                 "old_files": old, "rest": self.rest(), "old_folders": self.old_folders(), "left_out": self.left_out,
                 "sums": [[cur, sum(v), len(v)] for cur, v in self.amounts().items()],
+                "absent": {"sheets": list(self.sheets), "docs": self.absent_names()},
                 "rows": rows, "resume": self.dump()}
 
 
@@ -620,10 +693,15 @@ def forget(messages: list[dict], job: MailJob, address: str) -> None:
             s["state"] in (TODO, FAILED) for s in left) else None
 
 
-def undone(messages: list[dict], labels: set[str]) -> None:
+def undone(messages: list[dict], labels: set[str], sheets: set[str] = frozenset()) -> None:
     """Dopo «Annulla le modifiche» i file tolti (`labels`) sono di nuovo da
-    salvare: altrimenti «continua» li contava ancora come salvati."""
+    salvare: altrimenti «continua» li contava ancora come salvati. Dei fogli
+    rimessi com'erano (`sheets`) non si sa più cosa manca."""
     for m in messages:
+        old = m.get("mail_job")
+        absent = old.get("absent") if isinstance(old, dict) else None
+        if isinstance(absent, dict) and sheets & set(map(str, absent.get("sheets") or [])):
+            absent = old["absent"] = None
         saved = _resume_of(m)
         job = MailJob._restore(saved) if saved is not None else None
         if job is None or not job.undone(labels):
@@ -631,6 +709,7 @@ def undone(messages: list[dict], labels: set[str]) -> None:
         report = job.report()
         if report["resume"] is not None:
             report["resume"]["mailbox"] = saved.get("mailbox")
+        report["absent"] = absent
         m["mail_job"] = report
 
 
@@ -691,6 +770,10 @@ def report_view(report: object) -> dict | None:
             text += "\n" + _("Somma degli importi letti: {sums}").format(sums="; ".join(
                 _("{amount} (mail: {n})").format(amount=_money(int(a), str(cur)), n=n)
                 for cur, a, n in report["sums"]))
+        if (absent := report.get("absent")) and (docs := absent["docs"]):
+            text += "\n⚠ " + _("Trovate ma non presenti in {sheet}: {n} ({names})").format(
+                sheet=", ".join(str(s).rpartition("/")[2] for s in absent["sheets"]), n=len(docs),
+                names="; ".join(map(str, docs[:MAX_ABSENT])) + ("; …" if len(docs) > MAX_ABSENT else ""))
         if report["left_out"]:
             text += "\n" + _("Altre mail corrispondono alla ricerca ma sono rimaste fuori dal "
                              "lavoro (massimo {max}): {n}").format(max=MAX_MAILS, n=report["left_out"])

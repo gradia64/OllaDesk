@@ -9213,6 +9213,77 @@ def test_mail_job_deepseek():
     assert j.add("Altra", [mail("5", msgid="<a@x>", subject="diverso")]) == 1
 
 
+def test_mail_job_absent_from_sheet():
+    """Prova del 2026-12-30: ricevuta con il file già presente e senza riga
+    nell'indice, che il modello non ha aggiunto né nominato."""
+    from olladesk import file_tools, mail_jobs, mail_tools, spreadsheet, tools, write_tools
+
+    j = mail_jobs.MailJob()
+    docs = [("1", "2026-01-22", "19,76 €", "2026-01-22", "RE-20260115816", "Hahn"),
+            ("2", "2026-01-19", "362,35 €", "2026-01-19", "#RIC100044356", "Motociclista"),
+            ("3", "2026-01-16", "232.35", "2026-01-10", "", "Acinque"),
+            ("4", "2026-01-06", "", "2026-01-06", "", "Prima"),
+            ("5", "2026-12-29", "10,00 € + 5,00 €", "2026-02-01 / 2026-02-02", "", "Due"),
+            ("6", "2026-12-28", "1.234,50 €", "", "N-9988", "Grande"),
+            ("7", "2026-01-30", "0,00 €", "2026-01-30", "", "Condizioni")]
+    j.add("P", [{"uid": u, "date": d + " 10:00", "from": s, "subject": "x",
+                 "snippet": f"{a} {day} {n}"} for u, d, a, day, n, s in docs])
+    head = ["Fornitore", "Data", "Riferimento", "Importo", "UID email"]
+    rows = [["Acinque", "2026-01-10", "Bolletta", 232.35, ""], ["Prima", "2026-01-06", "", 209.38, 4],
+            ["Due", "2026-02-01", "", 10, ""], ["Altro", "2025-05-05", "", 362.35, 99],
+            ["Grande", "", "fattura N-9988", "1.234,50 €", ""]]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        f = root / "indice.xlsx"
+        f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": [head, *rows]}]))
+        told = []
+
+        def written(label, text):
+            j.sheets[label] = mail_jobs.Sheet(text)
+            told.append(j.absent_names())
+            return f" MISSING {len(told[-1])}"
+        reg = tools.ToolRegistry(write_tools.make_write_tools(
+            [file_tools.Shared("doc", root, True)], lambda ch: True, write_tools.WriteJournal(),
+            sheet_written=written))
+
+        def add(*row):
+            out, err = tools.run_call(reg, {"name": "edit_spreadsheet", "arguments": {
+                "path": "doc/indice.xlsx", "add": [dict(zip(head, row))]}})
+            assert not err, out
+            return out
+        for i, (u, _d, a, day, n, s) in zip(list(j.items.values()), docs):
+            assert "done." in j.mark(i, {k: v for k, v in (
+                ("status", "done"), ("amount", a), ("date", day), ("number", n), ("supplier", s),
+                ("reason", "" if a else "già nell'indice")) if v}), u
+        j.advance()
+        assert "a file that was already there does NOT mean" in mail_tools.job_board(j)
+        assert not j.absent() and j.report()["absent"] == {"sheets": [], "docs": []}
+        assert "MISSING 2" in add("Hahn", "2026-01-22", "RE-20260115816", 19.76, 1)
+        # stesso importo ma altra data: non è la stessa; di due importi ne manca uno
+        assert told[-1] == ["2026-01-19 · Motociclista · 362,35 €",
+                            "2026-02-01 / 2026-02-02 · Due · 10,00 € + 5,00 €"], told[-1]
+        board = mail_tools.job_board(j)
+        assert "2 documents have NO ROW" in board and board.count("NO ROW in the spreadsheet") == 3
+        rep = json.loads(json.dumps(j.report()))
+        text = mail_jobs.report_view(rep)["text"]
+        assert "⚠ Trovate ma non presenti in indice.xlsx: 2 (2026-01-19 · Motociclista" in text, text
+        # foglio annullato: non si sa più cosa manca; un altro file non conta
+        msgs = [{"mail_job": rep}]
+        mail_jobs.undone(msgs, set(), {"doc/altro.xlsx"})
+        assert rep["absent"]["docs"]
+        mail_jobs.undone(msgs, set(), {"doc/indice.xlsx"})
+        assert "non presenti in" not in mail_jobs.report_view(rep)["text"]
+        assert "MISSING 1" in add("Due", "2026-02-02", "", 5, "")
+        # già nel foglio per importo e data: il doppione non si aggiunge e non manca
+        assert "MISSING 0" in add("Motociclista", "2026-01-19", "ricevuta", 362.35, 2)
+        assert "was not changed" in add("PayPal", "2026-01-19", "pagamento", 362.35, 50)
+        assert told[-1] == [] and "NO ROW" not in mail_tools.job_board(j)
+    for old in ({}, {"absent": None}, {"absent": {"sheets": [], "docs": []}}):
+        r = {k: v for k, v in rep.items() if k != "absent"} | old        # resoconti di prima
+        assert mail_jobs.report_view(r) is not None
+
+
 def test_mail_job_undone_when_finished():
     """Prova del 2026-12-29 sulla posta vera: lavoro già finito e poi annullato,
     con due PDF che c'erano già altrove e salvati una seconda volta."""

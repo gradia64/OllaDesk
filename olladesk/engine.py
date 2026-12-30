@@ -528,7 +528,8 @@ class ChatEngine(QObject):
             box = self._mail_box
             writers = write_tools.make_write_tools(
                 shared, self._gate.ask, self._journal, full=level == "full",
-                attachments=box.fetch_file if box is not None else None)
+                attachments=box.fetch_file if box is not None else None,
+                sheet_written=box.sheet_written if box is not None else None)
             for i, t in enumerate(writers):
                 if t.name == "save_mail_attachment":
                     writers[i] = dataclasses.replace(t, run=box.save_in_job(t.run))
@@ -1272,7 +1273,8 @@ class ChatEngine(QObject):
         written = {op.get("label") for op in journal.ops
                    if op["kind"] == "write" and op.get("copy") is None}
         failed = journal.undo(self._undo_roots(chat))
-        mail_jobs.undone(chat["messages"], written - {None, "", *failed})
+        mail_jobs.undone(chat["messages"], written - {None, "", *failed},
+                         {op.get("label") for op in journal.ops if op["kind"] == "write"})
         for rnd in msg.get("tool_rounds") or []:
             for c in rnd.get("calls") or []:
                 if c.get("name") in tools.WRITE_TOOL_NAMES and not c.get("error"):

@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, context, document, sheet_edit, spreadsheet
+from . import config, context, document, office, sheet_edit, spreadsheet
 from .file_tools import Shared, _Files, _label_path
 from .i18n import _, language
 from .tools import Tool, ToolError
@@ -221,6 +221,8 @@ def binary_refusal(label: str, suffix: str) -> str:
 ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir", "attachment"})
 # dato su un allegato vale solo per gli allegati, che sono sempre file nuovi: non
 # deve far passare senza scheda la riscrittura di un file che c'è già
+MAX_CHECKED_CHARS = 2_000_000
+ONLY_FILE = "This is about the file only: an index or a list may still miss it."
 BY_SUBFOLDER = "_by_subfolder"     # argomento interno: lavoro che divide in sottocartelle
 ALLOW_REST_OF = {"attachment": frozenset({"attachment"})}
 # allegati della posta che si possono salvare (S1): documenti e immagini. Niente
@@ -892,7 +894,8 @@ class _Targets:
 def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | None = None,
                      journal: WriteJournal | None = None, *, full: bool = False,
                      trash: Callable[[Path], Path | None] | None = None,
-                     attachments: Callable[[dict], dict] | None = None) -> list[Tool]:
+                     attachments: Callable[[dict], dict] | None = None,
+                     sheet_written: Callable[[str, str], str] | None = None) -> list[Tool]:
     """I tool di scrittura sulle voci condivise; nessuno se non c'è nulla.
 
     `approve` decide ogni modifica (None = approvate tutte: solo prototipo e
@@ -901,6 +904,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
     manda nel cestino (predefinito: `move_to_trash`; i test ne passano uno
     finto, per non riempire il cestino vero). `attachments`
     (`Mailbox.fetch_file`, con ✉ acceso) aggiunge `save_mail_attachment`.
+    `sheet_written` riceve percorso e testo di un foglio dopo la scrittura e
+    restituisce ciò che il modello deve ancora sapere.
     """
     if not shared:
         return []
@@ -1087,6 +1092,17 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         times = f"{count} occurrences" if replace_all and count > 1 else "1 occurrence"
         return f"Replaced {times} in {label}{note}. Lines {lo}-{hi} now:\n{snippet}"
 
+    def after_sheet(real: Path, label: str) -> str:
+        """Il controllo delle fatture che mancano nel foglio (lavori sulle mail)."""
+        if sheet_written is None:
+            return ""
+        try:
+            text, note = office.office_text(real, MAX_CHECKED_CHARS)
+        except Exception:      # il foglio è già scritto: il controllo non lo fa fallire
+            return ""
+        # letto solo in parte, direbbe che mancano righe che ci sono
+        return "" if note or len(text) >= MAX_CHECKED_CHARS else sheet_written(label, text)
+
     def write_spreadsheet(args: dict) -> str:
         raw = args.get("path")
         s, rel, real = targets.resolve(raw)
@@ -1122,7 +1138,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         verb = "Replaced" if old is not None else "Created"
         return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
                 f"{rows} rows). Formulas are saved as written: the program that opens the "
-                f"file calculates them.{note}")
+                f"file calculates them.{note}{after_sheet(real, label)}")
 
     # probabili doppioni già segnalati in questa risposta, per file
     doubles_told: dict[Path, set[tuple]] = {}
@@ -1219,7 +1235,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                        "edit_spreadsheet again with just those rows.")
         if not r.data:
             told.update(r.double_keys)
-            return f"{label} was not changed.{doubles}"
+            return f"{label} was not changed.{doubles}{after_sheet(real, label)}"
         lines = (r.preview + backup_line()).splitlines()
         if len(lines) > MAX_DIFF_LINES:
             lines = lines[:MAX_DIFF_LINES] + [f"{DIFF_CUT_MARK}{len(lines) - MAX_DIFF_LINES} "
@@ -1234,7 +1250,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                   if r.missing else "")
         return (f"Changed {label}, sheet '{r.sheet}': {r.added} rows added, {r.changed} rows "
                 f"corrected; it had {r.rows_before} rows, now {r.rows_after}. Everything else is "
-                f"unchanged.{formulas}{absent}{doubles}{note}")
+                f"unchanged.{formulas}{absent}{doubles}{note}{after_sheet(real, label)}")
 
     def write_document(args: dict) -> str:
         raw = args.get("path")
@@ -1350,7 +1366,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         twin = same_file(s, real, data)
         if twin is not None:
             return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte. "
-                    "Nothing was saved again.")
+                    f"Nothing was saved again. {ONLY_FILE}")
         if real.exists():
             raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
                             "overwritten. Choose another file name.")
@@ -1373,7 +1389,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             elif twin is not None:
                 twin_told.add(source)
                 return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte, "
-                        "in another folder. Nothing was saved again: tell the user where it is. "
+                        f"in another folder. Nothing was saved again: tell the user where it is. {ONLY_FILE} "
                         "Only if the user explicitly asked for a second copy, or for all the "
                         "files in this folder, make this same call again.")
         check_similar(s, real.parent, real)
