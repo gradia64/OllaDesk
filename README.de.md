@@ -354,6 +354,7 @@ Die Skripte `gui_*.py` sind End-to-End-Prüfungen (benötigen Ollama und für di
 ```bash
 python3 tests/offline_app_update.py   # Aktualisierungsprüfung mit gefälschtem GitHub (ohne Netz)
 python3 tests/engine_test.py          # Chat-Engine mit gefälschtem Ollama (ohne Netz)
+python3 tests/task_runner_test.py     # geplante Aufgaben mit gefälschtem Ollama (ohne Netz)
 python3 tests/companion_test.py       # Web-Companion: Server, Kopplung, Lesen (ohne Netz)
 python3 tests/companion_send_test.py  # Web-Companion: Senden und SSE-Streaming (ohne Netz)
 python3 tests/sync_test.py            # Live-Synchronisation Telefon-PC (ohne Netz)
@@ -404,6 +405,7 @@ olladesk/
   document.py               Dokumente (.pdf, .docx, .odt) aus Markdown für write_document
   export.py                 einen Chat als .md, .pdf, .docx oder .odt exportieren
   schedule.py               Zeiten geplanter Aufgaben: nächste Ausführung, verpasste Zeiten, Datei
+  task_runner.py            führt geplante Aufgaben aus, nur lesend
   spreadsheet.py            Tabellendateien (.xlsx, .ods) für write_spreadsheet, nur Standardbibliothek
   sheet_edit.py             neue Zeilen und korrigierte Zellen in einer .xlsx (edit_spreadsheet)
   workers.py                Register der aktiven und zu beendenden QThread-Worker
@@ -434,6 +436,7 @@ tests/unit_test.py          Unit-Tests der reinen Funktionen
 tests/repro_qthread_crash.py Regression: zerstörte Dialoge mit blockierten Workern
 tests/offline_app_update.py Aktualisierungsprüfung von OllaDesk (gefälschtes GitHub)
 tests/engine_test.py        Chat-Engine (gefälschtes Ollama)
+tests/task_runner_test.py   geplante Aufgaben (gefälschtes Ollama)
 tests/companion_test.py     Web-Companion (Server, Kopplung, Lesen)
 tests/companion_send_test.py Web-Companion (Senden, SSE-Streaming, Stop)
 tests/sync_test.py          Live-Synchronisation Telefon-PC

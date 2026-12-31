@@ -68,6 +68,9 @@ jobs:
       - name: Motore di chat con finto Ollama (nessuna rete)
         run: python3 tests/engine_test.py
 
+      - name: Attività programmate con finto Ollama (nessuna rete)
+        run: python3 tests/task_runner_test.py
+
       - name: Companion web su porta casuale (nessuna rete)
         run: python3 tests/companion_test.py
 

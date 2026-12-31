@@ -190,6 +190,9 @@ def clean_task(raw: object) -> dict | None:
         # il confronto scarta anche NaN e infinito
         return float(value) if type(value) in (int, float) and 0 <= value < 1e12 else 0.0
     when = clean_when(raw.get("when"))
+    # stessi campi e stesse regole di un progetto
+    access = config.project_settings(raw)
+    chat = raw.get("chat")
     return {
         **raw,
         "name": name,
@@ -198,6 +201,17 @@ def clean_task(raw: object) -> dict | None:
         "when": when,
         "enabled": raw.get("enabled") is True and when is not None,
         "catch_up": raw.get("catch_up") is not False,
+        "paths": access["paths"],
+        "mail": access["mail"],
+        "mail_account": access["mail_account"],          # "" = la predefinita
+        "calendar": access["calendar"],
+        "web": raw.get("web") is True,
+        "check_queries": raw.get("check_queries") is not False,
+        "think": raw.get("think") is not False,
+        # la sua conversazione ("" = nasce alla prima esecuzione)
+        "chat": chat if isinstance(chat, str) and re.fullmatch(config.CHAT_ID_PATTERN, chat) else "",
+        # esito dell'ultima esecuzione (vedi task_runner), {} se non ce n'è
+        "result": raw["result"] if isinstance(raw.get("result"), dict) else {},
         "since": moment("since"),
         "last": moment("last"),
     }

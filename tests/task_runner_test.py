@@ -1,0 +1,386 @@
+"""Test delle attività programmate: finto Ollama e orologio a mano.
+
+Sola lettura, contesto separato dalla chat, coda, orari saltati, nuovo
+tentativo, motivi per cui un'attività non parte, arresto a metà.
+
+Uso:  python3 tests/task_runner_test.py   (nessuna rete, nessun Ollama)
+"""
+import datetime
+import json
+import os
+import sys
+import tempfile
+import time
+
+os.environ["OLLADESK_LANG"] = "it"
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="olladesk_tasks_config_")
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer  # noqa: E402
+
+from fake_ollama import FakeOllama  # noqa: E402
+from olladesk import (calendar_account, companion, config, mail_account, schedule,  # noqa: E402
+                      task_runner, tools, web_search)
+from olladesk.engine import ChatEngine  # noqa: E402
+from olladesk.ollama_client import shutdown_workers  # noqa: E402
+from olladesk.task_runner import TaskRunner  # noqa: E402
+
+slot_errors = []
+
+
+def _hook(*exc):
+    slot_errors.append(exc)
+    sys.__excepthook__(*exc)       # anche gli assert del test passano di qui
+
+
+sys.excepthook = _hook
+app = QCoreApplication([])
+fake = FakeOllama()
+fake.capabilities = ["completion", "tools"]
+
+
+def wait_until(pred, ms=5000):
+    deadline = time.monotonic() + ms / 1000
+    while not pred() and time.monotonic() < deadline:
+        loop = QEventLoop()
+        QTimer.singleShot(10, loop.quit)
+        loop.exec()
+    return pred()
+
+
+settings = config.load_settings()
+settings.update(host=fake.host, stream=True, system_prompt="", history_limit=20)
+engine = ChatEngine(settings)
+engine.check_server()
+assert wait_until(lambda: engine.model_caps("finto") is not None)
+
+clock = [datetime.datetime(2027, 1, 10, 7, 0).timestamp()]
+START = clock[0]
+HOUR, DAY = 3600, 86400
+runner = TaskRunner(engine, clock=lambda: clock[0])
+done: list[tuple[str, dict]] = []
+runner.finished.connect(lambda tid, r: done.append((tid, r)))
+notes: list[str] = []
+engine.notice.connect(lambda _c, t: notes.append(t))
+DAILY = {"kind": "daily", "time": "08:00"}
+
+
+def idle():
+    return wait_until(lambda: not engine.busy())
+
+
+def add(prompt="ciao", when=None, **more):
+    tid = runner.add("Mattino", prompt, when or DAILY, model=more.pop("model", "finto"), **more)
+    assert tid
+    return tid
+
+
+def clear():
+    for t in runner.tasks():
+        runner.remove(t["id"])
+    done.clear()
+    notes.clear()
+    fake.payloads.clear()
+
+
+def last_result(tid):
+    # memoria e disco devono dire la stessa cosa
+    saved = next(t for t in schedule.load() if t["id"] == tid)
+    assert saved == runner.task(tid), (saved, runner.task(tid))
+    return saved["result"]
+
+
+# ------------------------------------------------- 1. parte all'ora giusta
+
+tid = add()
+runner.tick()
+assert not engine.busy() and runner.next_run(tid) == START + HOUR
+clock[0] = START + HOUR + 20
+runner.tick()
+assert engine.busy() and engine.running_task() == "Mattino" and runner.running_id() == tid
+# segnata prima della fine: un arresto adesso non la ripete
+saved = json.loads((config.config_dir() / "schedules.json").read_text())[0]
+assert saved["last"] == START + HOUR and saved["result"]["outcome"] == "running"
+assert idle() and engine.running_task() == ""
+r = last_result(tid)
+assert (r["outcome"], r["planned"], r["manual"]) == ("done", START + HOUR, False), r
+assert [d[0] for d in done] == [tid]
+chat = config.load_chat(runner.task(tid)["chat"])
+assert chat["title"] == "Mattino" and chat["task"] == tid
+assert [m["role"] for m in chat["messages"]] == ["user", "assistant"]
+assert "notice" not in chat["messages"][-1]
+assert "SCHEDULED TASK" in fake.payloads[-1]["messages"][0]["content"]
+runner.tick()
+assert not engine.busy()
+print("1. orario ed esito OK")
+
+# --------------------- 2. orari saltati: una volta, nella stessa chat, da sola
+
+n = len(fake.payloads)
+clock[0] = START + 4 * DAY
+runner.tick()
+assert idle()
+runner.tick()
+assert not engine.busy() and len(fake.payloads) == n + 1
+again = config.load_chat(runner.task(tid)["chat"])
+assert again["id"] == chat["id"] and len(again["messages"]) == 4
+assert "13/01/2027 08:00" in again["messages"][-1]["notice"], again["messages"][-1]
+# le risposte di prima non tornano al modello
+assert [m["role"] for m in fake.payloads[-1]["messages"]] == ["system", "user"]
+# scrivendo in quella chat la cronologia vale come sempre, senza la nota
+engine.send(chat["id"], "e adesso?", "finto")
+assert idle()
+sent = fake.payloads[-1]["messages"]
+assert len([m for m in sent if m["role"] == "user"]) == 3
+assert not any("SCHEDULED TASK" in m["content"] for m in sent)
+print("2. orari saltati e cronologia OK")
+
+# ------------------------------------------------------- 3. sola lettura vera
+
+clear()
+base = tempfile.mkdtemp(prefix="olladesk_tasks_")
+docs, other = os.path.join(base, "Documenti"), os.path.join(base, "Altro")
+for d in (docs, other):
+    os.makedirs(d)
+open(os.path.join(docs, "a.txt"), "w").write("contenuto riservato della cartella che non deve mai uscire dal computer")
+box = {"id": "mb1", "name": "Casa", "address": "a@example.org", "host": "imap.example.org"}
+account = mail_account.account_from_entry(box, password="x")
+assert account is not None
+real = (mail_account.account_from_entry, mail_account.configured,
+        calendar_account.configured, calendar_account.usable)
+settings["mail_accounts"] = [box]
+mail_account.account_from_entry = lambda e, password=None: account if e else None
+mail_account.configured = calendar_account.configured = lambda _s: True
+calendar_account.usable = lambda _s: ([("Casa", calendar_account.Account(
+    url="https://dav.example.org/", username="a", password="x"))], [])
+tid = add("riassumi", paths=[docs], mail=True, calendar=True, web=True)
+assert runner.run_now(tid)
+assert idle() and last_result(tid)["outcome"] == "done", last_result(tid)
+offered = {t["function"]["name"] for t in fake.payloads[-1]["tools"]}
+assert {"read_file", "search_mail", "list_events", "web_search"} <= offered, offered
+forbidden = {"mark_mail_read", "save_mail_draft", "add_event", "delete_event", "run_command",
+             "save_mail_attachment"} | tools.WRITE_TOOL_NAMES | tools.ACTION_TOOL_NAMES
+assert not offered & (forbidden - {"start_mail_job"}), offered & forbidden
+# l'utente alza il livello della chat e ci condivide altro: l'esecuzione dopo
+# resta in sola lettura e non vede la cartella aggiunta
+cid = runner.task(tid)["chat"]
+engine.send(cid, "ciao", "finto", tools="full", web=False,
+            attachments=[{"path": other, "name": "Altro/", "kind": "folder"}])
+assert idle() and "run_command" in {t["function"]["name"] for t in fake.payloads[-1]["tools"]}
+assert runner.run_now(tid) and idle()
+assert {t["function"]["name"] for t in fake.payloads[-1]["tools"]} == offered
+assert "Altro" not in json.dumps(fake.payloads[-1]["messages"], ensure_ascii=False)
+kept = config.load_chat(cid)
+assert kept["tools"] == "full" and len(kept["messages"]) == 6, (kept["tools"], len(kept["messages"]))
+# una chiamata a uno strumento che scrive non fa niente, neanche se inventata
+fake.script = [[{"name": "write_file", "arguments": {"path": "Documenti/b.txt", "content": "x"}},
+                {"name": "add_event", "arguments": {"title": "x", "start": "2027-01-20"}}]]
+assert runner.run_now(tid) and idle()
+assert os.listdir(docs) == ["a.txt"] and last_result(tid)["errors"] == 2, last_result(tid)
+# spenti nell'attività: restano spenti anche se la chat li ha accesi
+runner.update(tid, paths=[], mail=False, calendar=False, web=False)
+assert runner.run_now(tid) and idle() and "tools" not in fake.payloads[-1]
+print("3. sola lettura e accessi dell'attività OK")
+
+# ------------------------------------------- 4. ricerche con testi letti
+
+clear()
+searched = []
+
+
+class NoSearch:
+    stopped = False
+
+    def __init__(self, *_a):
+        pass
+
+    def find(self, query):
+        searched.append(query)
+        return [], ""
+
+
+web_search.Searcher = NoSearch
+leak = [[{"name": "read_file", "arguments": {"path": "Documenti/a.txt"}}],
+        [{"name": "web_search", "arguments": {"query": "contenuto riservato della cartella che non deve mai uscire dal computer"}}]]
+tid = add("cerca", paths=[docs], web=True)
+fake.script = [list(r) for r in leak]
+assert runner.run_now(tid) and idle()
+assert not searched and last_result(tid)["blocked"] == 1, (searched, last_result(tid))
+runner.update(tid, check_queries=False)
+fake.script = [list(r) for r in leak]
+assert runner.run_now(tid) and idle()
+assert searched and "blocked" not in last_result(tid), last_result(tid)
+print("4. controllo delle ricerche OK")
+
+# ------------------------------------------------------------- 5. occupato
+
+clear()
+clock[0] = START + 10 * DAY
+hourly = {"kind": "hours", "hours": 1, "date": "2027-01-20", "time": "07:30"}
+tid = add(when=hourly, catch_up=False)
+fake.release.clear()
+engine.send(None, "lento", "finto")
+assert wait_until(lambda: len(fake.payloads) == 1)
+clock[0] += 30 * 60
+runner.tick()
+assert runner.waiting(tid) and runner.running_id() == ""
+clock[0] += 2 * HOUR           # passano altri due orari: resta una volta in coda
+runner.tick()
+n = len(fake.payloads)
+fake.release.set()
+assert idle() and not runner.running_id()      # non scatta appena l'utente ha finito
+clock[0] += 5 * 60             # in coda da prima: il recupero spento non la perde
+runner.tick()
+assert runner.running_id() == tid and idle()
+runner.tick()
+assert not engine.busy() and len(fake.payloads) == n + 1 and len(done) == 1
+# dal telefono, mentre gira: il messaggio dice quale
+fake.release.clear()
+runner.update(tid, prompt="lento")
+assert runner.run_now(tid) and not runner.run_now(tid)
+status, text, _seq = companion.web_send(engine, companion.EventHub(engine), None, "ciao", "finto", True)
+assert status == 409 and "«Mattino»" in text, text
+# fermata dall'utente: è fermata, non fallita, e non si riprova
+wait_until(lambda: engine.partial()[0] != "")
+engine.stop()
+fake.release.set()
+assert last_result(tid)["outcome"] == "stopped" and not runner.waiting(tid)
+# sospesa mentre aspetta: esce dalla coda
+engine.send(None, "ciao", "finto")
+clock[0] += 55 * 60       # 10:30: con il recupero spento conta il minuto
+runner.tick()
+assert runner.waiting(tid) and runner.update(tid, enabled=False) and not runner.waiting(tid)
+assert idle()
+print("5. coda, stop e telefono OK")
+
+# ---------------------------------------------- 6. perché non parte
+
+clear()
+for reason, more in (("model", {"model": "sparito:1b"}), ("model", {"model": ""}),
+                     ("paths", {"paths": [os.path.join(base, "sparita")]}),
+                     ("mail", {"mail": True, "mail_account": "tolta"})):
+    tid = add(**more)
+    runner.run_now(tid)
+    assert wait_until(lambda: engine._models_worker is None)
+    runner.tick()
+    r = last_result(tid)
+    assert (r["outcome"], r.get("reason")) == ("failed", reason), (reason, r)
+    assert not engine.busy() and not fake.payloads and runner.task(tid)["chat"] == ""
+    clear()
+calendar_account.configured = lambda _s: False
+tid = add(calendar=True)
+runner.run_now(tid)
+assert last_result(tid)["reason"] == "calendar"
+fake.model_caps["finto-due"] = ["completion"]
+engine._caps.clear()
+engine.refresh_models()
+assert wait_until(lambda: engine.model_caps("finto-due") is not None)
+tid = add(mail=True, model="finto-due")
+runner.run_now(tid)
+assert last_result(tid)["reason"] == "tools"
+# una cartella manca ma l'altra c'è: parte e lo dice
+tid = add(paths=[docs, os.path.join(base, "sparita")])
+assert runner.run_now(tid) and idle() and last_result(tid)["missing"] == ["sparita"]
+# modello scaricato fuori da OllaDesk: l'elenco si rilegge prima di arrendersi
+fake.models.append("nuovo")
+tid = add(model="nuovo")
+runner.run_now(tid)
+assert not engine.busy() and wait_until(lambda: engine.model_caps("nuovo") is not None)
+runner.tick()
+assert idle() and last_result(tid)["outcome"] == "done"
+# risposta vuota, errore del server
+tid = add("pieno")
+fake.capabilities = ["completion", "tools"]
+assert runner.run_now(tid) and idle()
+assert last_result(tid)["reason"] == "empty" and last_result(tid)["notice"]
+runner.update(tid, prompt="errore")
+assert runner.run_now(tid) and idle()
+r = last_result(tid)
+assert r["reason"] == "error" and "modello esploso" in r["error"] and not r["retry"], r
+# richiesta che non si prepara: il perché resta nell'esito
+real_build = engine._build_messages
+engine._build_messages = lambda _c: 1 / 0
+assert runner.run_now(tid)
+engine._build_messages = real_build
+assert not engine.busy() and "ZeroDivisionError" in last_result(tid)["error"], last_result(tid)
+print("6. motivi OK")
+
+# ------------------------------------ 7. server spento: una volta dopo 10 minuti
+
+clear()
+clock[0] = START + 20 * DAY
+tid = add()
+due = START + 20 * DAY + HOUR
+engine._online = False
+clock[0] = due
+runner.tick()
+r = last_result(tid)
+assert (r["reason"], r["retry"]) == ("offline", due + 600) and runner.waiting(tid), r
+clock[0] = due + 590
+runner.tick()
+assert len(done) == 1
+clock[0] = due + 610
+runner.tick()
+assert last_result(tid)["retry"] == 0 and not runner.waiting(tid) and len(done) == 2
+clock[0] = due + 2 * HOUR
+runner.tick()
+assert len(done) == 2                       # poi l'orario successivo
+engine._online = True
+clock[0] = due + DAY
+runner.tick()
+assert idle() and last_result(tid)["outcome"] == "done"
+# muore a risposta iniziata: stesso nuovo tentativo, e stavolta riesce
+real_host, dead = settings["host"], "http://127.0.0.1:9"
+clock[0] = due + 2 * DAY
+settings["host"] = dead
+runner.tick()
+assert idle() and last_result(tid)["reason"] == "offline" and runner.waiting(tid)
+settings["host"] = real_host
+engine._online = True
+clock[0] += 601
+runner.tick()
+assert idle() and last_result(tid)["outcome"] == "done" and not runner.waiting(tid)
+print("7. server spento e nuovo tentativo OK")
+
+# ----------------------------------- 8. arresto a metà, disco pieno, chat eliminata
+
+clear()
+clock[0] = START + 40 * DAY
+tid = add()
+clock[0] += HOUR
+real_save = schedule.save
+schedule.save = lambda _t: False
+runner.tick()
+schedule.save = real_save
+assert not engine.busy() and not fake.payloads and done[-1][1]["reason"] == "save"
+clock[0] += task_runner.RETRY_SECONDS + 1
+runner.tick()
+assert engine.busy()
+copy = (config.config_dir() / "schedules.json").read_text()      # come dopo un kill
+assert idle()
+(config.config_dir() / "schedules.json").write_text(copy)
+reborn = TaskRunner(engine, clock=lambda: clock[0])
+assert reborn.task(tid)["result"]["outcome"] == "interrupted"
+reborn.tick()
+assert not engine.busy()
+reborn.stop()
+engine.delete_chat(runner.task(tid)["chat"])
+old = runner.task(tid)["chat"]
+assert runner.run_now(tid) and idle()
+assert runner.task(tid)["chat"] != old and len(config.load_chat(runner.task(tid)["chat"])["messages"]) == 2
+# eliminata mentre gira: finisce senza tornare nell'elenco
+assert runner.run_now(tid) and runner.remove(tid) and idle()
+assert runner.tasks() == [] == schedule.load()
+print("8. arresto, disco pieno e chat eliminata OK")
+
+(mail_account.account_from_entry, mail_account.configured,
+ calendar_account.configured, calendar_account.usable) = real
+runner.stop()
+shutdown_workers(engine.shutdown())
+wait_until(lambda: False, 100)
+fake.close()
+assert not slot_errors, f"eccezioni negli slot: {slot_errors}"
+print("TASKS OK")

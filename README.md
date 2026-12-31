@@ -656,6 +656,7 @@ every run.
 ```bash
 python3 tests/offline_app_update.py   # OllaDesk update check with fake GitHub (no network)
 python3 tests/engine_test.py          # chat engine with fake Ollama (no network)
+python3 tests/task_runner_test.py     # scheduled tasks with a fake Ollama (no network)
 python3 tests/companion_test.py       # web companion: server, pairing, reading (no network)
 python3 tests/companion_send_test.py  # web companion: sending and SSE streaming (no network)
 python3 tests/sync_test.py            # phone-PC live synchronization (no network)
@@ -711,6 +712,7 @@ olladesk/
   document.py               documents (.pdf, .docx, .odt) from Markdown for write_document
   export.py                 export a chat to .md, .pdf, .docx or .odt
   schedule.py               scheduled task times: next run, missed runs, file
+  task_runner.py            runs the scheduled tasks, read-only
   spreadsheet.py            spreadsheets (.xlsx, .ods) for write_spreadsheet, standard library only
   sheet_edit.py             added rows and corrected cells in an .xlsx (edit_spreadsheet)
   workers.py                registry of active and stopping QThread workers
@@ -741,6 +743,7 @@ tests/unit_test.py          unit tests of pure functions
 tests/repro_qthread_crash.py regression: dialogs destroyed with blocked workers
 tests/offline_app_update.py OllaDesk update check (fake GitHub)
 tests/engine_test.py        chat engine (fake Ollama)
+tests/task_runner_test.py   scheduled tasks (fake Ollama)
 tests/companion_test.py     web companion (server, pairing, reading)
 tests/companion_send_test.py web companion (sending, SSE streaming, stop)
 tests/sync_test.py          phone-PC live synchronization

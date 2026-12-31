@@ -572,6 +572,10 @@ def _numbers(text: str) -> set[str]:
     return {n for n in found if not _DATE_RE.fullmatch(n)}
 
 
+# inizio del rifiuto: `task_runner` conta le ricerche fermate
+ECHO_REFUSAL = "this query repeats text"
+
+
 def repeats_file_text(query: str, texts: list[str], size: int = FILE_ECHO_CHARS,
                       allowed: list[str] | tuple = ()) -> bool:
     """True se la query contiene `size` caratteri di fila letti dai file, o un
@@ -631,7 +635,7 @@ def web_tool(n_results: int = 5, provider: str = "duckduckgo", api_key: str = ""
             raise ToolError("Missing query.")
         if file_texts and repeats_file_text(query, file_texts, allowed=user_texts or ()):
             raise ToolError(
-                "this query repeats text read from the shared files, the mail, the calendar or a "
+                f"{ECHO_REFUSAL} read from the shared files, the mail, the calendar or a "
                 "command. Queries are sent to an external search service, so that content must never be part of "
                 "them: search with a few general keywords instead, or answer without searching.")
         if failures[0] >= MAX_SEARCH_FAILURES:

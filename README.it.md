@@ -680,6 +680,7 @@ cartella temporanea nuova a ogni esecuzione.
 ```bash
 python3 tests/offline_app_update.py   # controllo aggiornamenti con finto GitHub (senza rete)
 python3 tests/engine_test.py          # motore di chat con finto Ollama (senza rete)
+python3 tests/task_runner_test.py     # attività programmate con finto Ollama (senza rete)
 python3 tests/companion_test.py       # companion web: server, abbinamento, lettura (senza rete)
 python3 tests/companion_send_test.py  # companion web: invio e streaming SSE (senza rete)
 python3 tests/sync_test.py            # sincronizzazione telefono-PC dal vivo (senza rete)
@@ -735,6 +736,7 @@ olladesk/
   document.py               documenti (.pdf, .docx, .odt) dal Markdown per write_document
   export.py                 esportare una chat in .md, .pdf, .docx o .odt
   schedule.py               orari delle attività programmate: prossima esecuzione, orari saltati, file
+  task_runner.py            esecuzione delle attività programmate, in sola lettura
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard
   sheet_edit.py             righe aggiunte e celle corrette in un .xlsx (edit_spreadsheet)
   workers.py                registro dei worker QThread attivi e in arresto
@@ -765,6 +767,7 @@ tests/unit_test.py          unit test delle funzioni pure
 tests/repro_qthread_crash.py regressione: dialoghi distrutti con worker bloccati
 tests/offline_app_update.py controllo aggiornamenti di OllaDesk (finto GitHub)
 tests/engine_test.py        motore di chat (finto Ollama)
+tests/task_runner_test.py   attività programmate (finto Ollama)
 tests/companion_test.py     companion web (server, abbinamento, lettura)
 tests/companion_send_test.py companion web (invio, streaming SSE, stop)
 tests/sync_test.py          sincronizzazione telefono-PC dal vivo

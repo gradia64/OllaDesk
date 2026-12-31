@@ -449,6 +449,10 @@ def web_send(engine, hub, chat_id: str | None, text: str, model: str, think: boo
     """
     busy = (409, _("occupato: il PC sta già rispondendo, riprova alla fine"), None)
     if engine.busy():
+        task = engine.running_task()
+        if task:
+            return 409, _("è in corso l'attività programmata «{name}»: riprova alla fine, o apri "
+                          "la sua chat e fermala").format(name=task), None
         return busy
     if model not in engine.chat_model_names():
         return 400, _('modello non disponibile: {model}').format(model=model), None

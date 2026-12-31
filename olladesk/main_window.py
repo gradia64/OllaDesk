@@ -34,6 +34,7 @@ from . import (__version__, app_update, calendar_account, companion, config, exp
 from .i18n import _
 from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint, gpu_note
 from .ollama_client import GpuCheckWorker, GpuFreeWorker, shutdown_workers
+from .task_runner import TaskRunner
 from .widgets.chat_area import ChatArea
 from .widgets.model_manager import ModelManagerDialog
 from .widgets.ollama_update import OllamaUpdateDialog
@@ -127,6 +128,8 @@ class MainWindow(QMainWindow):
         self._status_timer.setInterval(30_000)
         self._status_timer.timeout.connect(self._check_server)
         self._status_timer.start()
+        self.task_runner = TaskRunner(self.engine, self)
+        self.task_runner.start()
         QTimer.singleShot(150, self._check_server)
         QTimer.singleShot(150, self._refresh_models)
         # dopo l'avvio, per non rallentarlo: al massimo una volta al giorno
@@ -964,7 +967,12 @@ class MainWindow(QMainWindow):
 
     def _on_send(self, text: str, gpu_checked: bool = False) -> None:
         if self._busy():
-            if not self._viewing_active():
+            task = self.engine.running_task()
+            if task and not self._viewing_active():
+                self.chat_area.add_system_note(
+                    _("È in corso l'attività programmata «{name}»: attendi la fine, oppure apri "
+                      "la sua chat e premi ■.").format(name=task))
+            elif not self._viewing_active():
                 self.chat_area.add_system_note(
                     _("Il PC sta già rispondendo in un'altra conversazione (forse dal "
                     "telefono): attendi la fine oppure aprila e premi ■.")
@@ -1621,6 +1629,7 @@ class MainWindow(QMainWindow):
         if self.tray is not None:
             self.tray.hide()   # via l'icona subito: niente residui nel pannello
         self._companion.stop()
+        self.task_runner.stop()
         # ferma e attende (con limite) TUTTI i worker: un QThread distrutto
         # mentre è in esecuzione fa abortire il processo. Gli "zombie" bloccati
         # su un socket muoiono al loro timeout di rete.

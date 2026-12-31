@@ -217,6 +217,9 @@ class ChatEngine(QObject):
         self._gpu_worker: GpuCheckWorker | None = None
         self._phase: str | None = None       # None | "search" | "chat"
         self._pending_user: dict | None = None
+        # attività programmata in corso (`send`, `run`): nessuno conferma e
+        # nessuno legge mentre gira
+        self._run: dict | None = None
         # messaggio già in chat che attende i risultati della ricerca web
         self._search_msg: tuple[dict, dict, bool | str] | None = None   # chat, messaggio, think
         self._think_off_sent = False          # la richiesta in corso ha "think": false
@@ -402,6 +405,11 @@ class ChatEngine(QObject):
             self._calendar_ready = calendar_account.configured(self.settings)
         return self._calendar_ready
 
+    def recheck_accounts(self) -> None:
+        """Rilegge il portachiavi al prossimo uso: all'accesso può essere
+        ancora chiuso, e «senza password» restava fino al riavvio."""
+        self._mail_ready = self._calendar_ready = None
+
     # ---------------------------------------------------------------- lettura
 
     @staticmethod
@@ -428,6 +436,10 @@ class ChatEngine(QObject):
 
     def active_chat_id(self) -> str | None:
         return self._active_id
+
+    def running_task(self) -> str:
+        """Nome dell'attività programmata in corso, "" se risponde a una persona."""
+        return self._run["name"] if self._run is not None else ""
 
     def phase(self) -> str | None:
         """Elaborazione in corso: None, "search" (ricerca web) o "chat"."""
@@ -628,7 +640,8 @@ class ChatEngine(QObject):
         # testo letto dai file in questa risposta: web_search rifiuta una
         # query che ne ripete un pezzo (non deve uscire verso il motore)
         read_log: list[str] = []
-        level = chat_tools_level(chat)
+        run = self._run
+        level = chat_tools_level(chat) if run is None else self._tools_level
         # con 🔧 spento e ✉ acceso il modello ha la posta ma non i file
         shared = file_tools.shared_from_chat(chat) if level != "off" else []
         writable = level in tools.WRITE_LEVELS
@@ -645,9 +658,11 @@ class ChatEngine(QObject):
         # tutti gli account, il predefinito per primo (vedi calendar_tools)
         calendars, no_password = (calendar_account.usable(self.settings) if self._calendar_on
                                   else ([], []))
-        if writable or account is not None or calendars:
+        # in un'attività gli strumenti che chiedono conferma non ci sono
+        if run is None and (writable or account is not None or calendars):
             # conferma delle scritture dei file, della posta e degli eventi
             self._gate = write_tools.ApprovalGate(self._change_asked.emit)
+        confirm = self._gate.ask if self._gate is not None else None
         if account is not None:
             # il testo delle mail entra nello stesso registro dei file:
             # web_search rifiuta le query che ne ripetono un pezzo (M5)
@@ -656,14 +671,14 @@ class ChatEngine(QObject):
                 unknown_is_other=len(mail_account.entries(self.settings)) > 1)
             self._mail_pending = mail_jobs.pending(chat["messages"], account.address)
             mail, self._mail_box = mail_tools.make_tools(
-                account, read_log, confirm=self._gate.ask,
+                account, read_log, confirm=confirm,
                 box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids,
                 known=mail_tools.known_addresses(chat["messages"]), earlier=earlier,
                 moved=self._mail_moved, pending=self._mail_pending)
             extra += mail
         if calendars:
             extra += calendar_tools.make_tools(
-                calendars, read_log, confirm=self._gate.ask, missing=no_password,
+                calendars, read_log, confirm=confirm, missing=no_password,
                 mail_source=self._mail_box.source if self._mail_box is not None else None)
         if writable:
             self._journal.close()
@@ -691,7 +706,8 @@ class ChatEngine(QObject):
             # il modello ha davanti anche i dati dei turni prima e gli allegati
             read_log.extend(_private_texts(chat, self._sent_messages))
             extra.append(web_search.web_tool(
-                **self._search_settings(), file_texts=read_log,
+                **self._search_settings(),
+                file_texts=read_log if run is None or run["check_queries"] else None,
                 user_texts=[m["display"] for m in chat["messages"] if m.get("role") == "user"
                             and isinstance(m.get("display"), str)]))
             # fetch_page apre solo le pagine uscite dalle ricerche di questa
@@ -1041,19 +1057,8 @@ class ChatEngine(QObject):
         "attachments", "tools", "mail", "mailbox", "calendar", più "model" ("" =
         da scegliere) e "warnings", ciò che non c'è più e quindi si salta."""
         s = self.project_settings(project_id)
-        atts, warnings = [], []
-        for path in s["paths"]:
-            p = Path(path)
-            name = p.name or path
-            try:
-                kind = "folder" if p.is_dir() else context.classify(p) if p.is_file() else ""
-            except OSError:
-                kind = ""
-            if kind in ("", "unknown"):
-                warnings.append(_("«{name}» non c'è più o non si legge").format(name=name))
-                continue
-            atts.append({"path": path, "name": name + ("/" if kind == "folder" else ""),
-                         "kind": kind})
+        atts, missing = attachments_for(s["paths"])
+        warnings = [_("«{name}» non c'è più o non si legge").format(name=name) for name in missing]
         mail = s["mail"]
         # mai un'altra casella al posto di quella scelta
         if mail and (not self.mail_available() or (
@@ -1263,6 +1268,9 @@ class ChatEngine(QObject):
         la predefinita, con un avviso ℹ; un account tolto si dimentica."""
         chosen = chat_mail_account(chat)
         default = mail_account.default_entry(self.settings)
+        if self._run is not None:
+            # mai un'altra casella al posto di quella scelta
+            return mail_account.entry(self.settings, chosen) if chosen else default
         if not chosen:
             if default is not None and mail_account.account_from_entry(default) is None:
                 # la posta risulta disponibile per un altro account
@@ -1460,7 +1468,7 @@ class ChatEngine(QObject):
              attachments=(), web: bool = False, think: bool = True,
              tools: bool | str | None = None, mail: bool | None = None,
              mailbox: str | None = None, calendar: bool | None = None,
-             project: str = "") -> str | None:
+             project: str = "", run: dict | None = None) -> str | None:
         """Aggiunge un messaggio utente e avvia la risposta.
 
         `chat_id` è una conversazione esistente o un id nuovo (`new_chat_id`):
@@ -1481,6 +1489,12 @@ class ChatEngine(QObject):
 
         `project` è il progetto in cui nasce una conversazione nuova; su una
         che c'è già non conta (si sposta con `move_chat`).
+
+        `run` è un'attività programmata (`task_runner`): {"id", "name",
+        "planned", "now", "check_queries", "note"}. Il modello legge soltanto,
+        con gli accessi passati qui e non con quelli della chat, e vede solo
+        questa richiesta: né le risposte precedenti né i file condivisi a mano
+        in quella chat. `note` va nella risposta, per l'utente.
         """
         if self.busy() or self._closed or self.send_refusal(model):
             return None
@@ -1536,11 +1550,14 @@ class ChatEngine(QObject):
             "web_tool": web_tool,
             "project": project,
         }
+        self._run = run
         self._active_id = chat_id
         self._turn_host = self.settings["host"]
         pre_search = web and not web_tool
         self._phase = "search" if pre_search else "chat"
         self.busy_changed.emit(True)
+        if run is not None and run["note"]:
+            self.notice.emit(chat_id, run["note"])
         if warnings:
             self.notice.emit(chat_id, "⚠ " + "\n⚠ ".join(warnings))
         if pre_search:
@@ -1638,6 +1655,8 @@ class ChatEngine(QObject):
         chat = self.chat(chat_id)
         if chat is None:
             title = p["display"][:48] + ("…" if len(p["display"]) > 48 else "")
+            if self._run is not None:
+                title = self._run["name"]
             chat = {
                 "id": chat_id,
                 "title": title or _("Allegati"),
@@ -1648,6 +1667,10 @@ class ChatEngine(QObject):
             if any(x["id"] == p.get("project") for x in self._projects):
                 chat["project"] = p["project"]
             self._cache[chat_id] = chat
+            new = True
+        else:
+            new = False
+        run = self._run
 
         ts = config.now()
         msg = {
@@ -1660,6 +1683,9 @@ class ChatEngine(QObject):
         }
         if p.get("web_block"):
             msg["web_block"] = p["web_block"]
+        if run is not None:
+            chat["task"] = run["id"]
+            msg["task"] = {"planned": run["planned"]}
         if p["image_paths"]:
             msg["image_paths"] = p["image_paths"]
         file_tools.reshare_paths(chat, [a["path"] for a in p["attachments_meta"]
@@ -1670,17 +1696,26 @@ class ChatEngine(QObject):
             chat["server"] = self.server()["id"]     # riaprendola si sa dov'era il modello
         chat["updated"] = ts
         chat.pop("archived", None)   # una chat ripresa torna nell'elenco
-        if p["tools"] is not None:
-            _set_tools_level(chat, p["tools"])
-        if p.get("mail") is not None:
-            _set_mail(chat, p["mail"])
-        if p.get("mail_account"):
-            _set_mail_account(chat, p["mail_account"])
-        self._tools_level = chat_tools_level(chat)
-        self._mail_on = bool(chat.get("mail")) and self.mail_available()
-        if p.get("calendar") is not None:
-            _set_calendar(chat, p["calendar"])
-        self._calendar_on = bool(chat.get("calendar")) and self.calendar_available()
+        # le scelte di un'attività valgono per la sua esecuzione; nella chat ci
+        # vanno solo quando nasce, per chi poi ci scrive
+        if run is None or new:
+            if p["tools"] is not None:
+                _set_tools_level(chat, p["tools"])
+            if p.get("mail") is not None:
+                _set_mail(chat, p["mail"])
+            if p.get("mail_account"):
+                _set_mail_account(chat, p["mail_account"])
+            if p.get("calendar") is not None:
+                _set_calendar(chat, p["calendar"])
+        if run is None:
+            self._tools_level = chat_tools_level(chat)
+            mail, calendar = chat.get("mail"), chat.get("calendar")
+        else:
+            self._tools_level = "read" if p["tools"] in tools.LEVELS and p["tools"] != "off" else "off"
+            mail, calendar = p["mail"], p["calendar"]
+            run["mailbox"] = p["mail_account"] or ""
+        self._mail_on = bool(mail) and self.mail_available()
+        self._calendar_on = bool(calendar) and self.calendar_available()
         self._use_tools = self._tools_level != "off" or self._mail_on or self._calendar_on
         self._web_tool = bool(p.get("web_tool"))
         self.user_message_added.emit(chat_id, msg)
@@ -1763,6 +1798,10 @@ class ChatEngine(QObject):
 
     def _start_generation(self, chat: dict, think: bool | str) -> None:
         chat_id = chat["id"]
+        if self._run is not None:
+            # una copia: non va mai salvata al posto della chat
+            chat = {**chat, "messages": chat["messages"][-1:], "tools": self._tools_level,
+                    "mail_account": self._run["mailbox"]}
         self._result_entries = []
         self._cut_calls = set()
         self._round_base = 0
@@ -1774,18 +1813,14 @@ class ChatEngine(QObject):
         except Exception as e:  # noqa: BLE001 — il motore non deve restare «occupato»
             # gli allegati si leggono qui, dal disco: un errore imprevisto
             # lasciava la fase a «chat» e rifiutava ogni invio successivo
-            self.notice.emit(chat_id, "⚠ " + _('impossibile preparare la richiesta: {error}').format(
-                error=f"{type(e).__name__}: {e}"))
-            self._set_idle()
+            self._not_prepared(chat_id, e)
             return
 
         try:
             payload = self._payload_for(chat, messages, warnings, think)
         except Exception as e:  # noqa: BLE001 — come sopra: mai «occupato» senza richiesta
             # parametri del modello o impostazioni con valori inattesi
-            self.notice.emit(chat_id, "⚠ " + _('impossibile preparare la richiesta: {error}').format(
-                error=f"{type(e).__name__}: {e}"))
-            self._set_idle()
+            self._not_prepared(chat_id, e)
             return
 
         self._pending_stream = ""
@@ -1799,6 +1834,14 @@ class ChatEngine(QObject):
         self._stream_mark = self._think_mark = 0
         self.generation_started.emit(chat_id)
         self._launch_chat()
+
+    def _not_prepared(self, chat_id: str, e: Exception) -> None:
+        text = _('impossibile preparare la richiesta: {error}').format(
+            error=f"{type(e).__name__}: {e}")
+        if self._run is not None:
+            self._run["error"] = text       # nessuno vede l'avviso: va nell'esito
+        self.notice.emit(chat_id, "⚠ " + text)
+        self._set_idle()
 
     def _payload_for(self, chat: dict, messages: list[dict], warnings: list[str],
                      think: bool | str) -> dict:
@@ -1839,7 +1882,7 @@ class ChatEngine(QObject):
                 # un modello che si ripete mentre scrive una chiamata non manda
                 # nulla fino alla fine: senza tetto andava avanti fino al timeout
                 options["num_predict"] = TOOLS_MAX_TOKENS
-            if chat_tools_level(chat) in tools.WRITE_LEVELS:
+            if self._tools_level in tools.WRITE_LEVELS:
                 self._max_rounds = tools.MAX_WRITE_ROUNDS
             mail_tool = self._turn_tools.get("search_mail") is not None
             calendar_tool = self._turn_tools.get("list_events") is not None
@@ -1858,7 +1901,7 @@ class ChatEngine(QObject):
                     if self._mail_moved:
                         _add_system_note(messages, mail_tools.MOVED_NOTE.format(
                             address=account.address))
-                if not chat_mail_account(chat):
+                if self._run is None and not chat_mail_account(chat):
                     # dal primo uso la chat resta sulla sua casella: seguendo
                     # il predefinito, cambiarlo nelle Impostazioni spostava le
                     # chat già iniziate senza dirlo (prova del 2026-12-22)
@@ -1868,6 +1911,9 @@ class ChatEngine(QObject):
                 _add_system_note(messages, calendar_tools.calendar_note(datetime.date.today()))
                 if mail_tool:
                     _add_system_note(messages, calendar_tools.MAIL_NOTE)
+        if self._run is not None:
+            # ultima: vale più delle note che parlano di conferme
+            _add_system_note(messages, _run_note(self._run))
         # i risultati delle risposte precedenti non devono togliere lo spazio
         # a quella nuova (0.10.0: 16279 token su 16384 già alla domanda)
         cut, _fits, self._turn_start = fit_tool_results(
@@ -2343,6 +2389,9 @@ class ChatEngine(QObject):
                 msg["thinking"] = thinking
             if stats:
                 msg["stats"] = stats
+            note = self._run["note"] if self._run is not None else ""
+            if note:
+                end_note = note + ("\n" + end_note if end_note else "")
             if end_note:
                 msg["notice"] = end_note   # solo per l'utente, mai al modello
             if report:
@@ -2397,6 +2446,8 @@ class ChatEngine(QObject):
         self._set_idle()
 
     def stop(self) -> None:
+        if self._run is not None:
+            self._run["stopped"] = True
         if self._phase == "search":
             # i segnali del worker annullato verranno scartati da _search_stopped
             self._search_stopped = True
@@ -2454,6 +2505,7 @@ class ChatEngine(QObject):
         self._tool_index = -1
         self._max_rounds = tools.MAX_ROUNDS
         self._active_id = None
+        self._run = None
         self._phase = None
         self._search_msg = None
         self._think_off_sent = False
@@ -2800,6 +2852,43 @@ def _add_system_note(messages: list[dict], note: str) -> None:
         messages[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + note}
     else:
         messages.insert(0, {"role": "system", "content": note})
+
+
+def attachments_for(paths: list[str]) -> tuple[list[dict], list[str]]:
+    """Cartelle e file scelti, come allegati di `send`, e i nomi di quelli che
+    non ci sono più o non si leggono."""
+    atts, missing = [], []
+    for path in paths:
+        p = Path(path)
+        name = p.name or path
+        try:
+            kind = "folder" if p.is_dir() else context.classify(p) if p.is_file() else ""
+        except OSError:
+            kind = ""
+        if kind in ("", "unknown"):
+            missing.append(name)
+            continue
+        atts.append({"path": path, "name": name + ("/" if kind == "folder" else ""),
+                     "kind": kind})
+    return atts, missing
+
+
+RUN_NOTE = (
+    "This is a SCHEDULED TASK that OllaDesk started by itself: the user is not here and will read "
+    "the answer later. Never ask questions and never wait for a confirmation: do the whole task "
+    "now with what you have and, if something is unclear, choose the most likely reading and say "
+    "so. In this run you can only READ: there are no tools to write files, save attachments, mark "
+    "mail as read, save drafts or change the calendar, even if other notes mention them. If the "
+    "task asks for one of these, do the rest and say that it was not done. Write the whole answer "
+    "in the language of the task. Planned for {planned}, "
+    "running at {now}."
+)
+
+
+def _run_note(run: dict) -> str:
+    def text(ts: float) -> str:
+        return datetime.datetime.fromtimestamp(ts).strftime("%A %Y-%m-%d %H:%M")
+    return RUN_NOTE.format(planned=text(run["planned"]), now=text(run["now"]))
 
 
 PROJECT_NOTE = ("Instructions written by the user for all the chats of this project. Follow them "
