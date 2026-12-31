@@ -1022,10 +1022,10 @@ msgid "saltata"
 msgstr "skipped"
 
 #: olladesk/mail_jobs.py:827
-#: olladesk/payments.py:142
+#: olladesk/payments.py:146
 #: olladesk/sheet_edit.py:665
 #: olladesk/sheet_edit.py:634
-#: olladesk/sheet_edit.py:905
+#: olladesk/sheet_edit.py:908
 msgid "da controllare"
 msgstr "to be checked"
 
@@ -1600,21 +1600,21 @@ msgstr "Model not found on the server: download it from «Models» (Ctrl+M) or c
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "download interrupted: the server closed the connection"
 
-#: olladesk/payments.py:140
+#: olladesk/payments.py:144
 #, python-brace-format
 msgid "importo diverso, stesso fornitore e data di: {row}"
 msgstr "different amount, same supplier and date as: {row}"
 
-#: olladesk/payments.py:141
+#: olladesk/payments.py:145
 #, python-brace-format
 msgid "forse stesso acquisto di: {row}"
 msgstr "maybe the same purchase as: {row}"
 
-#: olladesk/payments.py:258
+#: olladesk/payments.py:262
 msgid "rimborso"
 msgstr "refund"
 
-#: olladesk/payments.py:304
+#: olladesk/payments.py:308
 #, python-brace-format
 msgid "rata, il totale è {amount}"
 msgstr "instalment, the total is {amount}"

@@ -710,7 +710,7 @@ def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str
             continue
         others = [x for _r, x in have]
         again = t.double(row) is not None or any(x.amounts & line.amounts and x.days & line.days
-                                                 for x in others)
+                                                 and payments.same_currency(x, line) for x in others)
         rest = [x for r, x in have + new if r is not row]
         pays = payments.settle(line, others, rest)
         late = payments.late(line, others, rest) if pays is None else None
@@ -879,17 +879,20 @@ def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
     rows, facts = [], []
     for sh in sheets:
         titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
+        points = {c: _points(r[c] for r in sh["rows"][1:] if c < len(r) and isinstance(r[c], str))
+                  for c, t in enumerate(titles) if amount_title(t)}
         for row in sh["rows"][1:]:
             cells = list(enumerate(zip(titles, row, strict=False)))
-            amounts = {c: (t, v) for c, (t, x) in cells if amount_title(t)
-                       and (v := number(x)) is not None}
+            read = {c: vs for c, (_t, x) in cells if c in points and (vs := _readings(x, points[c]))}
+            amounts = {c: (titles[c], vs[0]) for c, vs in read.items()}
             dates = {c: (t, d) for c, (t, x) in cells if not due_title(t) and c not in amounts
                      and (d := _days(x))}
-            if amounts and dates and not known([v for _t, v in amounts.values()],
+            if amounts and dates and not known([number(row[c]) for c in amounts],
                                                [d for _t, d in dates.values()]):
                 rows.append((titles, row))
                 facts.append({"row": " | ".join(_shown(x) for x in row if x != "")[:200],
-                              "key": _norm(row[0]), "amounts": amounts, "dates": dates, "only": None})
+                              "key": _norm(row[0]), "amounts": amounts, "dates": dates, "only": None,
+                              "vague": {c: vs for c, vs in read.items() if len(vs) > 1}})
     out = []
     for (titles, row), f, bad in zip(rows, facts, verify(facts) if facts else [], strict=True):
         if not bad:
@@ -972,13 +975,25 @@ class _Table:
 
     def _unit(self, row: _Row, col: int) -> str:
         """La valuta di un importo, se la cella mostra solo il numero."""
+        cell, own = row.cells.get(col), ""
+        if isinstance(row.new[col], str) if col in row.new else cell is not None and cell.kind != "n":
+            return "" if currency(row.text(col)) else currency(self.titles.get(col, ""))
         if col in row.new:
-            return "" if isinstance(row.new[col], str) else row.units.get(col) or self.currency.get(col, "")
-        cell = row.cells.get(col)
-        if cell is None or cell.kind != "n" or not cell.text:
+            own = row.units.get(col, "")
+        elif cell is None or not cell.text:
             return ""
-        n = int(cell.style) if cell.style.isdigit() else 0
-        return (self.currencies[n] if n < len(self.currencies) else "") or self.currency.get(col, "")
+        elif cell.style.isdigit() and int(cell.style) < len(self.currencies):
+            own = self.currencies[int(cell.style)]
+        return own or self.currency.get(col, "") or self._noted_unit(row)
+
+    def _noted_unit(self, row: _Row) -> str:
+        """La valuta che `new_row` ha scritto nelle note, da sola."""
+        col = _note_column(self.titles)
+        parts = row.text(col).split(";") if col is not None else []
+        return next((currency(x) for x in parts if x.strip() in ("USD", "GBP", "CHF")), "")
+
+    def _currency_of(self, row: _Row, col: int) -> str:
+        return currency(row.text(col)) or self._unit(row, col)
 
     def _currency(self, rows, col) -> str:
         """La valuta della colonna: dal titolo, o dal formato delle celle."""
@@ -1054,8 +1069,14 @@ class _Table:
             return v
         return v if n is None else n
 
-    def _same(self, row: _Row, col: int, wanted) -> bool:
+    def _same(self, row: _Row, col: int, wanted, unit: str = "") -> bool:
+        """`unit`: la valuta di `wanted`, quando è solo un numero."""
         text, have = row.text(col), row.number(col)
+        if have is not None and number(wanted) is not None:
+            # «25 USD» non è la riga da 25 €; senza valuta vale il numero
+            mine, its = currency(wanted) or unit, self._currency_of(row, col)
+            if mine and its and mine != its:
+                return False
         if have is not None:
             cell = row.cells.get(col)
             have, tries = self._read(row, col, have), [n for n in [number(wanted)] if n is not None]
@@ -1119,14 +1140,15 @@ class _Table:
 
     def facts(self, row: _Row, only: set[int] | None = None) -> dict:
         """Importi e date di una riga, per `verify`."""
-        amounts = {c: (self.titles[c], v) for c in self.titles
-                   if (c in self.amounts or (c in self._empty and amount_title(self.titles[c])))
-                   and (v := row.number(c)) is not None}
+        read = {c: self._read(row, c, v) for c in self.titles
+                if (c in self.amounts or (c in self._empty and amount_title(self.titles[c])))
+                and (v := row.number(c)) is not None}
+        amounts = {c: (self.titles[c], vs[0]) for c, vs in read.items()}
         dates = {c: (self.titles[c], d) for c in self.titles
                  if (c in self.dates or (c in self._empty and not due_title(self.titles[c])))
                  and (d := _days(row.text(c)))}
         return {"row": self.summary(row), "key": _norm(row.text(self.first)), "amounts": amounts,
-                "dates": dates, "only": only}
+                "dates": dates, "only": only, "vague": {c: vs for c, vs in read.items() if len(vs) > 1}}
 
     def unsure(self, row: _Row, bad: set[int]) -> str:
         return _unsure(self.summary(row), [(self.titles[c], row.text(c)) for c in sorted(bad)])
@@ -1148,12 +1170,12 @@ class _Table:
     def double(self, row: _Row) -> _Row | None:
         """Una riga con lo stesso importo e una data uguale, o uguale in tutto."""
         def money(r: _Row) -> list[tuple[int, str]]:
-            return [(round(x * 100), currency(r.text(c)) or self._unit(r, c))
+            return [(round(x * 100), self._currency_of(r, c))
                     for c in self.amounts if (v := r.number(c)) is not None for x in self._read(r, c, v)]
         amounts = money(row)
         days = {d for c in self.dates for d in _days(row.text(c))}
         for r in self.rows():
-            if all(self._same(r, c, row.new.get(c, "")) for c in self.titles):
+            if all(self._same(r, c, row.new.get(c, ""), self._unit(row, c)) for c in self.titles):
                 return r
             # 25 € e 25 USD non sono lo stesso importo
             if any(n == m and (not a or not b or a == b) for n, a in amounts for m, b in money(r)) \
@@ -1190,7 +1212,8 @@ class _Table:
         if not isinstance(new, str) if col in row.new else cell is None or cell.kind == "n":
             return [value]
         if col not in self._decimals:
-            self._decimals[col] = _points(r.text(col) for r in self.rows()
+            # com'erano prima delle modifiche, che non decidono come leggersi da sole
+            self._decimals[col] = _points(x.text for r in self.rows()
                                           if (x := r.cells.get(col)) is not None and x.kind != "n")
         return _readings(row.text(col), self._decimals[col])
 

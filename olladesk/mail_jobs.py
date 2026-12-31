@@ -212,8 +212,8 @@ def dates_in(text: str) -> list[datetime.date]:
 
 def _cell_cents(text: str) -> set[int]:
     """Gli importi che una cella può indicare: riletta come testo, 1.234 è
-    anche 1234."""
-    out = set()
+    anche 1234, e «1,250 €» anche 1,25."""
+    out = {round(abs(v) * 100) for v in sheet_edit._readings(text, set()) if abs(v) < 1e12}
     for read in (float, sheet_edit.number):
         try:
             value = read(text)

@@ -12483,6 +12483,101 @@ def test_task_write_fields():
     assert "finita a metà" in text and "riuscita" not in text and "NOTA" not in text, text
 
 
+def test_sheet_currency_and_source_readings():
+    """25 USD non è la riga da 25 €, e «1,250 €» si cerca nelle mail com'è letto nel foglio."""
+    from types import SimpleNamespace
+
+    from olladesk import file_tools, mail_jobs, office, payments, spreadsheet, tools, write_tools
+    from olladesk.task_writes import TaskWrites
+    head, day = ["Fornitore", "Data", "Importo", "Note"], "2026-12-20"
+
+    def run(rows, args, mail="", name="edit_spreadsheet", titles=head, receipt=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "x.xlsx"
+            if rows:
+                f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": [titles, *rows]}]))
+            before = f.read_bytes() if rows else b""
+            rules, pays = TaskWrites(unsure="blank" if mail else "off"), payments.Payments()
+            if mail:
+                rules.rows.saw_mail("INBOX", "1", mail)
+            if receipt:
+                pays.mail("INBOX", {"uid": "9", "date": f"{day} 10:00", "from": "service@paypal.it",
+                                    "subject": "Ricevuta", "text": receipt})
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", Path(tmp), True)], rules.ask, write_tools.WriteJournal(),
+                task=rules, payments=pays))
+            out = [tools.run_call(reg, {"name": name, "arguments": {"path": "doc/x.xlsx", **a}})
+                   for a in (args if isinstance(args, list) else [args])]
+            body = office.office_text(f, 9999)[0].splitlines() if f.exists() else []
+            return SimpleNamespace(out=out[-1][0], err=out[-1][1], rows=body[2:], result=rules.result(),
+                                   same=f.exists() and f.read_bytes() == before)
+
+    def add(who, amount, **more):
+        return {"add": [{"Fornitore": who, "Data": day, "Importo": amount, **more}]}
+
+    def change(amount):
+        return {"change": [{"where": {"Fornitore": "Delta", "Data": day, "Importo": amount},
+                            "set": {"Note": "pagato"}}]}
+    money = spreadsheet.Money
+    text = [["Delta", day, "25,00 €", ""], ["Altro", "2026-12-21", "59,31 €", ""]]
+    real = [["Delta", day, money(25.0, "€"), ""], ["Altro", "2026-12-21", money(59.31, "€"), ""]]
+    for rows in (text, real):
+        for amount in ("25,00 USD", "$25.00", "25 £"):
+            x = run(rows, change(amount))
+            assert x.err and "no row matches" in x.out and x.same, (amount, x.out)
+            x = run(rows, add("Delta", amount))
+            assert len(x.rows) == 3 and "doubles" not in x.result, (amount, x.rows)
+        for amount in ("25,00 €", "25,00", 25, "25 EUR"):
+            x = run(rows, change(amount))
+            assert not x.err and "pagato" in x.rows[0], (amount, x.out)
+            x = run(rows, add("Delta", amount))
+            assert len(x.rows) == 2 and x.result["doubles"] == 1, (amount, x.rows)
+    # la valuta sta nel titolo
+    x = run([["Delta", day, "25,00", ""], ["Altro", "2026-12-21", "59,31", ""]],
+            {"change": [{"where": {"Importo (€)": "25,00 USD"}, "set": {"Note": "pagato"}}]},
+            titles=["Fornitore", "Data", "Importo (€)", "Note"])
+    assert x.err and x.same, x.out
+    # o nelle note, dove la scrive OllaDesk per i numeri senza formato
+    bare = [["Uno", "2026-12-01", 10.5, ""], ["Altro", "2026-12-21", 59.31, ""]]
+    x = run(bare, [add("Delta", "25,00 USD"), add("Delta", "25,00 €")])
+    assert len(x.rows) == 4 and "doubles" not in x.result, x.rows
+    x = run(bare, [add("Delta", "25,00 USD"), add("Delta", "25,00 USD")])
+    assert len(x.rows) == 3 and x.result["doubles"] == 1, x.rows
+    # una spesa in euro dello stesso giorno non tiene lontano il pagamento da quella in dollari
+    x = run([["Uno", day, "25,00 €", ""], ["Altro", "2026-12-21", "59,31 €", ""]],
+            {"add": [{"Fornitore": who, "Data": day, "Importo": "25,00 USD"} for who in ("Delta", "PayPal")]},
+            receipt=f"Hai pagato 25,00 USD a Delta il {day}")
+    assert len(x.rows) == 3 and x.result["paid"] == 1, x.rows
+
+    # «1,250 €» in una colonna con «10,00 €» è 1,25: vale la mail da 1,25 e non quella da 1.250
+    col = [["Uno", "2026-12-19", "10,00 €", ""], ["Altro", "2026-12-21", "59,31 €", ""]]
+    fix = {"change": [{"where": {"Fornitore": "Delta"}, "set": {"Importo": "1,250 €"}}]}
+    for rows, args in ((col, add("Delta", "1,250 €")), ([["Delta", day, "10,00 €", ""], col[1]], fix)):
+        x = run(rows, args, mail=f"Fattura Delta del {day}, totale 1,25 €")
+        assert not x.err and any("1,250 €" in r for r in x.rows), x.out
+        x = run(rows, args, mail=f"Fattura Delta del {day}, totale 1.250,00 €")
+        assert x.err and x.same and "Importo 1.25 not found" in x.out, x.out
+        x = run(rows, [args, args], mail=f"Fattura Delta del {day}, totale 1.250,00 €")
+        assert not any("1,250" in r for r in x.rows), x.rows
+    # una colonna che non lo dice: né l'una né l'altra, si chiede di scriverlo chiaro
+    col = [["Uno", "2026-12-19", "10 €", ""], ["Altro", "2026-12-21", "59 €", ""]]
+    for total in ("1,25 €", "1.250,00 €"):
+        mail = f"Fattura Delta del {day}, totale {total}"
+        x = run(col, add("Delta", "1,250 €"), mail=mail)
+        assert x.err and x.same and "two ways" in x.out and "1250.00 or 1.25" in x.out, x.out
+        x = run(col, [add("Delta", "1,250 €"), add("Delta", total)], mail=mail)
+        assert not x.err and any(total in r for r in x.rows), (x.out, x.rows)
+    # il foglio scritto per intero: i dollari restano testo accanto agli euro
+    sheet = {"sheets": [{"name": "A", "rows": [head, ["Uno", day, "10,50 $", ""], ["Due", day, "11,50 €", ""],
+                                                ["Tre", day, "12,50 €", ""], ["Delta", day, "1,250 $", ""]]}]}
+    seen = f"{day}: 10,50 $, 11,50 €, 12,50 €, "
+    assert not run([], sheet, mail=seen + "1,25 $", name="write_spreadsheet").err
+    x = run([], sheet, mail=seen + "1.250,00 $", name="write_spreadsheet")
+    assert x.err and "1.25 not found" in x.out, x.out
+    # il registro riconosce la riga con tutte e due le letture
+    assert mail_jobs._cell_cents("1,250 €") == {125000, 125} and mail_jobs._cell_cents("59,31 €") == {5931}
+
+
 def test_paypal_payments():
     """F8: il pagamento PayPal di una fattura va nelle sue note, non in un'altra riga."""
     import shutil

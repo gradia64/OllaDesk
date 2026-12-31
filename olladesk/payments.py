@@ -132,6 +132,10 @@ class Payments:
         return v
 
     @staticmethod
+    def same_currency(a: Line, b: Line) -> bool:
+        return _row_currency(a.amounts, a.text) == _row_currency(b.amounts, b.text)
+
+    @staticmethod
     def names_itself(p: Line) -> bool:
         return bool(NAME.search(p.who))
 

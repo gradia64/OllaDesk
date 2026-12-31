@@ -115,7 +115,8 @@ class RowCheck:
 
         Una riga è {"row": testo, "key": chi, "amounts": {colonna: (titolo,
         numero)}, "dates": {colonna: (titolo, date possibili)}, "only":
-        colonne cambiate o None}. `written`: i file scritti in questa esecuzione.
+        colonne cambiate o None, "vague": {colonna: i due numeri di «1,250 €»}},
+        che nessuna mail può confermare. `written`: i file scritti in questa esecuzione.
         """
         if not self.mail:
             return [set() for _r in rows], ""
@@ -150,7 +151,7 @@ class RowCheck:
 
     @staticmethod
     def _wrong(r: dict, docs: list[_Doc]) -> set:
-        amounts, dates = r["amounts"], r["dates"]
+        amounts, dates, vague = r["amounts"], r["dates"], r.get("vague") or {}
         if len(dates) > 1:
             # «Registrata il»: accanto alla data del documento quella di oggi va bene
             today = datetime.date.today()
@@ -159,7 +160,7 @@ class RowCheck:
             return set()
 
         def missing(doc: _Doc) -> set:
-            return {c for c, (_t, v) in amounts.items() if not doc.has_amount(v)} \
+            return {c for c, (_t, v) in amounts.items() if c in vague or not doc.has_amount(v)} \
                 | {c for c, (_t, d) in dates.items() if not doc.has_date(d)}
         best = None
         for doc in docs:
@@ -181,8 +182,9 @@ class RowCheck:
     @staticmethod
     def _explain(n: int, r: dict, bad: set, docs: list[_Doc]) -> str:
         """Solo numeri e date: il resto di una mail lo scrive chiunque."""
+        vague = {c: vs for c, vs in (r.get("vague") or {}).items() if c in bad}
         cells = [f"{t} {v:g}" if isinstance(v, int) else f"{t} {v:.2f}"
-                 for c, (t, v) in r["amounts"].items() if c in bad]
+                 for c, (t, v) in r["amounts"].items() if c in bad and c not in vague]
         cells += [f"{t} {min(d).isoformat()}" for c, (t, d) in r["dates"].items() if c in bad]
         words = {w for w in re.findall(r"\w{4,}", r["key"])}
 
@@ -192,7 +194,10 @@ class RowCheck:
                     + 3 * any(w in low for w in words)
                     + 2 * any(doc.has_date(d) for _t, d in r["dates"].values()))
         near = [d for d in sorted(docs, key=rank, reverse=True) if rank(d)][:2]
-        out = f"- row {n}: {', '.join(cells)} not found."
+        out = f"- row {n}:" + (f" {', '.join(cells)} not found." if cells else "")
+        for c, vs in vague.items():
+            out += (f" {r['amounts'][c][0]} can be read in two ways, thousands or decimals: write it with "
+                    f"two decimals, {' or '.join(f'{v:.2f}' for v in vs)}.")
         for d in near:
             prices = [f"{c / 100:.2f}" for c, price in d.amounts().items() if price][:MAX_SHOWN]
             days = [x.isoformat() for x in dict.fromkeys(d.dates())][:MAX_SHOWN]
