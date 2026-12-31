@@ -122,6 +122,7 @@ class FakeImap:
         self._srv.listen(5)
         self.port = self._srv.getsockname()[1]
         self.connections = 0
+        self.validity = 7           # None: il server non dice UIDVALIDITY
         self.refuse_fetch = False   # True: ogni UID FETCH riceve NO, come un server che lo rifiuta
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -269,6 +270,8 @@ class FakeImap:
                 return True
             state["folder"] = name
             send(f"* {len(self.in_folder(name))} EXISTS")
+            if self.validity:
+                send(f"* OK [UIDVALIDITY {self.validity}] UIDs valid")
             send(f"{tag} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] done")
             return True
         elif cmd == "UID":

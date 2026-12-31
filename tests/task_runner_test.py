@@ -420,8 +420,18 @@ cid = runner.task(tid)["chat"]
 msgs = config.load_chat(cid)["messages"]
 assert "File cambiati: Documenti/diario.md" in msgs[-1]["notice"], msgs[-1]
 assert "undo" in msgs[-2]
-# si annulla dalla chat come una modifica confermata a mano
+# si annulla dalla chat come una modifica confermata a mano, e le mail di
+# quell'esecuzione tornano da trattare
+from olladesk import task_mails  # noqa: E402
+
+planned = next(m for m in reversed(msgs) if m["role"] == "user")["task"]["planned"]
+task_mails._save(tid, {
+    "sua": {"state": "done", "run": planned, "sheets": ["Documenti/diario.md"]},
+    "altra": {"state": "done", "run": planned - 1, "sheets": ["Documenti/diario.md"]}})
+assert runner.handled(tid) == (2, 0)
 assert engine.undo_answer(cid, len(msgs) - 2)["failed"] == []
+assert list(task_mails._load(tid)) == ["altra"]
+assert runner.restart(tid) and runner.handled(tid) == (0, 0)
 assert open(log).read() == "prima riga del diario\nseconda riga del diario\n"
 # tolto il permesso: sola lettura, anche se la chat è nata con la scrittura
 runner.update(tid, write=False)

@@ -52,6 +52,7 @@ MAX_COMMAND_SECONDS = 120     # e in tutto per un comando: un server che manda u
                               # byte ogni tanto non farebbe mai scattare TIMEOUT
 MAX_LITERAL = 30_000_000      # byte di un blocco del server, qualunque dimensione dichiari
 MAX_HTML = 1_000_000          # caratteri di HTML convertiti in testo
+MAX_FETCHED = 300             # mail scaricate da una ricerca che ne lascia fuori di già trattate
 MAX_RESULTS = 50              # risultati di una ricerca
 SNIPPET_CHARS = 130           # anteprima del testo in una ricerca
 FETCH_BATCH = 8_000_000       # byte di messaggi chiesti con un solo comando
@@ -458,6 +459,7 @@ class _Session:
         self.utf8 = False
         self.all_folder: str | None = None
         self._folder: str | None = None
+        self.validity = ""           # UIDVALIDITY della cartella aperta
         self._folders: list[tuple[str, str]] | None = None
         self._lock = threading.Lock()
         self._aborted = False
@@ -635,7 +637,7 @@ class _Session:
             return
         # un SELECT fallito chiude la cartella di prima: ricordandola, le ricerche
         # dopo fallivano tutte (prova del 2026-12-29 con Inkling)
-        self._folder = None
+        self._folder, self.validity = None, ""
         try:
             name = folder if self.utf8 else utf7_encode(folder)
             typ, _data = self._cmd("select", quote(name), readonly=True)
@@ -644,6 +646,12 @@ class _Session:
         if typ != "OK":
             raise MailError(f"folder {folder!r} not found: use list_mail_folders")
         self._folder = folder
+        # gli uid valgono finché questo numero non cambia ("" se il server non lo dà)
+        try:
+            got = self.imap.response("UIDVALIDITY")[1][0]
+            self.validity = got.decode() if isinstance(got, bytes) and got.isdigit() else ""
+        except (AttributeError, IndexError, TypeError, imaplib.IMAP4.error):
+            pass
 
     def mark_seen(self, folder: str, uid: str):
         """L'unica scrittura: il flag \\Seen di un messaggio, dopo la conferma
@@ -776,6 +784,8 @@ class Mailbox:
         self.job = None              # lavoro su molte mail (mail_jobs.MailJob)
         # primo giorno e giorno dopo l'ultimo entro cui cercare (periodo di un'attività)
         self.window: tuple = (None, None)
+        self.ledger = None           # mail già trattate da un'attività (task_mails.Ledger)
+        self.passed = 0              # quante l'ultima ricerca ne ha lasciate fuori
         self.new_group = None        # azzera i conteggi delle chiamate a ogni gruppo
 
     @property
@@ -842,8 +852,36 @@ class Mailbox:
         if typ != "OK":
             raise MailError("the server refused the search")
         uids = [u.decode() for u in (data[0] or b"").split() if u.isdigit()]
-        self.matched = len(uids)
-        uids = uids[-limit:]
+        total = len(uids)
+        if self.ledger is not None:
+            uids = [u for u in uids if not self.ledger.at(folder, s.validity, u)]
+        self.passed = total - len(uids)
+        out: list[tuple] = []
+        left, fetched = uids, 0
+        while left and len(out) < limit and fetched < MAX_FETCHED:
+            # le mail già trattate non tolgono il posto a quelle più vecchie
+            part, left = left[-(limit - len(out)):], left[:-(limit - len(out))]
+            fetched += len(part)
+            found = self._results(part)
+            if self.ledger is None:
+                out = found
+                break
+            fresh = [x for x in found if not self.ledger.known(folder, s.validity, x[1])]
+            self.passed += len(found) - len(fresh)
+            out += fresh
+        self.matched = total - self.passed
+        # dal più recente per data, non per ordine di arrivo sul server
+        epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+        out.sort(key=lambda p: p[0] or epoch, reverse=True)
+        return folder, [item for _d, item in out]
+
+    @property
+    def validity(self) -> str:
+        """UIDVALIDITY della cartella aperta."""
+        return self._s.validity
+
+    def _results(self, uids: list[str]) -> list[tuple]:
+        """(data, risultato) dei messaggi `uids`, come in `search`."""
         got = self._fetch(uids)
         out: list[tuple] = []
         for uid in reversed(uids):
@@ -876,10 +914,7 @@ class Mailbox:
             if labels:
                 item["labels"] = labels
             out.append((d, item))
-        # dal più recente per data, non per ordine di arrivo sul server
-        epoch = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
-        out.sort(key=lambda p: p[0] or epoch, reverse=True)
-        return folder, [item for _d, item in out]
+        return out
 
     def read(self, uid, folder: str = "") -> dict:
         """Un messaggio: intestazioni, testo (tagliato), nomi degli allegati."""

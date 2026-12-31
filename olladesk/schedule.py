@@ -268,6 +268,8 @@ def clean_task(raw: object) -> dict | None:
         "keep_rows": raw.get("keep_rows") is not False,
         "doubles": raw["doubles"] if raw.get("doubles") in task_writes.DOUBLES else "report",
         "unsure": raw["unsure"] if raw.get("unsure") in task_checks.UNSURE else "blank",
+        # non riprendere le mail già trattate (task_mails)
+        "skip_done": raw.get("skip_done") is not False,
         "last_ok": last_ok,                              # inizio dell'ultima riuscita
         "since": moment("since"),
         "last": moment("last"),

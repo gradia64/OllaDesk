@@ -62,7 +62,7 @@ def written(result: dict) -> dict[str, int]:
     wrote = result.get("wrote") or {}
     out = {"written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments")),
            "held": sum((result.get("held") or {}).values()), "doubles": result.get("doubles") or 0,
-           "unsure": result.get("unsure") or 0}
+           "unsure": result.get("unsure") or 0, "known": result.get("known") or 0}
     return {k: n for k, n in out.items() if n}
 
 
@@ -75,7 +75,7 @@ def head(task: dict, result: dict, numbers: dict[str, int], now: float) -> str:
     labels = {"mail": _("Mail aperte: {n}"), "files": _("File letti: {n}"),
               "web": _("Ricerche web: {n}"), "written": _("File scritti: {n}"),
               "held": _("Scritture fermate: {n}"), "doubles": _("Righe doppie: {n}"),
-              "unsure": _("Righe da controllare: {n}")}
+              "unsure": _("Righe da controllare: {n}"), "known": _("Mail già trattate: {n}")}
     if numbers:
         lines.append(" · ".join(labels[k].format(n=n) for k, n in numbers.items()))
     if result.get("missing"):
@@ -93,7 +93,8 @@ def request(task: dict, answer: str, numbers: dict[str, int], options: dict) -> 
         answer = answer[:MAX_ANSWER // 2] + "\n[…]\n" + answer[-MAX_ANSWER // 2:]
     names = {"web": "web searches", "written": "files written", "held": "writes refused by OllaDesk",
              "doubles": "rows that are probably duplicates",
-             "unsure": "rows with an amount or date to be checked by the user"}
+             "unsure": "rows with an amount or date to be checked by the user",
+             "known": "messages left out because an earlier run already handled them"}
     facts = ", ".join(f"{names.get(k, k + ' read')}: {n}" for k, n in numbers.items()) or "none"
     return {
         "model": task["model"], "stream": True, "think": False,

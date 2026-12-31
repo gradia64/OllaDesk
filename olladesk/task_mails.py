@@ -1,0 +1,240 @@
+"""Registro delle mail già trattate da un'attività (F1).
+
+Un'attività che scrive gira ogni giorno sulle stesse mail: senza un registro
+rileggerebbe tutte quelle del periodo. Lo tiene OllaDesk, non il modello. Le
+mail già trattate non compaiono più nelle ricerche, e non occupano il
+contesto; quante sono lo dicono l'esito e la chat.
+
+Conta ciò che è successo, non ciò che il modello dichiara: gli allegati
+salvati e la riga che c'è davvero nel foglio. Vale anche senza un lavoro di
+`mail_jobs`: sulla posta vera Inkling salva le fatture una per una. Nel dubbio
+la mail non si segna, e la volta dopo ricompare: file uguali e righe doppie
+non si ripetono comunque.
+
+Nel file niente testo delle mail: mittente, data, oggetto e Message-ID sono
+un'impronta. Restano la casella, i percorsi dei file e il motivo di chi è
+stata saltata.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import time
+from pathlib import Path
+
+from . import config, context, mail_jobs
+from .task_checks import _LINE_NO, _Doc
+
+DONE, SKIPPED = mail_jobs.DONE, mail_jobs.SKIPPED
+MAX_ENTRIES = 5000
+READ_SECONDS = 10       # per leggere un allegato salvato
+# la richiesta parla di un foglio, o di allegati: senza la riga, o il file, la
+# mail non è finita
+_ROWS = re.compile(r"\.(?:xlsx|xlsm|ods|csv)\b|\bfoglio?\b|tabell|spreadsheet|\bsheet|hoja|feuille|"
+                   r"tableau|\brig(?:a|he)\b|\brows?\b|zeile|\bfilas?\b|\blignes?\b", re.I)
+_FILES = re.compile(r"allegat|attachment|anh[aä]ng|adjunt|pi[eè]ces?\s+jointe", re.I)
+_NOT_DOCUMENTS = (".p7s", ".asc", ".sig", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ics")
+
+
+def _path(task_id: str) -> Path:
+    if not re.fullmatch(config.CHAT_ID_PATTERN, task_id):
+        raise ValueError("invalid task id")
+    return config.config_dir() / "task_mails" / f"{task_id}.json"
+
+
+def _load(task_id: str) -> dict[str, dict]:
+    data = config._read_json(_path(task_id), {})
+    mails = data.get("mails") if isinstance(data, dict) else None
+    return {str(k): v for k, v in mails.items()
+            if isinstance(v, dict) and v.get("state") in (DONE, SKIPPED)} \
+        if isinstance(mails, dict) else {}
+
+
+def _save(task_id: str, mails: dict[str, dict]) -> bool:
+    path = _path(task_id)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if len(mails) > MAX_ENTRIES:
+        mails = dict(list(mails.items())[-MAX_ENTRIES:])
+    return config._write_json(path, {"version": 1, "mails": mails})
+
+
+def counts(task_id: str) -> tuple[int, int]:
+    """(mail nel registro, di cui saltate)."""
+    mails = _load(task_id)
+    return len(mails), sum(m["state"] == SKIPPED for m in mails.values())
+
+
+def clear(task_id: str) -> bool:
+    """«Ricomincia da capo», e quando l'attività si elimina."""
+    try:
+        _path(task_id).unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def undone(task_id: str, run: float, labels: set[str]) -> None:
+    """Dopo «Annulla le modifiche» le mail che stavano nei file `labels` sono di
+    nuovo da trattare: quelle dell'esecuzione `run` e delle successive, che
+    possono averle trovate già a posto in quei file."""
+    mails = _load(task_id)
+    left = {k: m for k, m in mails.items() if not _since(m, run)
+            or not labels & {*_texts(m.get("saved")), *_texts(m.get("sheets"))}}
+    if len(left) != len(mails):
+        _save(task_id, left)
+
+
+def _since(m: dict, run: float) -> bool:
+    return isinstance(m.get("run"), (int, float)) and m["run"] >= run
+
+
+def _texts(value) -> list[str]:
+    return [str(x) for x in value] if isinstance(value, list) else []
+
+
+class Ledger:
+    """Il registro durante un'esecuzione."""
+
+    def __init__(self, task_id: str, run: float, prompt: str = ""):
+        self.task_id, self.run = task_id, run
+        self.wants_rows = bool(_ROWS.search(prompt))
+        self.wants_files = bool(_FILES.search(prompt))
+        self.box = ""                       # indirizzo della casella
+        self.roots: dict[str, Path] = {}    # cartelle condivise: nome → percorso
+        self.job = None                     # mail_jobs.MailJob della risposta
+        self.hidden: set[str] = set()       # già trattate, incontrate in questa esecuzione
+        self._mails = _load(task_id)
+        self._at: dict[tuple, str] = {}
+        for key, m in self._mails.items():
+            for folder, at in (m.get("at") or {}).items() if isinstance(m.get("at"), dict) else ():
+                if isinstance(at, list) and len(at) == 2:
+                    self._at[m.get("box"), folder, str(at[0]), str(at[1])] = key
+        self._listed: dict[tuple[str, str], dict] = {}
+        self._docs: dict[tuple[str, str], _Doc] = {}
+        self._files: dict[tuple[str, str], dict[str, str]] = {}      # allegato → percorso
+        self._sheets: dict[str, mail_jobs.Sheet] = {}      # scritti in questa esecuzione
+        self._read: dict[str, list] = {}                   # soltanto letti: le loro righe
+
+    def _key(self, r: dict) -> str:
+        who = [str(r.get("from") or "")]
+        # senza Message-ID: data, mittente e oggetto insieme
+        who += [str(r["msgid"])] if r.get("msgid") else [str(r.get("date") or ""),
+                                                        str(r.get("subject") or "")]
+        return hashlib.sha256("\n".join((self.box, *who)).encode("utf-8", "replace")).hexdigest()
+
+    # -- per la ricerca (mail.Mailbox.search)
+
+    def at(self, folder: str, validity: str, uid: str) -> bool:
+        """Già trattata, riconosciuta senza scaricarla. Un uid vale solo finché
+        il server non cambia UIDVALIDITY."""
+        key = self._at.get((self.box, folder, validity, uid)) if validity else None
+        if key is None:
+            return False
+        self.hidden.add(key)
+        return True
+
+    def known(self, folder: str, validity: str, r: dict) -> bool:
+        """Già trattata: la stessa mail, anche in un'altra cartella."""
+        if not str(r.get("from") or "").strip():
+            return False                # arrivata senza intestazioni: non si sa chi è
+        key = self._key(r)
+        m = self._mails.get(key)
+        if m is None:
+            return False
+        self.hidden.add(key)
+        if validity:
+            m["at"] = {**(m["at"] if isinstance(m.get("at"), dict) else {}),
+                       folder: [validity, str(r["uid"])]}
+        return True
+
+    # -- che cosa succede (mail_tools)
+
+    def listed(self, folder: str, r: dict, validity: str = "") -> None:
+        self._listed[folder, str(r["uid"])] = {**r, "validity": validity}
+
+    def saw(self, folder: str, uid: object, text: str) -> None:
+        self._docs.setdefault((folder, str(uid)), _Doc("")).add(text)
+
+    def saved(self, folder: str, uid: object, name: str, label: str) -> None:
+        self._files.setdefault((folder, str(uid)), {})[name] = label
+        # importo e data possono stare solo nell'allegato, che il modello ha
+        # salvato senza aprirlo: si legge il file, senza usare il contesto
+        root, _sep, rest = label.partition("/")
+        if root not in self.roots or not rest:
+            return
+        path = self.roots[root] / rest
+        try:
+            if context.classify(path) not in ("image", "unknown"):
+                text, _note = context.extract_text(path, deadline=time.monotonic() + READ_SECONDS)
+                self.saw(folder, uid, text or "")
+        except Exception:  # noqa: BLE001 — un file illeggibile non ferma il salvataggio
+            pass
+
+    def sheet(self, label: str, text: str) -> None:
+        self._sheets[label] = mail_jobs.Sheet(text)
+
+    def reading(self, run):
+        """`read_file` che ricorda le righe dei fogli. Se ci sono già tutte il
+        modello legge e non scrive niente: le mail sono trattate lo stesso
+        (prova dell'utente del 2026-12-31)."""
+        def read(args: dict) -> str:
+            out = run(args)
+            path = str(args.get("path") or "").strip("/")
+            if path.lower().endswith((".xlsx", ".xlsm", ".xls", ".ods")):
+                self._read.setdefault(path, []).extend(mail_jobs.Sheet(_LINE_NO.sub("", out)).rows)
+            return out
+        return read
+
+    # -- alla fine
+
+    def _rows(self, where: tuple[str, str]) -> list[str]:
+        """I fogli in cui c'è la riga di questa mail: importo e data insieme."""
+        doc = self._docs.get(where)
+        # di un foglio scritto vale com'è adesso, non com'era quando si è letto
+        rows = {**self._read, **{label: s.rows for label, s in self._sheets.items()}}
+        return [] if doc is None else [
+            label for label, found in rows.items()
+            if any(doc.has_date(days) and any(doc.has_amount(c / 100) for c in cents)
+                   for _uids, cents, days, _line in found)]
+
+    def _outcome(self, where: tuple[str, str], mail: dict, clean: bool) -> tuple[str, str, list, list]:
+        """(stato o "", motivo, file, fogli) di una mail vista."""
+        item = self.job.get(*where) if self.job is not None else None
+        files, sheets = self._files.get(where, {}), self._rows(where)
+        wants_rows = self.wants_rows or bool(self._sheets)
+        if item is not None:
+            if item["state"] == SKIPPED:
+                return SKIPPED, item["why"], [], []
+            saved = [mail_jobs._plain(x) for x in item["saved"]]
+            # letta e senza importo, come certe condizioni di contratto: non ha una riga
+            no_row = item["marked"] and not item["data"].get("amount")
+            ok = item["state"] == DONE and (bool(sheets) or no_row or (clean and not wants_rows))
+            return DONE if ok else "", "", saved, sheets
+        need = [n for n in map(str, mail.get("attachments") or [])
+                if not n.lower().endswith(_NOT_DOCUMENTS)]
+        files_ok = all(n in files for n in need) or not (self.wants_files or self._files)
+        rows_ok = bool(sheets) or (clean and not wants_rows)
+        ok = files_ok and rows_ok and bool(files or sheets)
+        return DONE if ok else "", "", list(files.values()), sheets
+
+    def commit(self, clean: bool) -> dict[str, int]:
+        """Segna le mail trattate. `clean`: l'esecuzione è arrivata in fondo.
+        Se no conta solo ciò che è completo di suo. Restituisce i numeri per
+        l'esito."""
+        for where, mail in list(self._listed.items()):
+            if not str(mail.get("from") or "").strip():
+                continue
+            state, why, files, sheets = self._outcome(where, mail, clean)
+            if not state:
+                continue
+            key = self._key(mail)
+            self._mails.pop(key, None)          # in fondo: le più vecchie escono per prime
+            self._mails[key] = {
+                "state": state, "box": self.box, "saved": files, "sheets": sheets, "run": self.run,
+                "date": time.strftime("%Y-%m-%d"), "at": {where[0]: [mail["validity"], where[1]]}
+                if mail["validity"] else {}, **({"why": why} if why else {})}
+        if self._mails:
+            _save(self.task_id, self._mails)
+        out = {"known": len(self.hidden), "known_skipped": sum(
+            self._mails[k]["state"] == SKIPPED for k in self.hidden if k in self._mails)}
+        return {k: n for k, n in out.items() if n}

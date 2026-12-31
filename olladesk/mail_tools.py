@@ -241,6 +241,24 @@ def box_window_note(window: tuple) -> str:
             "other dates in the call do not widen it.")
 
 
+ALREADY = "Already there: "
+
+
+def saved_label(out: str) -> str:
+    """Il percorso nella risposta di save_mail_attachment."""
+    if out.startswith(ALREADY):
+        return out[len(ALREADY):].split(" is the same file", 1)[0]
+    return re.sub(r"^Saved (.*) \([^()]* KB\): .*$", r"\1", out, flags=re.S)
+
+
+def passed_note(n: int) -> str:
+    """Mail lasciate fuori perché trattate da un'esecuzione precedente."""
+    return "" if not n else (
+        f"\n{_count(n, 'other matching message is', 'other matching messages are')} not listed: earlier "
+        "runs of this task already handled them. This is expected: do not look for them with other "
+        "words. If nothing else is left, tell the user there is nothing new.")
+
+
 def untrusted(text: str) -> str:
     """Il riquadro dei dati non fidati. I segni «<<<» nel testo si spezzano: una
     mail che contiene la riga di chiusura non deve uscire dal riquadro. Il
@@ -766,7 +784,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             # «EFarma fatture 2026» non trovava nulla (prova del 2026-12-29)
             out += ("\nThe year in the query was searched as a word in the text: search again "
                     "without it, and use since and before for the dates.")
-        out += box_window_note(box.window)
+        out += box_window_note(box.window) + passed_note(box.passed)
         box.shown |= listed_uids(out)      # non quelle oltre il tetto di `untrusted`
         if len(results) > mail_jobs.GROUP and not job.items:
             out += (f"\nTo save, open or list the data of all these messages call "
@@ -781,6 +799,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             log.extend((r.get("from", ""), r.get("subject", ""), r.get("snippet", ""),
                         ", ".join(r.get("attachments") or [])))
         for r in results:
+            if box.ledger is not None:
+                box.ledger.listed(folder, r, box.validity)
             box.saw(folder, r["uid"], "\n".join(str(r.get(k) or "") for k in (
                 "date", "from", "subject", "snippet")))
             known.update(_addresses(r.get("from", "")))
@@ -814,6 +834,9 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                             f"with it call {mail_jobs.RESUME}, which does not repeat what was "
                             "done. If the user wants to start again from the beginning, make this "
                             "same call again.")
+        if not results and box.passed:
+            raise ToolError("there are no new messages for this search: nothing to work on."
+                            + passed_note(box.passed))
         if not results:
             raise ToolError("no message matches this search: nothing to work on. Try other words, "
                             "with since and before for the dates." + box_window_note(box.window))
@@ -885,9 +908,12 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             from .write_tools import BY_SUBFOLDER, Rejected
             uid, folder = folder_of(args)
             item = job.get(folder, uid)
-            if item is None:
-                return run(args)
             name = str(args.get("name") or "")
+            if item is None:
+                out = run(args)
+                if box.ledger is not None:
+                    box.ledger.saved(folder or box.default_folder, uid, name, saved_label(out))
+                return out
             try:
                 args = {**args, "path": job.target(item, args.get("path")),
                         BY_SUBFOLDER: item["subfolders"]}
@@ -901,9 +927,9 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             except ToolError as e:
                 job.save_failed(item, str(e).split(". ")[0][:200])
                 raise
-            already = out.startswith("Already there: ")
-            label = (out[15:].split(" is the same file", 1)[0] if already
-                     else re.sub(r"^Saved (.*) \([^()]* KB\): .*$", r"\1", out, flags=re.S))
+            already, label = out.startswith(ALREADY), saved_label(out)
+            if box.ledger is not None:
+                box.ledger.saved(item["folder"], uid, name, label)
             job.saved(item, label, already, name)
             if rest := job.missing(item):
                 out += (" The same message has other attachments not saved yet: "

@@ -108,6 +108,7 @@ class TaskWrites:
         self.doubles: list[str] = []
         self.rows = RowCheck(note=unsure == "note") if unsure != "off" else None
         self.unsure: list[str] = []                  # righe con importi o date non trovati
+        self.extra: list[str] = []                   # altre righe per la nota nella chat
         self.refusals = 0                            # chiamate fermate, per il conto degli errori
 
     # -- come ApprovalGate
@@ -258,5 +259,6 @@ class TaskWrites:
                 lines += ["  " + d for d in self.doubles[:MAX_NAMES]]
                 if len(self.doubles) > MAX_NAMES:
                     lines.append("  " + _("e altri {n}").format(n=len(self.doubles) - MAX_NAMES))
+            lines += self.extra
         return "ℹ " + _("Scritto da OllaDesk, non dal modello.") + "\n" + "\n".join(lines) \
             if lines else ""

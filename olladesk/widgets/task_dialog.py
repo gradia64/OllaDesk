@@ -155,6 +155,12 @@ class TaskDialog(QDialog):
         fill_mailboxes(self.mail_combo, mail_accounts,
                        task.get("mail_account", "") if task.get("mail") else None)
         form.addRow(_("Posta ✉:"), self.mail_combo)
+        self.skip_check = QCheckBox(_("Non riprende le mail già trattate"), self)
+        self.skip_check.setChecked(task.get("skip_done", True))
+        self.skip_check.setToolTip(_("Trattata: gli allegati sono salvati e la riga è nel foglio, "
+                                     "oppure il modello l'ha saltata con un motivo. Nell'elenco delle "
+                                     "attività «Ricomincia da capo» le rimette tutte da fare."))
+        form.addRow("", self.skip_check)
         self.calendar_check = QCheckBox(_("Il modello può leggere il calendario"), self)
         self.calendar_check.setChecked(task.get("calendar", False))
         self.calendar_check.setEnabled(calendar or task.get("calendar", False))
@@ -331,6 +337,7 @@ class TaskDialog(QDialog):
         self.rows_check.setVisible(write)
         self.doubles.setVisible(write)
         self.unsure.setVisible(write and self.mail_combo.currentData() is not None)
+        self.skip_check.setVisible(write and self.mail_combo.currentData() is not None)
 
         model = self.model_combo.currentData()
         mail, calendar = self.mail_combo.currentData() is not None, self.calendar_check.isChecked()
@@ -383,6 +390,7 @@ class TaskDialog(QDialog):
             "check_queries": self.queries_check.isChecked(), "period": self._period(),
             "write": self._writes(), "keep_rows": self.rows_check.isChecked(),
             "doubles": self.doubles.currentData(), "unsure": self.unsure.currentData(),
+            "skip_done": self.skip_check.isChecked(),
         }
 
 
@@ -440,6 +448,7 @@ class TasksDialog(QDialog):
         self.run_btn = button(_("Esegui ora"), self._run)
         self.chat_btn = button(_("Apri la chat"), self._open_chat)
         self.pause_btn = button(_("Sospendi"), self._pause)
+        self.again_btn = button(_("Ricomincia da capo…"), self._restart)
         self.delete_btn = button(_("Elimina…"), self._delete)
         row.addStretch(1)
         self.close_btn = button(_("Chiudi"), self.close)
@@ -459,7 +468,7 @@ class TasksDialog(QDialog):
                  self.pause_btn: (_("Sospendi"), _("Riattiva"))}
         total = 0
         for b in (self.new_btn, self.edit_btn, self.run_btn, self.chat_btn, self.pause_btn,
-                  self.delete_btn, self.close_btn):
+                  self.again_btn, self.delete_btn, self.close_btn):
             b.ensurePolished()
             text = max(b.fontMetrics().horizontalAdvance(x) for x in (*other.get(b, ()), b.text()))
             b.setMinimumWidth(text + BUTTON_MARGIN)
@@ -518,12 +527,17 @@ class TasksDialog(QDialog):
         if t is None:
             self.pause_btn.setText(_("Sospendi"))
             self.chat_btn.setEnabled(False)
+            self.again_btn.setEnabled(False)
             self.details.setText(_("Nessuna attività: creane una con «Nuova…»."))
             return
         self.pause_btn.setText(_("Sospendi") if t["enabled"] else _("Riattiva"))
         self.pause_btn.setEnabled(t["when"] is not None)
         self.chat_btn.setEnabled(bool(t["chat"]) and self.runner.engine.chat(t["chat"]) is not None)
         text = task_text.details(t["result"], time.time())
+        handled = self.runner.handled(t["id"])[0]
+        self.again_btn.setEnabled(bool(handled) and not running)
+        if handled:
+            text += "\n" + _("Mail già trattate, che non riprenderà: {n}.").format(n=handled)
         if self.runner.waiting(t["id"]) and not t["result"].get("retry"):
             text = _("In coda: parte entro 30 secondi da quando OllaDesk è libera.") + "\n" + text
         if t["when"] is None:
@@ -556,6 +570,28 @@ class TasksDialog(QDialog):
         if t["when"] is None:
             fields["enabled"] = True        # spenta solo perché l'orario non valeva
         if not self.runner.update(t["id"], **fields):
+            self._failed()
+            return
+        # con un'altra cartella o un'altra richiesta chi prova si aspetta che rifaccia tutto
+        if (fields.get("paths", t["paths"]) != t["paths"] or fields.get("prompt", t["prompt"]).strip()
+                != t["prompt"]) and self.runner.handled(t["id"])[0]:
+            self._restart(_("Hai cambiato la richiesta o le cartelle di «{name}».").format(
+                name=fields.get("name", t["name"])))
+
+    def _restart(self, why: str = "") -> None:
+        t = self._selected()
+        n = self.runner.handled(t["id"])[0] if t is not None else 0
+        if not n:
+            return
+        text = _("Rimettere da trattare le {n} mail già fatte? I file e le righe che ci sono "
+                 "restano.").format(n=n)
+        box = QMessageBox(QMessageBox.Icon.Question, _("Ricomincia da capo"),
+                          f"{why}\n\n{text}" if why else text, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        yes = box.addButton(_("Ricomincia da capo"), QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(_("Non cambiare"), QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is yes and not self.runner.restart(t["id"]):
             self._failed()
 
     def _run(self) -> None:

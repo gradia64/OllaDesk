@@ -149,6 +149,11 @@ def _more(result: dict, now: float) -> list[str]:
     if result.get("period"):
         lines.append(_("Periodo: {dates}.").format(dates=period_text(result["period"])))
     lines += _writes(result)
+    if result.get("known"):
+        line = _("Mail già trattate, non riprese: {n}").format(n=result["known"])
+        if result.get("known_skipped"):
+            line += " (" + _("saltate: {n}").format(n=result["known_skipped"]) + ")"
+        lines.append(line + ".")
     if result.get("missing"):
         lines.append(_("Non trovati: {names}.").format(names=", ".join(result["missing"])))
     if result.get("blocked"):

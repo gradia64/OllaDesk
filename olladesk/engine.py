@@ -36,7 +36,8 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import (calendar_account, calendar_tools, command_tools, config, context, file_tools,
-               mail_account, mail_jobs, mail_tools, secrets_store, servers, task_writes, tools, web_search,
+               mail_account, mail_jobs, mail_tools, secrets_store, servers, task_mails,
+               task_writes, tools, web_search,
                write_tools)
 from .i18n import _
 from .ollama_client import (
@@ -662,6 +663,7 @@ class ChatEngine(QObject):
         # in un'attività non conferma nessuno: posta e calendario restano in sola
         # lettura, per i file decidono le regole scelte dall'utente
         rules = None
+        ledger = run.get("ledger") if run is not None and writable else None
         if run is not None and writable:
             rules = run["rules"] = task_writes.TaskWrites(**run["write"])
             self._gate = rules
@@ -688,6 +690,9 @@ class ChatEngine(QObject):
                     datetime.date.fromisoformat(run["period"][k]) if run["period"][k] else None
                     for k in ("since", "before"))
             extra += mail
+            if ledger is not None:
+                self._mail_box.ledger, ledger.box = ledger, account.address
+                ledger.job, self._mail_box.saw = self._mail_box.job, ledger.saw
         if calendars:
             extra += calendar_tools.make_tools(
                 calendars, read_log, confirm=confirm, missing=no_password,
@@ -697,10 +702,17 @@ class ChatEngine(QObject):
             self._journal.discard()   # copie di una risposta mai salvata
             self._journal = write_tools.WriteJournal()
             box = self._mail_box
+            sheet_written = box.sheet_written if box is not None else None
+            if ledger is not None and box is not None:
+                ledger.roots = {s.label: s.path for s in shared if s.is_dir}
+
+                def sheet_written(label: str, text: str) -> str:
+                    ledger.sheet(label, text)
+                    return box.sheet_written(label, text)
             writers = write_tools.make_write_tools(
                 shared, self._gate.ask, self._journal, full=level == "full",
                 attachments=box.fetch_file if box is not None else None,
-                sheet_written=box.sheet_written if box is not None else None, task=rules)
+                sheet_written=sheet_written, task=rules)
             for i, t in enumerate(writers):
                 if t.name == "save_mail_attachment":
                     writers[i] = dataclasses.replace(t, run=box.save_in_job(t.run))
@@ -708,9 +720,16 @@ class ChatEngine(QObject):
             extra += writers
             if rules is not None and rules.rows is not None and box is not None:
                 # importi e date del foglio si cercano in ciò che il modello ha letto
-                box.saw = rules.rows.saw_mail
+                def saw(folder: str, uid: object, text: str) -> None:
+                    rules.rows.saw_mail(folder, uid, text)
+                    if ledger is not None:
+                        ledger.saw(folder, uid, text)
+                box.saw = saw
                 rules.rows.saw_prompt(run.get("prompt") or "")
                 extra = [dataclasses.replace(t, run=rules.rows.reading(t.run))
+                         if t.name == "read_file" else t for t in extra]
+            if ledger is not None and box is not None:
+                extra = [dataclasses.replace(t, run=ledger.reading(t.run))
                          if t.name == "read_file" else t for t in extra]
             if level == "full":
                 # comandi della shell (0.8): solo «Accesso completo», sempre con
@@ -1460,13 +1479,17 @@ class ChatEngine(QObject):
             return None
         written = {op.get("label") for op in journal.ops
                    if op["kind"] == "write" and op.get("copy") is None}
-        failed = journal.undo(self._undo_roots(chat))
-        mail_jobs.undone(chat["messages"], written - {None, "", *failed},
-                         {op.get("label") for op in journal.ops if op["kind"] == "write"})
+        touched = {op.get("label") for op in journal.ops if op["kind"] == "write"}
+        failed = journal.undo(self._undo_roots(chat))        # svuota `ops`
+        mail_jobs.undone(chat["messages"], written - {None, "", *failed}, touched)
         for rnd in msg.get("tool_rounds") or []:
             for c in rnd.get("calls") or []:
                 if c.get("name") in tools.WRITE_TOOL_NAMES and not c.get("error"):
                     c["undone"] = True
+        ran = next((m for m in reversed(chat["messages"][:index]) if m["role"] == "user"), {}).get("task")
+        if ran and chat.get("task"):
+            # le mail di quell'esecuzione tornano da trattare
+            task_mails.undone(chat["task"], ran.get("planned"), touched - {None, "", *failed})
         msg.pop("undo", None)
         self._persist(chat)
         self.answer_undone.emit(chat_id, index)

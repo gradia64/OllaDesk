@@ -10886,7 +10886,7 @@ def test_task_dialog():
         full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
                     web=True, check_queries=False, notify=False, telegram=True,
-                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add", unsure="note")
+                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add", unsure="note", skip_done=False)
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -10935,7 +10935,7 @@ def test_tasks_window():
     """P4: elenco, pulsanti e aggiornamento dall'esecutore."""
     from PySide6.QtWidgets import QApplication, QMessageBox
 
-    from olladesk import config, schedule
+    from olladesk import config, schedule, task_mails
     from olladesk.main_window import MainWindow
     _app = QApplication.instance() or QApplication([])
     path = config.config_dir() / "schedules.json"
@@ -10972,6 +10972,26 @@ def test_tasks_window():
         win.engine._online = False
         dlg.run_btn.click()
         assert "non risponde" in dlg.details.text() and "✗" in dlg.list.topLevelItem(0).text(3)
+        # mail già trattate (F1): si possono rimettere da fare
+        assert not dlg.again_btn.isEnabled()
+        tid = win.task_runner.tasks()[0]["id"]
+        with tempfile.TemporaryDirectory() as tmp:
+            assert win.task_runner.update(tid, write=True, mail=True, paths=[tmp])
+            task_mails._save(tid, {"k": {"state": "done"}, "j": {"state": "skipped"}})
+            dlg.refresh()
+            assert dlg.again_btn.isEnabled() and "non riprenderà: 2" in dlg.details.text()
+            asked = []
+            QMessageBox.exec = lambda box: asked.append(box.text())
+            QMessageBox.clickedButton = lambda box: box.buttons()[0 if len(asked) > 1 else 1]
+            chosen.append({**fields, "name": "Sera", "prompt": "altro"})       # cambia la richiesta
+            dlg.edit_btn.click()
+            first = task_mails.counts(tid)
+            dlg.again_btn.click()
+            assert len(asked) == 2 and "Hai cambiato" in asked[0] and "Hai cambiato" not in asked[1], asked
+            assert {first, task_mails.counts(tid)} == {(2, 1), (0, 0)}, (first, task_mails.counts(tid))
+            assert not dlg.again_btn.isEnabled()
+            QMessageBox.exec, QMessageBox.clickedButton = real_exec, real_clicked
+            win.task_runner.update(tid, write=False, mail=False, paths=[])
         # orario rovinato: resta, e scegliendone uno riparte
         path.write_text(json.dumps([{**schedule.load()[0], "when": {"kind": "boh"}}]))
         win.task_runner._tasks = schedule.load()
@@ -11587,6 +11607,193 @@ def test_task_row_check():
         assert not err and "unsure" not in rules.result(), out
 
 
+def test_task_mails():
+    """F1: le mail già trattate non tornano, le altre sì."""
+    import dataclasses
+    import imaplib
+    import re
+    from email.message import EmailMessage
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fake_imap import FakeImap
+
+    from olladesk import (config, file_tools, mail, mail_tools, office, spreadsheet, task_mails,
+                          tools, write_tools)
+    from olladesk.task_writes import TaskWrites
+    tid = "abcdef012345"
+    task_mails.clear(tid)
+    srv = FakeImap(gmail=False)
+
+    def put(n, sender, day, body, *names, folder="INBOX", msgid=True):
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"] = f"{sender} <a@{sender.lower()}.example>", "u@example.com", \
+            f"Fattura {n}"
+        m["Date"] = f"{day} Dec 2026 10:00:00 +0100"
+        if msgid:
+            m["Message-ID"] = f"<{n}@x>"
+        m.set_content(body)
+        for name in names:
+            m.add_attachment(b"%PDF-1.4 " + name.encode() * 40, maintype="application",
+                             subtype="pdf", filename=name)
+        srv.add(m.as_bytes(), folder)
+    put(1, "Luce", "03", "Fattura del 2026-12-03, totale 64,20 EUR", "luce.pdf")
+    put(2, "Acqua", "10", "Fattura del 2026-12-10, totale 21,50 EUR", "acqua.pdf", msgid=False)
+    put(3, "Due", "11", "Fattura del 2026-12-11, totale 5,10 EUR", "a.pdf", "b.pdf")
+    put(4, "Senza", "12", "Fattura del 2026-12-12, totale 7,70 EUR", "senza.pdf")
+    put(5, "Promo", "13", "Fattura gratis")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        f = root / "spese.xlsx"
+        head = ["Fornitore", "Data", "Importo"]
+        f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": [head, ["X", "2026-01-01", 1]]}]))
+        shared = [file_tools.Shared("doc", root, True)]
+        account = mail.Account("utente@example.com", "mail.example.com", password=srv.PASSWORD)
+
+        def run(n, prompt="Salva gli allegati e aggiungi una riga in spese.xlsx"):
+            """Come `engine._tools_for` in un'attività."""
+            led = task_mails.Ledger(tid, float(n), prompt)
+            mails, box = mail_tools.make_tools(account, connect=lambda: imaplib.IMAP4(
+                "127.0.0.1", srv.port, timeout=5))
+            led.roots = {"doc": root}
+            led.box, led.job, box.ledger, box.saw = account.address, box.job, led, led.saw
+            box.job.save_labels = ("doc",)
+            rules = TaskWrites(unsure="off")
+
+            def written(label, text):
+                led.sheet(label, text)
+                return box.sheet_written(label, text)
+            writers = write_tools.make_write_tools(
+                shared, rules.ask, write_tools.WriteJournal(), attachments=box.fetch_file,
+                sheet_written=written, task=rules)
+            reads = [dataclasses.replace(t, run=led.reading(t.run)) for t in file_tools.make_tools(shared)
+                     if t.name == "read_file"]
+            reg = tools.ToolRegistry([*mails, *reads, *(dataclasses.replace(t, run=box.save_in_job(t.run))
+                                                if t.name == "save_mail_attachment" else t
+                                                for t in writers)])
+
+            def call(name, /, **a):
+                out, err = tools.run_call(reg, {"name": name, "arguments": a})
+                assert not err, out
+                return out
+            return led, box, call
+
+        def save(call, uid, name):
+            return call("save_mail_attachment", uid=str(uid), name=name, path=f"doc/{name}")
+
+        def add(call, *row):
+            return call("edit_spreadsheet", path="doc/spese.xlsx",
+                        add=[dict(zip(head, row, strict=True))])
+        # senza lavoro, una per una: 1 e 2 finite, 3 con un allegato fuori, 4 senza riga
+        led, box, call = run(1)
+        out = call("search_mail", query="Fattura", limit=20)
+        assert "5" in out and "not listed" not in out, out
+        for uid, name in ((1, "luce.pdf"), (2, "acqua.pdf"), (3, "a.pdf"), (4, "senza.pdf")):
+            save(call, uid, name)
+        for row in (("Luce", "2026-12-03", 64.2), ("Acqua", "2026-12-10", 21.5), ("Due", "2026-12-11", 5.1)):
+            add(call, *row)
+        assert led.commit(True) == {} and task_mails.counts(tid) == (2, 0)
+        box.close()
+        text = task_mails._path(tid).read_text()
+        assert "Luce" not in text and "luce.example" not in text and "Fattura" not in text, text
+        assert "doc/luce.pdf" in text and task_mails._path(tid).stat().st_mode & 0o777 == 0o600
+        # seconda esecuzione: tornano solo le altre, e senza scaricare quelle fatte
+        led, box, call = run(2)
+        srv.commands.clear()
+        out = call("search_mail", query="Fattura", limit=20)
+        assert "2 other matching messages are not listed" in out and "Luce" not in out, out
+        assert "Senza" in out and "Due" in out and box.matched == 3
+        fetched = {u for c in srv.commands if "FETCH" in c.upper()
+                   for u in re.findall(r"\d+", c.upper().split("FETCH")[1].split("(")[0])}
+        assert fetched == {"3", "4", "5"}, srv.commands
+        # il limite conta le mail nuove, e la stessa mail in un'altra cartella è la stessa
+        assert "uid 5" in call("search_mail", query="Fattura", limit=1)
+        # con un lavoro: una saltata con il motivo, una fatta; il motivo resta
+        board = call("start_mail_job", query="Fattura", save_to="doc", extract=True, task="t")
+        assert "Luce" not in board
+        call("mark_mails", messages=[{"uid": "5", "status": "skipped", "reason": "pubblicità"}])
+        save(call, 4, "senza.pdf")
+        add(call, "Senza", "2026-12-12", 7.7)
+        call("mark_mails", messages=[{"uid": "4", "status": "done", "supplier": "Senza",
+                                      "date": "2026-12-12", "amount": "7,70 EUR"}])
+        assert led.commit(True) == {"known": 2} and task_mails.counts(tid) == (4, 1)
+        box.close()
+        # un'esecuzione a metà non segna ciò che non è completo
+        led, box, call = run(3, "Salva i documenti")
+        call("search_mail", query="Fattura")
+        save(call, 3, "b.pdf")
+        assert led.commit(False) == {"known": 4, "known_skipped": 1}
+        assert task_mails.counts(tid) == (4, 1)
+        box.close()
+        # il server ha rinumerato gli uid: si riconoscono lo stesso dalle intestazioni
+        srv.validity = 8
+        led, box, call = run(4)
+        out = call("search_mail", query="Fattura", limit=1)
+        assert "Due" in out and "2 other matching" in out, out       # si ferma al limite
+        box.close()
+        srv.validity = None
+        led, box, call = run(4)
+        assert "4 other matching" in call("search_mail", query="Fattura", limit=20)
+        # tutte fatte: nessuna mail, e il modello sa perché
+        save(call, 3, "a.pdf")
+        save(call, 3, "b.pdf")
+        add(call, "Due", "2026-12-11", 5.1)          # doppia: la riga c'è, quindi è a posto
+        led.commit(True)
+        box.close()
+        assert task_mails.counts(tid) == (5, 1) and office.office_text(f, 9999)[0].count("5.1") == 1
+        led, box, call = run(5)
+        assert "nothing new" in call("search_mail", query="Fattura")
+        try:
+            call("start_mail_job", query="Fattura", save_to="doc")
+            raise RuntimeError
+        except AssertionError as e:
+            assert "no new messages" in str(e), e
+        box.close()
+        # un'altra casella ha il suo registro
+        led.box = "altra@example.com"
+        assert not led.known("INBOX", "", {"uid": "1", "from": "Luce <a@luce.example>", "msgid": "<1@x>"})
+        # «Annulla le modifiche» le rimette da fare, non quelle delle esecuzioni prima
+        task_mails.undone(tid, 2.0, {"doc/luce.pdf"})
+        assert task_mails.counts(tid) == (5, 1)
+        task_mails.undone(tid, 1.0, {"doc/luce.pdf"})
+        assert task_mails.counts(tid) == (4, 1)
+        task_mails.undone(tid, 1.0, {"doc/spese.xlsx"})       # anche le successive in quel foglio
+        assert task_mails.counts(tid) == (1, 1)
+        # tutto già a posto da prima del registro: il foglio si legge soltanto
+        task_mails.clear(tid)
+        led, box, call = run(6)
+        call("search_mail", query="Fattura", limit=20)
+        save(call, 1, "luce.pdf")
+        save(call, 2, "acqua.pdf")
+        led.commit(True)
+        assert task_mails.counts(tid) == (0, 0)      # non si sa se le righe ci sono
+        call("read_file", path="doc/spese.xlsx")
+        led.commit(True)
+        box.close()
+        assert task_mails.counts(tid) == (2, 0)
+        # importo solo nell'allegato, salvato senza aprirlo: lo legge OllaDesk
+        (root / "bolletta.txt").write_text("Bolletta del 2026-12-11\nTotale 5,10 EUR\n")
+        led = task_mails.Ledger(tid, 6.0, "allegati e righe in spese.xlsx")
+        led.roots = {"doc": root}
+        led.listed("INBOX", {"uid": "9", "from": "Gas", "msgid": "g", "attachments": ["b.txt"]})
+        led.saw("INBOX", 9, "In allegato la bolletta")
+        led.reading(lambda _a: office.office_text(f, 9999)[0])({"path": "doc/spese.xlsx"})
+        assert not led._rows(("INBOX", "9"))
+        led.saved("INBOX", 9, "b.txt", "doc/../fuori.txt")       # un file che non c'è non ferma niente
+        led.saved("INBOX", 9, "b.txt", "doc/bolletta.txt")
+        assert led._rows(("INBOX", "9")) == ["doc/spese.xlsx"]
+        # annullando l'esecuzione prima, che aveva scritto quelle righe, tornano da fare
+        task_mails.undone(tid, 7.0, {"doc/spese.xlsx"})
+        assert task_mails.counts(tid) == (2, 0)
+        task_mails.undone(tid, 5.0, {"doc/spese.xlsx"})
+        assert task_mails.counts(tid) == (0, 0)
+        # file rovinato: si ricomincia, senza errori
+        task_mails._path(tid).write_text("[1")
+        assert task_mails.counts(tid) == (0, 0) and task_mails.clear(tid)
+        assert not (config.config_dir() / "task_mails" / f"{tid}.json").exists()
+    srv.close()
+
+
 def test_task_write_fields():
     from PySide6.QtWidgets import QApplication
 
@@ -11602,6 +11809,7 @@ def test_task_write_fields():
     assert (t["write"], t["keep_rows"], t["doubles"], t["unsure"]) == (False, True, "report", "blank")
     assert schedule.clean_task({**old, "unsure": "note"})["unsure"] == "note"
     assert schedule.clean_task({**old, "unsure": 3})["unsure"] == "blank"
+    assert t["skip_done"] is True and schedule.clean_task({**old, "skip_done": False})["skip_done"] is False
     assert schedule.clean_task({**old, "write": True})["write"] is False
     with tempfile.TemporaryDirectory() as tmp:
         assert schedule.clean_task({**old, "write": True, "paths": [tmp]})["write"] is True

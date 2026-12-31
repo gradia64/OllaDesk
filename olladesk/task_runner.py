@@ -23,6 +23,7 @@ mostra.
     errors    altre chiamate agli strumenti non riuscite
     cut             True se il contesto è finito prima del lavoro
     wrote, held, doubles, unsure   scritture fatte e fermate (task_writes.TaskWrites.result)
+    known, known_skipped   mail non riprese perché già trattate, di cui saltate (task_mails)
     period    date del periodo scelto (schedule.period_range)
     telegram  avviso su Telegram: "sent" o un codice di telegram.explain
     notice    avviso di OllaDesk sulla risposta, come il contesto pieno
@@ -34,7 +35,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import mail_account, schedule, web_search
+from . import mail_account, schedule, task_mails, web_search
 from .engine import attachments_for
 from .i18n import _
 from .ollama_client import server_replied
@@ -122,6 +123,20 @@ class TaskRunner(QObject):
         if not self._store([t for t in self._tasks if t["id"] != task_id]):
             return False
         self._queue.pop(task_id, None)
+        task_mails.clear(task_id)
+        return True
+
+    def handled(self, task_id: str) -> tuple[int, int]:
+        """(mail già trattate, di cui saltate) che le prossime esecuzioni non riprendono."""
+        t = self.task(task_id)
+        return task_mails.counts(task_id) if t and t["mail"] and t["write"] and t["skip_done"] \
+            else (0, 0)
+
+    def restart(self, task_id: str) -> bool:
+        """«Ricomincia da capo»: le mail già trattate tornano da trattare."""
+        if self.running_id() == task_id or not task_mails.clear(task_id):
+            return False
+        self.changed.emit()
         return True
 
     def run_now(self, task_id: str) -> bool:
@@ -274,6 +289,8 @@ class TaskRunner(QObject):
                             "unsure": t["unsure"] if t["mail"] else "off"}
             if entry.get("wrote"):
                 run["again"] = entry["wrote"]       # il primo tentativo aveva già scritto
+            if t["mail"] and t["skip_done"]:
+                run["ledger"] = task_mails.Ledger(t["id"], entry["planned"], t["prompt"])
         self._current["run"] = run
         sent = e.send(chat_id, t["prompt"], t["model"], attachments=atts, web=t["web"],
                       think=t["think"],
@@ -329,6 +346,13 @@ class TaskRunner(QObject):
         if errors > 0:
             result["errors"] = errors
         t = self.task(cur["id"])
+        ledger = cur["run"].get("ledger")
+        if ledger is not None and rules is not None and t is not None:
+            result.update(ledger.commit(result["outcome"] == "done" and not result.get("cut")))
+            if result.get("known"):
+                rules.extra.append(_("Mail già trattate in un'altra esecuzione, non riprese: {n}. Per "
+                                     "rifarle usa «Ricomincia da capo» in Attività.").format(
+                                         n=result["known"]))
         note = rules.note() if rules is not None else ""
         if t is None:       # eliminata mentre girava: ciò che ha scritto si vede lo stesso
             if note:
