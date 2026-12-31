@@ -154,7 +154,7 @@ def hold_csv(old: str, new: str) -> tuple[str, int]:
     had, out, n = set(old.splitlines()), [], 0
     for line in new.splitlines(keepends=True):
         if line.rstrip("\r\n") not in had:
-            for m in reversed(list(re.finditer(r'(?:^|[;,\t])\s*"?(?=[=+@])', line))):
+            for m in reversed(list(re.finditer(r'(?:^|[;,\t])\s*"?(?=[=+@]|-[^\s;,\t])', line))):
                 # nel CSV le virgolette dentro una cella sono doppie
                 cell = line[m.end():].replace('""', '"')
                 if reaches_out(cell):

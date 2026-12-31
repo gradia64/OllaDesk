@@ -65,7 +65,8 @@ class Receipt:
 @dataclass
 class Verdict:
     """`kind`: "paid" (va nelle note di `line`), "same" (c'è già), "doubt" e
-    "price" (riga aggiunta e segnata), "" (riga come le altre)."""
+    "price" (riga aggiunta e segnata), "currency" (ricevuta in un'altra valuta,
+    senza `line`), "" (riga come le altre)."""
 
     kind: str
     line: Line | None = None
@@ -88,6 +89,12 @@ def _currency(cents: set[int], text: str) -> str:
     found = {mail_jobs._currency(m["c1"] or m["c2"] or "") for m in mail_jobs._AMOUNT.finditer(text)
              if mail_jobs.cents(m["n"]) in cents} - {mail_jobs._currency("")}
     return "" if not found or "EUR" in found else sorted(found)[0]
+
+
+def _units(cents: set[int], text: str) -> set[str]:
+    """Le valute scritte accanto a quell'importo nel testo."""
+    return {mail_jobs._currency(m["c1"] or m["c2"] or "") for m in mail_jobs._AMOUNT.finditer(text)
+            if mail_jobs.cents(m["n"]) in cents} - {mail_jobs._currency("")}
 
 
 def _row_currency(cents: set[int], text: str) -> str:
@@ -261,6 +268,12 @@ class Payments:
                 mail and mail_jobs._REFUND.search(mail.subject)):
             return Verdict("", note="" if mail_jobs._REFUND.search(p.text) else _("rimborso"), where=where)
         cents = set(p.amounts)
+        mine, its = _units(cents, p.text), _units(cents, mail.doc.text) if mail else set()
+        if mine and its and not mine & its:
+            # il modello ha scritto in euro una ricevuta in dollari: unita alla
+            # fattura da 25 € la spesa sparirebbe
+            return Verdict("currency", note=_("da controllare, la ricevuta è in {currency}").format(
+                currency=sorted(its)[0]), where=where)
         foreign = _row_currency(cents, p.text) or _currency(cents, text)
         extra = foreign if foreign and foreign.casefold() not in p.text.casefold() else ""
         # una rata: il totale del piano sta nella stessa mail

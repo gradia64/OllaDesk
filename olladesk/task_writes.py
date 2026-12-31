@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+from itertools import zip_longest
 import threading
 from collections import Counter
 from pathlib import Path
@@ -127,13 +128,16 @@ def _text_of(data: bytes, ext: str) -> str | None:
 
 
 def known_rows(old: bytes | None, ext: str):
-    """Dice se importi e date stanno in una riga che il foglio aveva già."""
+    """Dice se importi e date stanno in una riga che il foglio aveva già. Una
+    riga in dollari non è quella in euro; una senza valuta vale per tutte."""
     text = _text_of(old, ext) if old is not None else None
     have = mail_jobs.Sheet(text).rows if text else []
 
-    def known(amounts: list, dates: list) -> bool:
-        return any(all(round(abs(v) * 100) in cents for v in amounts)
-                   and all(d & when for d in dates) for _u, cents, when, _l in have)
+    def known(amounts: list, dates: list, units: list[str] = ()) -> bool:
+        wanted = [(round(abs(v) * 100), u) for v, u in zip_longest(amounts, units, fillvalue="")]
+        return any(all(c in cents for c, _u in wanted) and all(d & when for d in dates)
+                   and all(not u or mail_jobs.row_currency(line, c) in ("", u) for c, u in wanted)
+                   for _uid, cents, when, line in have)
     return known
 
 

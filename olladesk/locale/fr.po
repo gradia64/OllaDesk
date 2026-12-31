@@ -870,7 +870,7 @@ msgstr "Réflexion"
 msgid "Strumenti usati ({n})"
 msgstr "Outils utilisés ({n})"
 
-#: olladesk/mail.py:360
+#: olladesk/mail.py:377
 msgid "[Solo nella versione HTML della mail:]"
 msgstr "[Seulement dans la version HTML de l'e-mail :]"
 
@@ -933,115 +933,115 @@ msgstr "Autre serveur IMAP"
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr "L'adresse et le port du serveur IMAP figurent dans les instructions de votre service de messagerie. OllaDesk n'utilise que des connexions chiffrées."
 
-#: olladesk/mail_jobs.py:770
+#: olladesk/mail_jobs.py:782
 #, python-brace-format
 msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
 msgstr "Groupe {group} sur {groups} · e-mails traités : {handled} sur {total}"
 
-#: olladesk/mail_jobs.py:798
+#: olladesk/mail_jobs.py:810
 #, python-brace-format
 msgid "Mail trovate: {n}"
 msgstr "E-mails trouvés : {n}"
 
-#: olladesk/mail_jobs.py:799
+#: olladesk/mail_jobs.py:811
 #, python-brace-format
 msgid "fatte: {n}"
 msgstr "traités : {n}"
 
-#: olladesk/mail_jobs.py:800
+#: olladesk/mail_jobs.py:812
 #, python-brace-format
 msgid "non riuscite: {n}"
 msgstr "échoués : {n}"
 
-#: olladesk/mail_jobs.py:800
+#: olladesk/mail_jobs.py:812
 #: olladesk/task_text.py:189
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr "ignorés : {n}"
 
-#: olladesk/mail_jobs.py:801
+#: olladesk/mail_jobs.py:813
 #, python-brace-format
 msgid "file nuovi: {n}"
 msgstr "nouveaux fichiers : {n}"
 
-#: olladesk/mail_jobs.py:801
+#: olladesk/mail_jobs.py:813
 #, python-brace-format
 msgid "non trattate: {n}"
 msgstr "non traités : {n}"
 
-#: olladesk/mail_jobs.py:802
+#: olladesk/mail_jobs.py:814
 #, python-brace-format
 msgid "file già presenti: {n}"
 msgstr "fichiers déjà présents : {n}"
 
-#: olladesk/mail_jobs.py:807
+#: olladesk/mail_jobs.py:819
 #, python-brace-format
 msgid "Dove sono i file già presenti: {folders}"
 msgstr "Où se trouvent les fichiers déjà présents : {folders}"
 
-#: olladesk/mail_jobs.py:810
+#: olladesk/mail_jobs.py:822
 #, python-brace-format
 msgid "Allegati non salvati nelle mail con più allegati: {n} ({names})"
 msgstr "Pièces jointes non enregistrées dans les e-mails qui en ont plusieurs : {n} ({names})"
 
-#: olladesk/mail_jobs.py:814
+#: olladesk/mail_jobs.py:826
 #, python-brace-format
 msgid "Somma degli importi letti: {sums}"
 msgstr "Somme des montants lus : {sums}"
 
-#: olladesk/mail_jobs.py:815
+#: olladesk/mail_jobs.py:827
 #, python-brace-format
 msgid "{amount} (mail: {n})"
 msgstr "{amount} (e-mails : {n})"
 
-#: olladesk/mail_jobs.py:818
+#: olladesk/mail_jobs.py:830
 #, python-brace-format
 msgid "Trovate ma non presenti in {sheet}: {n} ({names})"
 msgstr "Trouvés mais absents de {sheet} : {n} ({names})"
 
-#: olladesk/mail_jobs.py:822
+#: olladesk/mail_jobs.py:834
 #, python-brace-format
 msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
 msgstr "D’autres e-mails correspondent à la recherche mais sont restés hors du travail (maximum {max}) : {n}"
 
-#: olladesk/mail_jobs.py:825
+#: olladesk/mail_jobs.py:837
 msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr "Écrivez « continue » pour reprendre avec les e-mails restants."
 
-#: olladesk/mail_jobs.py:826
+#: olladesk/mail_jobs.py:838
 #: olladesk/task_text.py:79
 msgid "non riuscita"
 msgstr "échoué"
 
-#: olladesk/mail_jobs.py:826
+#: olladesk/mail_jobs.py:838
 msgid "non trattata"
 msgstr "non traité"
 
-#: olladesk/mail_jobs.py:826
+#: olladesk/mail_jobs.py:838
 msgid "saltata"
 msgstr "ignoré"
 
-#: olladesk/mail_jobs.py:827
-#: olladesk/payments.py:146
-#: olladesk/sheet_edit.py:827
-#: olladesk/sheet_edit.py:795
-#: olladesk/sheet_edit.py:1075
+#: olladesk/mail_jobs.py:839
+#: olladesk/payments.py:153
+#: olladesk/sheet_edit.py:834
+#: olladesk/sheet_edit.py:802
+#: olladesk/sheet_edit.py:1086
 msgid "da controllare"
 msgstr "à vérifier"
 
-#: olladesk/mail_jobs.py:828
+#: olladesk/mail_jobs.py:840
 msgid "hai rifiutato il salvataggio"
 msgstr "vous avez refusé l’enregistrement"
 
-#: olladesk/mail_jobs.py:829
+#: olladesk/mail_jobs.py:841
 msgid "data"
 msgstr "date"
 
-#: olladesk/mail_jobs.py:829
+#: olladesk/mail_jobs.py:841
 msgid "importo"
 msgstr "montant"
 
-#: olladesk/mail_jobs.py:836
+#: olladesk/mail_jobs.py:848
 #, python-brace-format
 msgid "non presente nel testo: {fields}"
 msgstr "introuvable dans le texte : {fields}"
@@ -1514,7 +1514,7 @@ msgstr "Ouvrir le fichier"
 #: olladesk/office.py:299
 #: olladesk/office.py:466
 #: olladesk/office.py:851
-#: olladesk/task_writes.py:65
+#: olladesk/task_writes.py:66
 #, python-brace-format
 msgid ""
 "## Foglio: {name}\n"
@@ -1600,59 +1600,64 @@ msgstr "Modèle introuvable sur le serveur : téléchargez-le depuis «Modèles�
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "téléchargement interrompu : le serveur a fermé la connexion"
 
-#: olladesk/payments.py:144
+#: olladesk/payments.py:151
 #, python-brace-format
 msgid "importo diverso, stesso fornitore e data di: {row}"
 msgstr "montant différent, même fournisseur et même date que : {row}"
 
-#: olladesk/payments.py:145
+#: olladesk/payments.py:152
 #, python-brace-format
 msgid "forse stesso acquisto di: {row}"
 msgstr "peut-être le même achat que : {row}"
 
-#: olladesk/payments.py:262
+#: olladesk/payments.py:269
 msgid "rimborso"
 msgstr "remboursement"
 
-#: olladesk/payments.py:308
+#: olladesk/payments.py:275
+#, python-brace-format
+msgid "da controllare, la ricevuta è in {currency}"
+msgstr "à vérifier, le reçu est en {currency}"
+
+#: olladesk/payments.py:321
 #, python-brace-format
 msgid "rata, il totale è {amount}"
 msgstr "échéance, le total est {amount}"
 
-#: olladesk/sheet_edit.py:153
+#: olladesk/sheet_edit.py:158
 msgid "senza valuta"
 msgstr "sans devise"
 
-#: olladesk/sheet_edit.py:156
+#: olladesk/sheet_edit.py:161
 #, python-brace-format
 msgid "importi da controllare: {n}"
 msgstr "montants à vérifier : {n}"
 
-#: olladesk/sheet_edit.py:815
+#: olladesk/sheet_edit.py:822
 msgid "possibile doppione"
 msgstr "doublon possible"
 
-#: olladesk/sheet_edit.py:821
+#: olladesk/sheet_edit.py:828
 #, python-brace-format
 msgid "non aggiunta, stessa data e stesso importo di: {row}"
 msgstr "non ajoutée, même date et même montant que : {row}"
 
-#: olladesk/sheet_edit.py:839
+#: olladesk/sheet_edit.py:846
 #, python-brace-format
 msgid "stessa data e stesso importo di: {row}"
 msgstr "même date et même montant que : {row}"
 
-#: olladesk/sheet_edit.py:844
+#: olladesk/sheet_edit.py:851
 #, python-brace-format
 msgid "cartella che non esiste: «{name}»"
 msgstr "dossier qui n'existe pas : « {name} »"
 
-#: olladesk/sheet_edit.py:853
+#: olladesk/sheet_edit.py:860
 #, python-brace-format
 msgid "righe: {before} → {after}"
 msgstr "lignes : {before} → {after}"
 
-#: olladesk/sheet_edit.py:896
+#: olladesk/sheet_edit.py:903
 #, python-brace-format
 msgid "pagamento segnato nelle note di: {row}"
 msgstr "paiement inscrit dans les notes de : {row}"
@@ -2121,152 +2126,152 @@ msgstr "Aucun des dossiers et fichiers choisis n'est plus trouvable."
 msgid "Il modello ha finito senza scrivere una risposta."
 msgstr "Le modèle a terminé sans écrire de réponse."
 
-#: olladesk/task_writes.py:282
-#: olladesk/task_writes.py:316
-#: olladesk/task_writes.py:323
-#: olladesk/task_writes.py:331
+#: olladesk/task_writes.py:286
+#: olladesk/task_writes.py:320
+#: olladesk/task_writes.py:327
+#: olladesk/task_writes.py:335
 #, python-brace-format
 msgid "e altri {n}"
 msgstr "et {n} autres"
 
-#: olladesk/task_writes.py:286
+#: olladesk/task_writes.py:290
 #, python-brace-format
 msgid "File creati: {names}"
 msgstr "Fichiers créés : {names}"
 
-#: olladesk/task_writes.py:287
+#: olladesk/task_writes.py:291
 #, python-brace-format
 msgid "File cambiati: {names}"
 msgstr "Fichiers modifiés : {names}"
 
-#: olladesk/task_writes.py:288
+#: olladesk/task_writes.py:292
 #, python-brace-format
 msgid "Allegati salvati: {names}"
 msgstr "Pièces jointes enregistrées : {names}"
 
-#: olladesk/task_writes.py:289
+#: olladesk/task_writes.py:293
 #, python-brace-format
 msgid "Mail salvate in PDF: {names}"
 msgstr "E-mails enregistrés en PDF : {names}"
 
-#: olladesk/task_writes.py:290
+#: olladesk/task_writes.py:294
 #, python-brace-format
 msgid "Cartelle create: {names}"
 msgstr "Dossiers créés : {names}"
 
-#: olladesk/task_writes.py:291
+#: olladesk/task_writes.py:295
 #, python-brace-format
 msgid "Spostati o rinominati: {names}"
 msgstr "Déplacés ou renommés : {names}"
 
-#: olladesk/task_writes.py:292
+#: olladesk/task_writes.py:296
 #, python-brace-format
 msgid "Bozze preparate, non inviate: {names}"
 msgstr "Brouillons préparés, non envoyés : {names}"
 
-#: olladesk/task_writes.py:293
+#: olladesk/task_writes.py:297
 #, python-brace-format
 msgid "Eventi aggiunti al calendario: {names}"
 msgstr "Événements ajoutés au calendrier : {names}"
 
-#: olladesk/task_writes.py:295
+#: olladesk/task_writes.py:299
 #, python-brace-format
 msgid "Destinatari di una bozza che nella mail non c'erano, controllali prima di inviare: {names}"
 msgstr "Destinataires d'un brouillon absents de l'e-mail, à vérifier avant l'envoi : {names}"
 
-#: olladesk/task_writes.py:298
+#: olladesk/task_writes.py:302
 #, python-brace-format
 msgid "Copie dei file com'erano: {names}"
 msgstr "Copies des fichiers tels qu'ils étaient : {names}"
 
-#: olladesk/task_writes.py:300
+#: olladesk/task_writes.py:304
 #, python-brace-format
 msgid "Non cambiati, sarebbero sparite delle righe: {names}"
 msgstr "Non modifiés, des lignes auraient disparu : {names}"
 
-#: olladesk/task_writes.py:301
+#: olladesk/task_writes.py:305
 #, python-brace-format
 msgid "Non cambiati, il contenuto non si può confrontare: {names}"
 msgstr "Non modifiés, le contenu ne peut pas être comparé : {names}"
 
-#: olladesk/task_writes.py:302
+#: olladesk/task_writes.py:306
 #, python-brace-format
 msgid "Non cambiati, aperti in LibreOffice: {names}"
 msgstr "Non modifiés, ouverts dans LibreOffice : {names}"
 
-#: olladesk/task_writes.py:303
+#: olladesk/task_writes.py:307
 #, python-brace-format
 msgid "Non scritti, importi o date non trovati nei testi letti: {names}"
 msgstr "Non écrits, montants ou dates introuvables dans les textes lus : {names}"
 
-#: olladesk/task_writes.py:304
+#: olladesk/task_writes.py:308
 #, python-brace-format
 msgid "Azioni non permesse in questa attività: {names}"
 msgstr "Actions non autorisées dans cette tâche : {names}"
 
-#: olladesk/task_writes.py:307
+#: olladesk/task_writes.py:311
 #, python-brace-format
 msgid "Formule che aprono link, rete o altri file, salvate come testo: {names}"
 msgstr "Formules qui ouvrent des liens, le réseau ou d'autres fichiers, enregistrées comme texte : {names}"
 
-#: olladesk/task_writes.py:310
+#: olladesk/task_writes.py:314
 msgid "Da controllare, valori non trovati nei testi letti e scritti con una nota:"
 msgstr "À vérifier, valeurs introuvables dans les textes lus et écrites avec une note :"
 
-#: olladesk/task_writes.py:312
+#: olladesk/task_writes.py:316
 msgid "Da controllare, valori non trovati nei testi letti e lasciati fuori:"
 msgstr "À vérifier, valeurs introuvables dans les textes lus et laissées de côté :"
 
-#: olladesk/task_writes.py:318
+#: olladesk/task_writes.py:322
 msgid "Righe probabilmente doppie, aggiunte con una nota:"
 msgstr "Lignes probablement en double, ajoutées avec une note :"
 
-#: olladesk/task_writes.py:319
+#: olladesk/task_writes.py:323
 msgid "Righe probabilmente doppie, non aggiunte:"
 msgstr "Lignes probablement en double, non ajoutées :"
 
-#: olladesk/task_writes.py:324
+#: olladesk/task_writes.py:328
 msgid "Pagamenti PayPal di una fattura del foglio, non contati come altre spese:"
 msgstr "Paiements PayPal d'une facture de la feuille, non comptés comme d'autres dépenses :"
 
-#: olladesk/task_writes.py:326
+#: olladesk/task_writes.py:330
 msgid "Pagamenti PayPal da controllare, aggiunti con una nota:"
 msgstr "Paiements PayPal à vérifier, ajoutés avec une note :"
 
-#: olladesk/task_writes.py:332
+#: olladesk/task_writes.py:336
 #, python-brace-format
 msgid "Totali di {name}, senza conversioni: {totals}"
 msgstr "Totaux de {name}, sans conversion : {totals}"
 
-#: olladesk/task_writes.py:335
+#: olladesk/task_writes.py:339
 msgid "Scritto da OllaDesk, non dal modello."
 msgstr "Écrit par OllaDesk, pas par le modèle."
 
-#: olladesk/telegram.py:131
+#: olladesk/telegram.py:132
 msgid "Telegram non riconosce il token del bot: controllalo in Impostazioni → Telegram."
 msgstr "Telegram ne reconnaît pas le jeton du bot : vérifiez-le dans Paramètres → Telegram."
 
-#: olladesk/telegram.py:132
+#: olladesk/telegram.py:133
 msgid "Il bot non può scrivere a questa chat: controlla l'ID e, se la chat è con te, apri il bot su Telegram e premi «Avvia»."
 msgstr "Le bot ne peut pas écrire dans cette discussion : vérifiez l'ID et, si c'est la discussion avec vous, ouvrez le bot dans Telegram et appuyez sur « Démarrer »."
 
-#: olladesk/telegram.py:134
+#: olladesk/telegram.py:135
 msgid "Telegram ha ricevuto troppi messaggi dal bot: riprova più tardi."
 msgstr "Telegram a reçu trop de messages du bot : réessayez plus tard."
 
-#: olladesk/telegram.py:135
+#: olladesk/telegram.py:136
 msgid "Telegram ha risposto con un errore: riprova più tardi."
 msgstr "Telegram a répondu par une erreur : réessayez plus tard."
 
-#: olladesk/telegram.py:136
+#: olladesk/telegram.py:137
 msgid "Telegram non si raggiunge: controlla la connessione."
 msgstr "Telegram est injoignable : vérifiez la connexion."
 
-#: olladesk/telegram.py:137
+#: olladesk/telegram.py:138
 msgid "Il token del bot non si legge dal portachiavi."
 msgstr "Le jeton du bot ne peut pas être lu dans le trousseau."
 
-#: olladesk/telegram.py:142
+#: olladesk/telegram.py:143
 msgid "Su Telegram escono il nome dell'attività, l'esito e un breve resoconto scritto dal modello. OllaDesk copre importi, indirizzi email, IBAN, numeri lunghi, link e nomi di file, ma non riconosce i nomi di persone e aziende. Le chat con i bot non sono cifrate end-to-end."
 msgstr "Vers Telegram partent le nom de la tâche, le résultat et un court compte rendu écrit par le modèle. OllaDesk masque montants, adresses e-mail, IBAN, longs numéros, liens et noms de fichiers, mais ne reconnaît pas les noms de personnes et d'entreprises. Les discussions avec les bots ne sont pas chiffrées de bout en bout."
 

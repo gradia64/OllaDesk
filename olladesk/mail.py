@@ -308,24 +308,41 @@ def attachment_parts(msg) -> list[tuple[object, str]]:
 
 
 _PRICE = re.compile(r"(?<![\d.,])\d[\d.,'’\u00a0\u202f ]{0,14}[.,]\d{2}(?![\d.,]*\d)")
-MAX_ONLY_HTML = 40           # righe con un importo prese dall'HTML
+MAX_ONLY_HTML = 120          # righe prese dall'HTML
+MAX_ONLY_HTML_CHARS = 6000
 
 
-def _missing_prices(text: str, alt: str) -> str:
-    """Le righe dell'HTML con un importo che il testo semplice non ha."""
+def _missing_lines(text: str, alt: str) -> str:
+    """Le righe dell'HTML che il testo semplice non ha: quelle con un importo,
+    una data o un codice nuovi, e quelle con più della metà delle parole nuove.
+    Si guardano le parole e non le righe, che nelle due versioni vanno a capo in
+    punti diversi. Se sono troppe gli importi hanno la precedenza."""
     def prices(s: str) -> set[str]:
         return {re.sub(r"\D", "", m) for m in _PRICE.findall(s)}
-    have, out, last = prices(text), [], ""
-    for line in alt.splitlines():
+    def words(s: str) -> list[str]:
+        return [w for w in re.findall(r"[^\W_]+", _LINK.sub(" ", s).casefold()) if len(w) > 2 or w.isdigit()]
+    have, known = prices(text), set(words(text))
+    lines = [x for x in alt.splitlines() if x.strip()]
+    first: dict[int, None] = {}           # con un importo, e il titolo della cella prima
+    others: list[int] = []
+    for n, line in enumerate(lines):
         if prices(line) - have:
-            # il titolo di una cella può stare nella riga prima
-            if not re.search(r"[^\W\d_]{4}", line) and last and last not in out:
-                out.append(last)
-            out.append(line)
-            if len(out) >= MAX_ONLY_HTML:
-                break
-        last = line if line.strip() else last
-    return "\n".join(out)
+            if n and not re.search(r"[^\W\d_]{4}", line):
+                first[n - 1] = None
+            first[n] = None
+            continue
+        mine = words(line)
+        new = [w for w in mine if w not in known]
+        if any(any(c.isdigit() for c in w) for w in new) or len(new) * 2 > len(mine):
+            others.append(n)
+            known.update(new)             # la stessa riga ripetuta vale una volta
+    keep, size = set(), 0
+    for n in [*first, *others]:
+        size += len(lines[n]) + 1
+        if len(keep) >= MAX_ONLY_HTML or size > MAX_ONLY_HTML_CHARS:
+            break
+        keep.add(n)
+    return "\n".join(lines[n] for n in sorted(keep))
 
 
 def body_text(msg) -> tuple[str, list[str]]:
@@ -334,8 +351,8 @@ def body_text(msg) -> tuple[str, list[str]]:
     Si preferisce il testo semplice; l'HTML convertito quando il testo è
     vuoto o molto più povero: molte mail commerciali hanno come parte di
     testo solo «apri la versione HTML» (visto nel prototipo). Se il testo è
-    lungo ma l'importo sta solo nell'HTML, le sue righe si aggiungono in fondo
-    (revisione della 0.12).
+    lungo ma importi, date o altre righe stanno solo nell'HTML, si aggiungono in
+    fondo (revisione della 0.12).
     """
     plain: list[str] = []
     rich: list[str] = []
@@ -356,7 +373,7 @@ def body_text(msg) -> tuple[str, list[str]]:
         alt = html_to_text("\n".join(rich))
         if len(text) < 200 and len(alt) > 2 * len(text):
             text = alt
-        elif extra := _missing_prices(text, alt):
+        elif extra := _missing_lines(text, alt):
             text += "\n\n" + _("[Solo nella versione HTML della mail:]") + "\n" + extra
     return clean(text).strip(), attachments
 

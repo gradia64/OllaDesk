@@ -55,15 +55,16 @@ _RULES = [
     re.compile(r"\b(?:https?://|www\.)\S+", re.I),
     re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
     # IBAN, anche a gruppi di quattro
-    re.compile(r"\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){2,7}(?:[ \u00a0]?[A-Z0-9]{1,3})?\b"),
-    re.compile(r"\b[a-z]{2}[ \u00a0]?\d{2}(?:[ \u00a0]?[a-z0-9]){11,30}\b(?<=\d)", re.I),
+    re.compile(r"\b[A-Z]{2}\d{2}(?:[ \u00a0]{0,2}[A-Z0-9]{4}){2,7}(?:[ \u00a0]{0,2}[A-Z0-9]{1,3})?\b"),
+    re.compile(r"\b[a-z]{2}[ \u00a0]?\d{2}(?:[ \u00a0]{0,2}[a-z0-9]){11,30}\b(?<=\d)", re.I),
     re.compile(r"\b[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]\b", re.I),     # codice fiscale
     # percorsi e nomi di file, anche con gli spazi: fra virgolette, fra due
     # barre, o parole con la maiuscola e numeri prima dell'estensione
     re.compile(r"\b[A-Za-z]:\\(?:[^\\\n]{1,80}\\)*\S*"),
     re.compile(rf"[«\"“'‘`][^«»\"“”`\n]{{1,200}}\.(?:{_FILES})[»\"”'’`]", re.I),
     re.compile(rf"(?<![\w/])~?/?[^\s/]+/(?:[^/\n]{{1,80}}/)*[^/\n]{{0,80}}?\.(?:{_FILES})\b", re.I),
-    re.compile(r"(?<![\w/])~?/(?:[^\s/][^/\n]{0,80}/)*[^\s/]+/?"),
+    # «/home/anna/Fatture 2026/Rossi Mario»: dopo lo spazio continuano maiuscole e numeri
+    re.compile(r"(?<![\w/])~?/(?:[^\s/][^/\n]{0,80}/)*[^\s/]+(?:(?<![.,;:!?/])[ \u00a0][A-Z0-9][^\s/]*)*/?"),
     re.compile(rf"(?:(?-i:\b[A-Z0-9][\w()\-]*)[ \u00a0])*(?<![\w()\-.])[\w()\-.]+\.(?:{_FILES})\b", re.I),
     re.compile(rf"(?<![\w.-])(?:[a-z0-9][a-z0-9-]{{0,62}}\.){{1,6}}(?:(?:{_TLDS})\b(?:[/:?#]\S*)?|[a-z]{{2,}}/\S+)", re.I),
 ]

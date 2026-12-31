@@ -107,6 +107,12 @@ def home_currency() -> str:
     return "$" if m[1] in _DOLLARS else {"GB": "£", "CH": "CHF", "LI": "CHF"}.get(m[1], "?")
 
 
+# un importo accanto alla sua valuta in una nota, anche «1'234,50 CHF» e «1 234,50 CHF»
+_AMOUNT_IN = r"\d(?:[\d.,'’]|[ \u00a0\u202f](?=\d{3}(?!\d)))*"
+_PRICED = re.compile(rf"(?<!\d)({_AMOUNT_IN})\s?(?:[€$£]|(?:eur|euro|usd|gbp|chf)\b)|"
+                     rf"(?:[€$£]|\b(?:eur|euro|usd|gbp|chf))\s?({_AMOUNT_IN})", re.I)
+
+
 def _stated(value, others, note: str = "") -> str:
     """La valuta che per un numero dicono le altre celle: una colonna «Valuta»,
     o le note («Valuta: USD»). «25 USD, addebitati 23,10 €» e «importo
@@ -115,9 +121,8 @@ def _stated(value, others, note: str = "") -> str:
         if isinstance(x, str) and (cur := _CODES.get(x.strip().casefold())):
             return cur
     cur = currency(note)
-    near = [a or b for a, b in re.findall(r"(\d[\d.,]*)\s?(?:[€$£]|(?:eur|euro|usd|gbp|chf)\b)|"
-                                          r"(?:[€$£]|\b(?:eur|euro|usd|gbp|chf))\s?(\d[\d.,]*)", note, re.I)]
-    if cur and all((n := number(x.rstrip(".,"))) is not None and _close(n, value) for x in near):
+    near = [a or b for a, b in _PRICED.findall(note)]
+    if cur and all((n := number(x.rstrip(".,'’").replace("’", "'"))) is not None and _close(n, value) for x in near):
         return cur
     return ""
 
@@ -180,10 +185,11 @@ def sheet_totals(sheets: list[dict]) -> list:
 
 
 def _cell_currency(x, title: str, row: list, note: int | None) -> str:
-    """La valuta di un importo in un foglio scritto per intero."""
+    """La valuta di un importo in un foglio scritto per intero. Ciò che dice la
+    riga vale più del titolo della colonna."""
     said = str(row[note]) if note is not None and note < len(row) else ""
-    return getattr(x, "currency", "") or currency(x if isinstance(x, str) else "") or currency(title) \
-        or _stated(number(x), row, said)
+    return getattr(x, "currency", "") or currency(x if isinstance(x, str) else "") \
+        or _stated(number(x), row, said) or currency(title)
 
 
 # «1.234»: migliaia o tre decimali?
@@ -651,11 +657,12 @@ class _Book:
             return str(same)
         code = b'#,##0.00#\\ &quot;' + "".join(f"&#{ord(x)};" for x in cur).encode() + b"&quot;"
         fmt = re.search(rb'<(?:\w+:)?numFmt\b[^>]*\bnumFmtId="(\d+)"[^>]*\bformatCode="' + re.escape(code) + b'"', data)
-        fid = int(fmt[1]) if fmt else max([163, *map(int, re.findall(rb'\bnumFmtId="(\d+)"', data))]) + 1
+        fid = int(fmt[1]) if fmt else max([163, *map(int, re.findall(rb'\bnumFmtId\s*=\s*["\'](\d+)["\']', data))]) + 1
         new = re.sub(rb"^(<(?:\w+:)?xf)", rb'\g<1> numFmtId="%d" applyNumberFormat="1"' % fid, look(xfs[n]))
 
         def more(m) -> bytes:
-            return re.sub(rb'\bcount="\d+"', lambda c: b'count="%d"' % (int(re.search(rb"\d+", c[0])[0]) + 1), m[0])
+            return re.sub(rb'\bcount\s*=\s*["\']\d+["\']',
+                          lambda c: b'count="%d"' % (int(re.search(rb"\d+", c[0])[0]) + 1), m[0])
         head = re.sub(rb"^<[^>]*>", more, box[0], count=1)
         end = head.rindex(b"</")
         data = data[:box.start()] + head[:end] + new + head[end:] + data[box.end():]
@@ -906,6 +913,8 @@ def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str
             t.mark(row, payments.doubt_note(v, t.summary(old)))
             out.pay_doubts.append(f"{t.summary(row)}  ≈  {t.summary(old)}")
         elif pays is not None and pays.note:
+            if pays.kind == "currency":
+                out.pay_doubts.append(f"{t.summary(row)}  ≈  {pays.note}")
             t.mark(row, pays.note)
         keep.append(row)
         if not again or add_doubles:     # un doppione che resta fuori non riceve un pagamento
@@ -975,6 +984,8 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
                 continue
             if v is None or not v.line:
                 if v is not None and v.note:
+                    if v.kind == "currency":
+                        out.pay_doubts.append(f"{show(row)}  ≈  {v.note}")
                     mark(row, v.note)
                 continue
             old = v.line.source
@@ -1034,12 +1045,12 @@ def _shown(x) -> str:
     return f"{x:.2f} {x.currency}" if isinstance(x, spreadsheet.Money) else str(x)
 
 
-def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
+def check_sheets(sheets: list[dict], known: Callable[..., bool],
                  verify: Callable[[list[dict]], list[set]], note: bool) -> list[str]:
     """Come `verify` in `edit`, per i fogli scritti per intero (`spreadsheet.normalize`,
     con l'intestazione): si cambiano sul posto. Si guardano solo le righe con una data
     e un importo: le altre sono totali e riepiloghi, che nelle mail non stanno.
-    `known(importi, date)`: la riga c'era già."""
+    `known(importi, date, valute)`: la riga c'era già."""
     rows, facts = [], []
     for sh in sheets:
         titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
@@ -1052,14 +1063,14 @@ def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
             amounts = {c: (titles[c], vs[0]) for c, vs in read.items()}
             dates = {c: (t, d) for c, (t, x) in cells if not due_title(t) and c not in amounts
                      and (d := _days(x))}
+            units = {c: _cell_currency(row[c], titles[c], row, note_col) or home_currency() for c in read}
             if amounts and dates and not known([number(row[c]) for c in amounts],
-                                               [d for _t, d in dates.values()]):
+                                               [d for _t, d in dates.values()], [units[c] for c in amounts]):
                 rows.append((titles, row))
                 facts.append({"row": " | ".join(_shown(x) for x in row if x != "")[:200],
                               "key": _norm(row[0]), "amounts": amounts, "dates": dates, "only": None,
                               "vague": {c: vs for c, vs in read.items() if len(vs) > 1},
-                              "units": {c: _cell_currency(row[c], titles[c], row, note_col) or home_currency()
-                                        for c in read}})
+                              "units": units})
     out = []
     for (titles, row), f, bad in zip(rows, facts, verify(facts) if facts else [], strict=True):
         if not bad:
@@ -1136,15 +1147,16 @@ class _Table:
         cell, own = row.cells.get(col), ""
         style = cell.style if cell is not None else row.styles.get(col, "")
         if isinstance(row.new[col], str) if col in row.new else cell is not None and cell.kind != "n":
-            return "" if currency(row.text(col)) else currency(self.titles.get(col, "")) or self._said(row, col)
+            return "" if currency(row.text(col)) else self._said(row, col) or currency(self.titles.get(col, ""))
         if col in row.new:
             own = row.units.get(col, "")
         elif cell is None or not cell.text:
             return ""
         if not own and style.isdigit() and int(style) < len(self.currencies):
             own = self.currencies[int(style)]
-        return own or (currency(self.titles.get(col, "")) if own_only else self.currency.get(col, "")) \
-            or self._said(row, col)
+        # «Valuta: USD» sotto il titolo «Importo (EUR)»: vale la riga
+        return own or self._said(row, col) \
+            or (currency(self.titles.get(col, "")) if own_only else self.currency.get(col, ""))
 
     def keep_units(self, book: _Book) -> None:
         """La valuta scritta dal modello («5,00 €» tra numeri che non la dicono)
@@ -1381,13 +1393,13 @@ class _Table:
         def money(r: _Row) -> list[tuple[int, str]]:
             return [(round(x * 100), self._currency_of(r, c))
                     for c in self.amounts if (v := r.number(c)) is not None for x in self._read(r, c, v)]
-        amounts = money(row)
+        amounts, home = money(row), home_currency()
         days = {d for c in self.dates for d in _days(row.text(c))}
         for r in self.rows():
             if all(self._same(r, c, row.new.get(c, ""), self._unit(row, c)) for c in self.titles):
                 return r
-            # 25 € e 25 USD non sono lo stesso importo
-            if any(n == m and (not a or not b or a == b) for n, a in amounts for m, b in money(r)) \
+            # 25 € e 25 USD non sono lo stesso importo; senza valuta sono euro, o ciò che si usa qui
+            if any(n == m and (a or home) == (b or home) for n, a in amounts for m, b in money(r)) \
                     and days & {d for c in self.dates for d in _days(r.text(c))}:
                 return r
         return None

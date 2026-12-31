@@ -37,13 +37,21 @@ READ_SECONDS = 10       # per leggere un allegato salvato
 # mail non è finita
 _ROWS = re.compile(r"\.(?:xlsx|xlsm|ods|csv)\b|\bfoglio?\b|tabell|spreadsheet|\bsheet|hoja|feuille|"
                    r"riepilog|\belenc|\bindice\b|\bregistr|\bexcel\b|\bcalc\b|\blista\b|\blist\b|\bliste\b|"
-                   r"summary|\bindex\b|\bledger\b|overview|r[eé]capitul|[üu]bersicht|zusammenfass|resumen|"
+                   r"summary|\btables?\b|prospett|\bindex\b|\bledger\b|overview|r[eé]capitul|[üu]bersicht|zusammenfass|resumen|"
                    r"tableau|\brig(?:a|he)\b|\brows?\b|zeile|\bfilas?\b|\blignes?\b", re.I)
 # «salva le fatture» parla di allegati quanto «salva gli allegati»; «salva le bozze» no
 _FILES = re.compile(r"allegat|attachment|anh[aä]ng|adjunt|pi[eè]ces?\s+jointe|\bpdf\b|"
                     r"(?:\bsalv|\bscaric|\barchivi|\bsav(?:e|ing)\b|\bdownload|\bspeicher|\bherunterlad|"
                     r"\bguard[ae]|\bdescarg|\benregistr|\bt[eé]l[eé]charg|\bsauvegard)"
                     r"(?!\w*\s+(?:\w+\s+){0,2}(?:bozz|draft|entw|borrador|brouillon))", re.I)
+
+# la richiesta riguarda dei documenti di spesa: comunque sia scritta, la bozza da
+# sola non basta («metti le fatture in un report e prepara le bozze», DeepSeek
+# sulla 0.12). «Le mail ricevute ieri» non sono ricevute
+_DOCS = re.compile(r"fattur|bollett|scontrin|\bspes[ae]\b|(?<!mail )(?<!posta )(?<!messaggi )\bricevut[ae]\b|"
+                   r"invoice|receipt|\bbills?\b|expense|\bcosts?\b|rechnung|quittung|\bbelege?n?\b|\bausgaben\b|"
+                   r"factur|(?<!mail )(?<!mails )(?<!message )(?<!messages )\bre[çc]us?\b|d[ée]pense|"
+                   r"\brecibos?\b|\bgastos?\b", re.I)
 
 
 def _path(task_id: str) -> Path:
@@ -114,6 +122,7 @@ class Ledger:
         self.task_id, self.run = task_id, run
         self.wants_rows = writes and bool(_ROWS.search(prompt))
         self.wants_files = writes and bool(_FILES.search(prompt))
+        self.wants_docs = writes and bool(_DOCS.search(prompt))
         self.hide = hide                    # le mail già trattate non compaiono nelle ricerche
         self.box = ""                       # indirizzo della casella
         self.roots: dict[str, Path] = {}    # cartelle condivise: nome → percorso
@@ -341,11 +350,11 @@ class Ledger:
                 for d in row[2] if doc is None or doc.has_date({d})}
 
     def _mine(self, where: tuple[str, str], row) -> bool:
-        """La riga ha importo e data di questa mail, e non dice di essere di un'altra."""
+        """La riga ha importo, valuta e data di questa mail, e non dice di essere di un'altra."""
         uids, cents, days, _line = row
         doc = self._docs.get(where)
         return doc is not None and (not uids or where[1] in uids) and doc.has_date(days) \
-            and any(doc.has_amount(c / 100) for c in cents)
+            and any(doc.has_amount(c / 100, mail_jobs.row_currency(_line, c)) for c in cents)
 
     def _outcome(self, where: tuple[str, str], mail: dict, clean: bool) -> tuple[str, str, list, list]:
         """(stato o "", motivo, file, fogli) di una mail vista."""
@@ -364,7 +373,7 @@ class Ledger:
         rows_ok = bool(sheets) or (clean and not wants_rows)
         # anche in un'esecuzione prima, rimasta a metà: qui non si rifà
         acted = self.has_draft(where) or where in self._events or bool(self._before(where).get("events"))
-        ok = files_ok and rows_ok and bool(files or sheets or (acted and clean))
+        ok = files_ok and rows_ok and bool(files or sheets or (acted and clean and not self.wants_docs))
         return DONE if ok else "", "", list(files.values()), sheets
 
     def commit(self, clean: bool) -> dict[str, int]:

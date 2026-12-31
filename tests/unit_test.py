@@ -12578,6 +12578,137 @@ def test_sheet_currency_and_source_readings():
     assert mail_jobs._cell_cents("1,250 €") == {125000, 125} and mail_jobs._cell_cents("59,31 €") == {5931}
 
 
+def test_final_review_012():
+    """Ultima revisione della 0.12: valute in tutti i confronti, bozza che non chiude una
+    fattura, righe solo nell'HTML, formule con il meno nei CSV, percorsi e IBAN con spazi."""
+    from email.message import EmailMessage
+
+    from olladesk import (
+        file_tools, mail, mail_jobs, office, payments, sheet_edit, spreadsheet, task_mails, telegram, tools, write_tools,
+    )
+    from olladesk.task_writes import TaskWrites
+    day, head = "2026-12-20", ["Data", "Fornitore", "Importo", "Note"]
+
+    def run(name, args, rows=(), mails=(), pays=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "x.xlsx"
+            if rows:
+                f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": rows}]))
+            rules = TaskWrites(unsure="blank" if mails else "off")
+            for n, m in enumerate(mails, 1):
+                rules.rows.saw_mail("INBOX", str(n), m)
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", Path(tmp), True)], rules.ask, write_tools.WriteJournal(),
+                task=rules, payments=pays))
+            _out, err = tools.run_call(reg, {"name": name, "arguments": {"path": "doc/x.xlsx", **args}})
+            return err, office.office_text(f, 9999)[0].splitlines()[2:] if f.exists() else [], rules
+
+    def write(rows, titles=head, old=(), **k):
+        return run("write_spreadsheet", {"sheets": [{"name": "A", "rows": [titles, *map(list, rows)]}]},
+                   rows=[titles, *map(list, old)] if old else (), **k)
+
+    def add(old, new, titles=head, **k):
+        return run("edit_spreadsheet", {"add": [dict(zip(titles, new, strict=False))]},
+                   rows=[titles, *map(list, old)], **k)
+
+    # 1: ricevuta PayPal in dollari trascritta in euro, e il contrario
+    for shown, wrote, invoice, joined in (("25,00 USD", "25,00 €", "25,00 €", False), ("25,00 €", "25,00 USD", "25,00 USD", False),
+                                          ("25,00 €", "25,00 €", "25,00 €", True)):
+        for how in ("add", "write"):
+            pays = payments.Payments()
+            pays.mail("INBOX", {"uid": "8", "date": day + " 09:00", "from": "Delta <a@delta.example>",
+                                "subject": "Fattura", "text": f"Fattura del {day}, totale {invoice}"})
+            pays.mail("INBOX", {"uid": "9", "date": "2026-12-21 10:00", "from": "PayPal <service@paypal.it>",
+                                "subject": "Ricevuta", "text": f"Hai pagato {shown} a Delta il {day}"})
+            one, two = [day, "Delta", invoice, ""], ["2026-12-21", "PayPal", wrote, ""]
+            err, body, rules = add([one], two, pays=pays) if how == "add" else write([one, two], pays=pays)
+            assert not err and len(body) == (1 if joined else 2), (shown, wrote, how, body)
+            assert bool(pays.settled) == joined and bool(rules.pay_doubts) != joined, (shown, how)
+            if not joined:
+                assert "la ricevuta è in " + ("USD" if "USD" in shown else "EUR") in body[1], body
+
+    # 2: la riga vale più del titolo, e le migliaia con apostrofo o spazio
+    euros = ["Data", "Fornitore", "Importo (EUR)", "Note"]
+    for note in ("Totale 1'234,50 CHF", "Totale 1’234,50 CHF", "Totale 1 234,50 CHF", "CHF 1.234,50", "Totale 1\u202f234,50 CHF"):
+        for titles in (head, euros):
+            _e, body, rules = write([[day, "Uno", 1234.5, note], [day, "Due", 100, ""]], titles)
+            assert "\t1234,50 CHF\t" in body[0] and "1234,50 CHF" in rules.totals["doc/x.xlsx"], (note, rules.totals)
+    assert not sheet_edit._stated(23.1, [], "ordine 12 del 2026, 25 USD")
+    rules = add([["2026-12-19", "Uno", 25, "Valuta: USD"]], [day, "Due", 10, ""], euros)[2]
+    assert rules.totals == {"doc/x.xlsx": "Importo (EUR) 10,00 € · 25,00 USD"}, rules.totals
+
+    # 3: un numero senza valuta non è 25 USD; riscrivendo il foglio i dollari si controllano
+    for old, new, n in ((25, "25,00 USD", 2), ("25,00 USD", 25, 2), (25, "25,00 €", 1), ("25,00 €", 25, 1)):
+        assert len(add([[day, "Altro", old, ""]], [day, "Delta", new, ""])[1]) == n, (old, new)
+    seen = [f"Fattura Due del {day}, totale 25,00 €"]
+    one, two = [day, "Uno", "25,00 €", ""], [day, "Due", "25,00 USD", ""]
+    assert write([one, two], old=[one], mails=seen)[0] and add([one], two, mails=seen)[0]
+    # le righe che c'erano non si ricontrollano
+    for old in (one, two, [day, "Tre", 25, "Valuta: USD"]):
+        err, body, _r = write([old], old=[old], mails=["Altro del 2026-11-01, 3,00 €"])
+        assert not err and len(body) == 1, (old, body)
+
+    # 4: la riga in dollari non è della mail in euro
+    assert mail_jobs.row_currency("due\t2026-12-20\t25\tvaluta: usd", 2500) == "$"
+    tid = "abcdef012378"
+
+    def ledger(prompt, cell="", text="25,00 €", drafted=False, saved=False):
+        task_mails.clear(tid)
+        led = task_mails.Ledger(tid, 1.0, prompt)
+        led.box = "a@x"
+        led.listed("INBOX", {"uid": "1", "from": "Luce <a@luce.example>", "date": day + " 10:00", "subject": "Fattura",
+                             "snippet": "s", "attachments": ["f.pdf"] if saved else []}, "9")
+        led.saw("INBOX", "1", f"Fattura del {day}, totale {text}")
+        if drafted:
+            led.drafted(("INBOX", "1"))
+        if saved:
+            led.saved("INBOX", "1", "f.pdf", "doc/f.pdf")
+        if cell:
+            led.sheet("doc/spese.xlsx", f"Fornitore\tData\tImporto\nLuce\t{day}\t{cell}\n")
+        led.commit(True)
+        return task_mails.counts(tid)[0]
+    for cell, text, n in (("25,00 USD", "25,00 €", 0), ("25,00 €", "25,00 €", 1), ("25", "25,00 €", 1),
+                          ("25", "25,00 USD", 1), ("25,00 USD", "$25.00", 1), ("25\tUSD", "25,00 €", 0)):
+        assert ledger("aggiungi una riga in spese.xlsx", cell, text) == n, (cell, text)
+
+    # 5: con parole qualsiasi, la bozza da sola non chiude una fattura
+    for prompt in ("Prepara un prospetto delle fatture e le bozze di risposta", "salva le bozze e le fatture",
+                   "Metti le fatture in un report e prepara le bozze", "list my receipts and prepare drafts",
+                   "Write the invoices into the costs table and prepare drafts"):
+        assert ledger(prompt, drafted=True) == 0, prompt
+    assert ledger("Metti le fatture in un report e prepara le bozze", drafted=True, saved=True) == 1
+    for prompt in ("prepara le bozze per le mail ricevute ieri", "prepara le bozze di risposta", "réponds aux messages reçus"):
+        assert ledger(prompt, drafted=True) == 1, prompt
+
+    # 6: data, indirizzo e codice solo nell'HTML; una copia andata a capo altrove non si ripete
+    def body_of(plain, page):
+        m = EmailMessage()
+        m.set_content(plain)
+        m.add_alternative(page, subtype="html")
+        return mail.body_text(m)[0]
+    plain = "Grazie per aver scelto il nostro negozio, il tuo ordine è stato confermato e parte domani. " * 4
+    got = body_of(plain, "<p>Ordine 123 del 20/12/2026</p><p>Consegna: Via delle Rose 10, Milano</p>"
+                         "<p>Codice cliente ABC-99887</p><p>Totale 25,00 €</p>")
+    assert all(x in got for x in ("20/12/2026", "Via delle Rose 10", "ABC-99887", "25,00 €")), got
+    same = plain + "Ordine 123 del 20/12/2026, totale 25,00 €, vedi https://shop.example/a?id=1"
+    got = body_of(same, "<p>" + same.replace("negozio, ", "negozio,<br>").replace("https://shop.example/a?id=1", "") + "</p>")
+    assert "HTML" not in got, got
+    got = body_of(plain, "".join(f"<p>Riga nuova numero {n} con parole{n} diverse{n}</p>" for n in range(900))
+                  + "<p>Totale 25,00 €</p>")
+    assert "Totale 25,00 €" in got and len(got) < len(plain) + mail.MAX_ONLY_HTML_CHARS + 200, len(got)
+
+    # 7: Excel legge come formula anche ciò che comincia con il meno
+    for cell, n in (("-2+3+cmd|'/c calc'!A1", 1), ('"-2+HYPERLINK(""http://x.example"")"', 1), ("-12,50", 0), ("- vedi [nota]", 0)):
+        text, held = spreadsheet.hold_csv("a;b\n", f"a;{cell}\n")
+        assert held == n and ("'-" in text) == bool(n), (cell, text)
+
+    # Telegram: percorsi e IBAN con spazi
+    for text, want in (("in /home/tizio/Fatture 2026/Rossi Mario dentro", "in […] dentro"),
+                       ("in /home/tizio/Fatture. Ho finito", None), ("bonifico IT60  X054 2811 1010 0000 0123 456", "bonifico […]")):
+        got = telegram.mask(text)
+        assert "tizio" not in got and (got == want if want else "Ho finito" in got), got
+
+
 def test_foreign_expenses_and_totals():
     """25 USD non sono 25 €: restano scritti, si cercano con la loro valuta e hanno un totale loro."""
     from unittest import mock

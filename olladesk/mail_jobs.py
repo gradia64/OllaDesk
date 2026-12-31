@@ -224,6 +224,18 @@ def _cell_cents(text: str) -> set[int]:
     return out
 
 
+def row_currency(line: str, value: int) -> str:
+    """La valuta che una riga di `Sheet` scrive per quei centesimi; "" se mostra
+    solo il numero: il formato della cella nel testo non si vede."""
+    cells = [c.strip() for c in line.split("\t")]
+    for n, x in enumerate(cells):
+        if value in _cell_cents(x) and not sheet_edit._days(x):
+            rest = [c for i, c in enumerate(cells) if i != n]
+            return sheet_edit.currency(x) or next(
+                (cur for c in rest if (cur := sheet_edit._stated(value / 100, [c], c))), "")
+    return ""
+
+
 class Sheet:
     """Un foglio scritto durante il lavoro, per cercarvi i documenti trovati."""
 
