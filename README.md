@@ -99,8 +99,9 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   the names of attachments and images are kept. It all happens on the PC, without a model.
 - **Scheduled tasks** ("Tasks" in the sidebar, Ctrl+T): a request that starts by itself
   once, every day, on certain days of the week or month, or every few hours, with the model,
-  folders, mailbox, calendar and web search chosen for it. It can only read, and the answers
-  are collected in its own chat. OllaDesk must be open, even just in the tray; a missed run
+  folders, mailbox, calendar and web search chosen for it. It can only read. If you choose a
+  period (previous month, last days, since the last successful run) OllaDesk computes the dates, and
+  mail searches do not go beyond them. The answers are collected in its own chat. OllaDesk must be open, even just in the tray; a missed run
   is made up for only once. At the end a notification says how it went, without the model's
   answer, and clicking it opens the chat. If you choose so, a Telegram bot of yours also
   sends a short report written by the model: amounts, e-mail addresses, IBANs, long numbers, links

@@ -772,6 +772,13 @@ def test_chat_id_never_leaves_chats_dir():
         assert [e["id"] for e in config.load_chats()] == ["a"]
 
 
+def _utc_here(text: str) -> str:
+    """Un'ora UTC come la mostra OllaDesk: nel fuso del PC."""
+    import datetime
+    d = datetime.datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc)
+    return d.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
 def _isolated_config():
     """Context manager: XDG_CONFIG_HOME in una cartella temporanea nuova."""
     import contextlib
@@ -6987,7 +6994,7 @@ def test_mail_save_draft_confirmed():
         # la mail a cui risponde, citata in fondo (la prende OllaDesk, non il modello)
         body = back.get_content().replace("\r\n", "\n")
         assert body.index("Ci sarò!") < body.index("> Sabato 19 alle 20:30 a Torino, città bella.")
-        assert "\nIl 2026-12-14 10:00, Marco <marco@example.org> ha scritto:\n> Sabato" in body, body
+        assert f"\nIl {_utc_here('2026-12-14 10:00')}, Marco <marco@example.org> ha scritto:\n> Sabato" in body, body
         assert "> Sabato 19 alle 20:30" in ch.diff and "ha scritto:" in ch.diff   # anche nella scheda
         assert "\\Seen" not in srv.messages[0].flags              # la mail resta com'era
 
@@ -9661,7 +9668,7 @@ def test_calendar_event_from_mail():
         out, err = add(title="Cena", start="2026-12-19 20:30", note="Torino", mail_uid="1001")
         assert not err, out
         assert asked[-1].diff.endswith(
-            "\n\nTorino\n\nDalla mail «Cena di Natale» di Marco <marco@example.org>, 2026-12-14 10:00"), asked[-1].diff
+            "\n\nTorino\n\nDalla mail «Cena di Natale» di Marco <marco@example.org>, " + _utc_here("2026-12-14 10:00")), asked[-1].diff
         assert "Dalla mail «Cena di Natale»" in "".join(srv.files.values()).replace("\r\n ", "")
         out, err = add(title="Senza nota", start="2026-12-19", mail_uid=1001)
         assert not err and "\n\nDalla mail" in asked[-1].diff
@@ -10878,7 +10885,8 @@ def test_task_dialog():
     with tempfile.TemporaryDirectory() as tmp:
         full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
-                    web=True, check_queries=False, notify=False, telegram=True)
+                    web=True, check_queries=False, notify=False, telegram=True,
+                    period={"kind": "days", "days": 30})
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -11215,6 +11223,123 @@ def test_settings_telegram_page():
         telegram.SendWorker = worker
         for n, f in old.items():
             setattr(secrets_store, n, f)
+
+
+def test_schedule_period():
+    """F6: le date del periodo le calcola OllaDesk, dall'orario previsto."""
+    import datetime
+    from zoneinfo import ZoneInfo
+
+    from olladesk import schedule, task_text
+    rome = ZoneInfo("Europe/Rome")
+
+    def at(*a):
+        return datetime.datetime(*a, tzinfo=rome).timestamp()
+
+    def dates(period, planned, **task):
+        r = schedule.period_range({"period": schedule.clean_period(period), **task}, planned, rome)
+        return r and (r["since"], r["before"])
+    month = {"kind": "month"}
+    assert dates(month, at(2027, 1, 1, 0, 0)) == ("2026-12-01", "2027-01-01")
+    assert dates(month, at(2027, 3, 31, 23, 59)) == ("2027-02-01", "2027-03-01")
+    assert dates({"kind": "days", "days": 7}, at(2027, 1, 3, 8, 0)) == ("2026-12-27", "")
+    assert dates({"kind": "days", "days": 1}, at(2027, 3, 29, 0, 30)) == ("2027-03-28", "")
+    daily, weekly = {"kind": "daily", "time": "08:00"}, {"kind": "weekly", "days": [0], "time": "08:00"}
+    last = {"kind": "last"}
+    now = at(2027, 1, 11, 8, 0)
+    assert dates(last, now, when=daily, last_ok=at(2027, 1, 8, 8, 1)) == ("2027-01-08", "")
+    # mai riuscita, o un orologio che era avanti: la distanza tra due orari
+    assert dates(last, now, when=daily, last_ok=0) == ("2027-01-10", "")
+    assert dates(last, now, when=weekly, last_ok=0) == ("2027-01-04", "")
+    assert dates(last, now, when=daily, last_ok=at(2030, 1, 1, 0, 0)) == ("2027-01-10", "")
+    assert dates(last, now, when={"kind": "once", "date": "2027-01-11", "time": "08:00"}) == \
+        ("2027-01-10", "")
+    for bad in (None, {}, {"kind": "anno"}, {"kind": "days"}, {"kind": "days", "days": 0},
+                {"kind": "days", "days": True}, {"kind": "days", "days": 999}, "month"):
+        assert schedule.clean_period(bad) is None and dates(bad, now) is None, bad
+    # un'attività di prima: l'ultima riuscita è nel suo esito
+    old = schedule.new_task("a", "b", daily, 1.0, model="m")
+    old.pop("last_ok")
+    old["result"] = {"outcome": "done", "started": 50.0}
+    assert schedule.clean_task(old)["last_ok"] == 50.0
+    assert schedule.clean_task({**old, "result": {"outcome": "failed", "started": 50.0}})["last_ok"] == 0
+    assert task_text.period_text({"since": "2026-12-01", "before": "2027-01-01"}) == \
+        "dal 2026-12-01 al 2026-12-31 compresi"
+    assert "Periodo: dal 2026-12-27 in poi." in task_text.details(
+        {"outcome": "done", "started": now, "ended": now, "period": {"since": "2026-12-27", "before": ""}}, now)
+
+
+def test_mail_period_is_a_hard_limit():
+    """F6: il modello può restringere il periodo dell'attività, mai allargarlo."""
+    import datetime
+    srv = _mail_server()
+    _reg, box, call = _mail_tools(srv)
+    box.window = (datetime.date(2026, 12, 14), datetime.date(2026, 12, 16))
+    try:
+        for args in ({}, {"since": "2020-01-01", "before": "2030-01-01"},
+                     {"query": "since:2020-01-01"}, {"query": "after:2020/01/01 OR cena"}):
+            out, err = call("search_mail", **args)
+            assert not err and "from 2026-12-14 to 2026-12-15:" in out, out
+            assert "SINCE 14-Dec-2026 BEFORE 16-Dec-2026" in srv.commands[-1] or any(
+                "SINCE 14-Dec-2026 BEFORE 16-Dec-2026" in c for c in srv.commands[-6:]), srv.commands[-6:]
+        call("search_mail", since="2026-12-15")
+        assert any("SINCE 15-Dec-2026 BEFORE 16-Dec-2026" in c for c in srv.commands[-6:])
+        # «prima dell'ultimo giorno» di solito vuol dire «compreso»
+        call("search_mail", before="2026-12-15")
+        assert "SINCE 14-Dec-2026 BEFORE 16-Dec-2026" in "".join(srv.commands[-6:])
+        box.window = (datetime.date(2026, 12, 14), None)
+        n = len(srv.commands)
+        call("search_mail", before=datetime.date.today().isoformat())
+        assert "BEFORE" not in "".join(srv.commands[n:])
+        box.window = (datetime.date(2026, 12, 14), datetime.date(2026, 12, 16))
+        out, _err = call("search_mail", before="2026-01-01")
+        assert "No messages found" in out and "do not widen it" in out, out
+        out, err = call("start_mail_job", query="", before="2026-01-01", task="x")
+        assert err and "searched only the period" in out, out
+        box.window = (None, None)
+        out, _err = call("search_mail")
+        assert "searched only" not in out
+    finally:
+        box.close()
+        srv.close()
+
+
+def test_task_dialog_period():
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk.widgets.task_dialog import TaskDialog
+    _app = QApplication.instance() or QApplication([])
+    d = TaskDialog({"name": "a", "prompt": "b", "model": "m"}, ["m"], [], False)
+    assert d.fields()["period"] is None and d.period_label.isHidden() and d.period_days.isHidden()
+    d.period.setCurrentIndex(d.period.findData("days"))
+    assert d.fields()["period"] == {"kind": "days", "days": 7} and not d.period_days.isHidden()
+    d.period.setCurrentIndex(d.period.findData("last"))
+    assert "Finché non riesce" in d.period_label.text() and d.fields()["period"] == {"kind": "last"}
+    d.period.setCurrentIndex(d.period.findData("month"))
+    assert "compresi" in d.period_label.text() and d.period_days.isHidden()
+
+
+def test_mail_dates_in_local_time():
+    """Le date delle mail sono nel fuso del PC, non in quello del mittente."""
+    import time
+    from email import message_from_string
+
+    from olladesk import mail
+    old = os.environ.get("TZ")
+    try:
+        os.environ["TZ"] = "Europe/Rome"
+        time.tzset()
+        for head, want in (("Wed, 30 Dec 2026 17:11:00 -0800", "2026-12-31 02:11"),
+                           ("Wed, 30 Dec 2026 23:15:00 +0000", "2026-12-31 00:15"),
+                           ("Wed, 30 Dec 2026 23:15:00 -0000", "2026-12-31 00:15"),
+                           ("Wed, 01 Jul 2026 10:00:00 +0200", "2026-07-01 10:00")):
+            assert mail.message_date(message_from_string(f"Date: {head}\n\n")).strftime(
+                "%Y-%m-%d %H:%M") == want, head
+        assert mail.message_date(message_from_string("Date: boh\n\n")) is None
+        assert mail.message_date(message_from_string("Date: Fri, 31 Dec 9999 23:59:59 -0800\n\n"))
+    finally:
+        os.environ.pop("TZ") if old is None else os.environ.update(TZ=old)
+        time.tzset()
 
 if __name__ == "__main__":
     sys.exit(main())

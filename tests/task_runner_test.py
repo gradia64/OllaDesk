@@ -180,6 +180,43 @@ fake.script = [[{"name": "write_file", "arguments": {"path": "Documenti/b.txt", 
                 {"name": "add_event", "arguments": {"title": "x", "start": "2027-01-20"}}]]
 assert runner.run_now(tid) and idle()
 assert os.listdir(docs) == ["a.txt"] and last_result(tid)["errors"] == 2, last_result(tid)
+# il periodo: date calcolate dall'orario previsto, limite vero della ricerca
+from olladesk import mail  # noqa: E402
+
+windows, real_search = [], mail.Mailbox.search
+mail.Mailbox.search = lambda self, **_k: windows.append(self.window) or ("INBOX", [])
+D = datetime.date
+SEARCH = [[{"name": "search_mail", "arguments": {"query": "", "since": "2020-01-01"}}]]
+assert runner.update(tid, period={"kind": "month"})
+fake.script = [list(r) for r in SEARCH]
+assert runner.run_now(tid) and idle()
+assert windows == [(D(2026, 12, 1), D(2027, 1, 1))], windows
+assert last_result(tid)["period"] == {"since": "2026-12-01", "before": "2027-01-01", "from": 0.0}
+sent = fake.payloads[-1]["messages"]
+assert "from 2026-12-01 to 2026-12-31, both included" in sent[0]["content"]
+assert "searched only the period of this task, from 2026-12-01 to 2026-12-31" in sent[-1]["content"]
+# dall'ultima riuscita: conta l'inizio di quella, non delle fallite
+ok = runner.task(tid)["last_ok"]
+assert ok == last_result(tid)["started"]
+assert runner.update(tid, period={"kind": "last"})
+clock[0] += 2 * DAY
+runner.update(tid, model="tolto")
+assert runner.run_now(tid) and idle()
+wait_until(lambda: last_result(tid)["outcome"] == "failed")
+assert last_result(tid)["reason"] == "model" and runner.task(tid)["last_ok"] == ok
+runner.update(tid, model="finto")
+fake.script = [list(r) for r in SEARCH]
+assert runner.run_now(tid) and idle()
+assert windows[-1] == (datetime.datetime.fromtimestamp(ok).date(), None), windows
+assert "The last successful run was on" in fake.payloads[-1]["messages"][0]["content"]
+assert runner.task(tid)["last_ok"] == clock[0]
+# se poi scrive l'utente nella stessa chat, il limite non c'è
+fake.script = [list(r) for r in SEARCH]
+engine.send(cid, "cerca ancora", "finto", mail=True)
+assert idle() and windows[-1] == (None, None), windows
+mail.Mailbox.search = real_search
+clock[0] -= 2 * DAY
+runner.update(tid, period=None)
 # spenti nell'attività: restano spenti anche se la chat li ha accesi
 runner.update(tid, paths=[], mail=False, calendar=False, web=False)
 assert runner.run_now(tid) and idle() and "tools" not in fake.payloads[-1]

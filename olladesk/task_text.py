@@ -47,6 +47,14 @@ def when_text(when: dict | None) -> str:
     return _("ogni {hours} ore").format(hours=when["hours"])
 
 
+def period_text(period: dict) -> str:
+    """Le date di `schedule.period_range` in parole."""
+    if not period["before"]:
+        return _("dal {since} in poi").format(since=period["since"])
+    last = datetime.date.fromisoformat(period["before"]) - datetime.timedelta(days=1)
+    return _("dal {since} al {last} compresi").format(since=period["since"], last=last.isoformat())
+
+
 def outcome(result: dict) -> str:
     """Esito in poche parole, "" se non è mai partita."""
     return {
@@ -109,6 +117,8 @@ def _more(result: dict, now: float) -> list[str]:
         lines.append(reason(result) or result.get("error") or _("Errore non riconosciuto."))
         if result.get("retry"):
             lines.append(_("Nuovo tentativo: {when}.").format(when=moment(result["retry"], now)))
+    if result.get("period"):
+        lines.append(_("Periodo: {dates}.").format(dates=period_text(result["period"])))
     if result.get("missing"):
         lines.append(_("Non trovati: {names}.").format(names=", ".join(result["missing"])))
     if result.get("blocked"):

@@ -162,6 +162,8 @@ HELP_SECTIONS = (
         "volta sola, se lo vuoi.\n"
         "• Per ogni attività scegli modello, cartelle, casella, calendario e ricerca web. Può "
         "soltanto leggere: non scrive file, non salva bozze e non cambia il calendario.\n"
+        "• Con «Periodo» le date le calcola OllaDesk: mese precedente, ultimi giorni o dall'ultima "
+        "esecuzione riuscita. Le ricerche nella posta non ne escono.\n"
         "• Ogni attività ha la sua chat, con tutte le risposte. Se ci scrivi tu, vale come una "
         "conversazione normale.\n"
         "• Quando finisce arriva una notifica con l'esito; il clic "

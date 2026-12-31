@@ -230,6 +230,17 @@ def mail_note(account: Account, name: str = "", can_save: bool = False) -> str:
             + JOB_NOTE + CANNOT_NOTE)
 
 
+def box_window_note(window: tuple) -> str:
+    """Il limite di date dell'attività, detto a ogni ricerca: un elenco vuoto
+    non vuol dire che la casella non ha altro."""
+    first, end = window
+    if first is None and end is None:
+        return ""
+    last = f" to {(end - dt.timedelta(days=1)).isoformat()}" if end else " on"
+    return (f"\nOllaDesk searched only the period of this task, from {first.isoformat()}{last}: "
+            "other dates in the call do not widen it.")
+
+
 def untrusted(text: str) -> str:
     """Il riquadro dei dati non fidati. I segni «<<<» nel testo si spezzano: una
     mail che contiene la riga di chiusura non deve uscire dal riquadro. Il
@@ -754,6 +765,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             # «EFarma fatture 2026» non trovava nulla (prova del 2026-12-29)
             out += ("\nThe year in the query was searched as a word in the text: search again "
                     "without it, and use since and before for the dates.")
+        out += box_window_note(box.window)
         box.shown |= listed_uids(out)      # non quelle oltre il tetto di `untrusted`
         if len(results) > mail_jobs.GROUP and not job.items:
             out += (f"\nTo save, open or list the data of all these messages call "
@@ -801,7 +813,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                             "same call again.")
         if not results:
             raise ToolError("no message matches this search: nothing to work on. Try other words, "
-                            "with since and before for the dates.")
+                            "with since and before for the dates." + box_window_note(box.window))
         remember(folder, results)
         how = {"save_to": save_to, "subfolders": args.get("subfolders") is True,
                "extract": args.get("extract") is True}

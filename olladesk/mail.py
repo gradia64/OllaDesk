@@ -173,13 +173,18 @@ def address_header(msg, name: str) -> str:
 
 
 def message_date(msg) -> dt.datetime | None:
+    """La data della mail nel fuso del PC: «30 dicembre 17:11» scritto in
+    California è il 31 in Italia (visto dall'utente il 2026-12-31)."""
     try:
         d = parsedate_to_datetime(msg.get("Date", ""))
     except (TypeError, ValueError, IndexError):
         return None
     if d is not None and d.tzinfo is None:
         d = d.replace(tzinfo=dt.timezone.utc)
-    return d
+    try:
+        return d.astimezone() if d is not None else None
+    except (OverflowError, ValueError, OSError):     # anno 1 o 9999
+        return d
 
 
 _TAG_STOP = re.compile(r"""=\s{0,20}(["'])|>""")
@@ -769,6 +774,8 @@ class Mailbox:
         # (cartella, uid) già elencati al modello in questa risposta
         self.shown: set[tuple[str, str]] = set()
         self.job = None              # lavoro su molte mail (mail_jobs.MailJob)
+        # primo giorno e giorno dopo l'ultimo entro cui cercare (periodo di un'attività)
+        self.window: tuple = (None, None)
         self.new_group = None        # azzera i conteggi delle chiamate a ogni gruppo
 
     @property
@@ -797,6 +804,15 @@ class Mailbox:
         folder = (folder or "").strip() or self.default_folder
         since_d = _parse_day(since, "since")
         before_d = _parse_day(before, "before")
+        first, end = self.window
+        # chi cerca può restringere il periodo dell'attività, mai allargarlo.
+        # BEFORE esclude il suo giorno: con «prima del 31» Inkling intendeva
+        # «fino al 31» e perdeva l'ultimo giorno (prova del 2026-12-31)
+        last = end - dt.timedelta(days=1) if end else dt.date.today() if first else None
+        if before_d is not None and before_d == last:
+            before_d = None
+        since_d = max(filter(None, (since_d, first)), default=None)
+        before_d = min(filter(None, (before_d, end)), default=None)
         limit = max(1, min(int(limit or 10), cap))
         query, sender = (query or "").strip(), (sender or "").strip()
         if not s.utf8:

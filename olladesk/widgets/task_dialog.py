@@ -51,6 +51,7 @@ class TaskDialog(QDialog):
                  parent: QWidget | None = None):
         super().__init__(parent)
         self._tools_ok, self._host, self._telegram_ok = tools_ok, host, telegram_ok
+        self._last_ok = task.get("last_ok") or 0.0
         self.setWindowTitle(_("Modifica attività") if task.get("id") else _("Nuova attività"))
         outer = QVBoxLayout(self)
         outer.setSpacing(10)
@@ -107,6 +108,12 @@ class TaskDialog(QDialog):
                                    "Impostazioni → Telegram."))
         form.addRow("", self.telegram)
 
+        form.addRow(_("Periodo:"), self._build_period(task.get("period")))
+        self.period_label = QLabel(self)
+        self.period_label.setObjectName("metaLabel")
+        self.period_label.setWordWrap(True)
+        form.addRow("", self.period_label)
+
         self.model_combo = QComboBox(self)
         fill_models(self.model_combo, _("— scegli il modello —"), models, task.get("model", ""))
         form.addRow(_("Modello:"), self.model_combo)
@@ -155,6 +162,49 @@ class TaskDialog(QDialog):
         room = self.screen().availableGeometry().height() - 80 if self.screen() else 700
         wanted = body.heightForWidth(width - 50) if body.hasHeightForWidth() else body.sizeHint().height()
         self.resize(width, min(room, wanted + 190))
+
+    # -- periodo
+
+    def _build_period(self, period: dict | None) -> QWidget:
+        box = QWidget(self)
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.period = QComboBox(box)
+        for kind, label in (("", _("Nessuno")), ("month", _("Mese precedente")),
+                            ("days", _("Ultimi giorni")),
+                            ("last", _("Dall'ultima esecuzione riuscita"))):
+            self.period.addItem(label, kind)
+        select_data(self.period, period["kind"] if period else "")
+        self.period.setToolTip(_("OllaDesk calcola le date e le dà al modello. Le ricerche nella "
+                                 "posta non possono uscirne."))
+        row.addWidget(self.period)
+        self.period_days = QSpinBox(box)
+        self.period_days.setRange(1, schedule.MAX_DAYS)
+        self.period_days.setValue((period or {}).get("days", 7))
+        self.period_days.setSuffix(_(" giorni"))
+        row.addWidget(self.period_days)
+        row.addStretch(1)
+        self.period.currentIndexChanged.connect(self._sync)
+        self.period_days.valueChanged.connect(self._sync)
+        return box
+
+    def _period(self) -> dict | None:
+        return schedule.clean_period({"kind": self.period.currentData(),
+                                      "days": self.period_days.value()})
+
+    def _show_period(self, when: dict | None, at: float) -> None:
+        self.period_days.setVisible(self.period.currentData() == "days")
+        dates = schedule.period_range(
+            {"when": when, "period": self._period(), "last_ok": self._last_ok}, at)
+        self.period_label.setVisible(dates is not None)
+        if dates is None:
+            return
+        text = _("Alla prossima esecuzione: {dates}. Le ricerche nella posta restano in queste "
+                 "date.").format(dates=task_text.period_text(dates))
+        if self.period.currentData() == "last" and not self._last_ok:
+            text += " " + _("Finché non riesce una volta vale la distanza tra due orari.")
+        self.period_label.setText(text)
 
     # -- orario
 
@@ -245,6 +295,7 @@ class TaskDialog(QDialog):
             if kind == "monthly" and self.day.value() > 28:
                 text += " " + _("Nei mesi più corti vale l'ultimo giorno.")
         self.next_label.setText(text)
+        self._show_period(when, at if at is not None else now)
         self.queries_check.setEnabled(self.web_check.isChecked())
 
         model = self.model_combo.currentData()
@@ -285,7 +336,7 @@ class TaskDialog(QDialog):
             "telegram": self.telegram.isChecked(), "paths": self.picker.paths(),
             "mail": mailbox is not None, "mail_account": mailbox or "",
             "calendar": self.calendar_check.isChecked(), "web": self.web_check.isChecked(),
-            "check_queries": self.queries_check.isChecked(),
+            "check_queries": self.queries_check.isChecked(), "period": self._period(),
         }
 
 

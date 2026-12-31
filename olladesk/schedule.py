@@ -30,6 +30,8 @@ from . import config
 
 KINDS = ("once", "daily", "weekly", "monthly", "hours")
 MAX_HOURS = 168
+PERIODS = ("month", "days", "last")      # mese precedente, ultimi N giorni, dall'ultima riuscita
+MAX_DAYS = 366
 MAX_NAME = 80
 MAX_PROMPT = 20_000
 GRACE = 120.0                # secondi di ritardo entro cui un orario non è «saltato»
@@ -156,6 +158,48 @@ def due(task: dict, now: float, tz: datetime.tzinfo | None = None) -> float | No
     return planned
 
 
+# ----------------------------------------------------------------- periodo
+
+def clean_period(raw: object) -> dict | None:
+    """Il periodo di cui si occupa l'attività, None se non ne ha uno."""
+    if not isinstance(raw, dict) or raw.get("kind") not in PERIODS:
+        return None
+    if raw["kind"] != "days":
+        return {"kind": raw["kind"]}
+    return {"kind": "days", "days": raw["days"]} if _whole(raw.get("days"), 1, MAX_DAYS) else None
+
+
+def period_range(task: dict, planned: float, tz: datetime.tzinfo | None = None) -> dict | None:
+    """Le date del periodo per l'esecuzione prevista a `planned`, None senza.
+
+    {"since": primo giorno, "before": giorno dopo l'ultimo ("" = fino ad
+    adesso), "from": l'istante dell'ultima riuscita, 0 se non conta}. Si parte
+    dall'orario previsto e non da quello reale: il lavoro del 1° gennaio
+    recuperato a febbraio riguarda comunque dicembre.
+    """
+    period = task.get("period")
+    if not period:
+        return None
+    day = datetime.datetime.fromtimestamp(planned, tz).date()
+    if period["kind"] == "month":
+        first = day.replace(day=1)
+        since = (first - datetime.timedelta(days=1)).replace(day=1)
+        return {"since": since.isoformat(), "before": first.isoformat(), "from": 0.0}
+    if period["kind"] == "days":
+        since = day - datetime.timedelta(days=period["days"])
+        return {"since": since.isoformat(), "before": "", "from": 0.0}
+    start = task.get("last_ok") or 0.0
+    if not 0 < start <= planned + CLOCK_JUMP:
+        # mai riuscita: vale la distanza tra due orari (un giorno, una settimana…)
+        last = _around(task["when"], planned, tz)[0] if task.get("when") else None
+        prev = _around(task["when"], last - 1, tz)[0] if last is not None else None
+        start = planned - (last - prev if prev is not None else 86_400.0)
+        return {"since": datetime.datetime.fromtimestamp(start, tz).date().isoformat(),
+                "before": "", "from": 0.0}
+    return {"since": datetime.datetime.fromtimestamp(start, tz).date().isoformat(),
+            "before": "", "from": start}
+
+
 # ---------------------------------------------------------------- attività
 
 def new_task(name: str, prompt: str, when: dict, now: float, **more) -> dict:
@@ -193,6 +237,10 @@ def clean_task(raw: object) -> dict | None:
     # stessi campi e stesse regole di un progetto
     access = config.project_settings(raw)
     chat = raw.get("chat")
+    result = raw["result"] if isinstance(raw.get("result"), dict) else {}
+    last_ok = moment("last_ok")
+    if not last_ok and result.get("outcome") == "done" and type(result.get("started")) is float:
+        last_ok = result["started"]          # attività nate prima di questo campo
     return {
         **raw,
         "name": name,
@@ -213,7 +261,9 @@ def clean_task(raw: object) -> dict | None:
         # la sua conversazione ("" = nasce alla prima esecuzione)
         "chat": chat if isinstance(chat, str) and re.fullmatch(config.CHAT_ID_PATTERN, chat) else "",
         # esito dell'ultima esecuzione (vedi task_runner), {} se non ce n'è
-        "result": raw["result"] if isinstance(raw.get("result"), dict) else {},
+        "result": result,
+        "period": clean_period(raw.get("period")),
+        "last_ok": last_ok,                              # inizio dell'ultima riuscita
         "since": moment("since"),
         "last": moment("last"),
     }

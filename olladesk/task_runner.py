@@ -21,6 +21,7 @@ mostra.
     missing   cartelle e file scelti che non ci sono più
     blocked   ricerche web fermate perché ripetevano testi letti
     errors    altre chiamate agli strumenti non riuscite
+    period    date del periodo scelto (schedule.period_range)
     telegram  avviso su Telegram: "sent" o un codice di telegram.explain
     notice    avviso di OllaDesk sulla risposta, come il contesto pieno
 """
@@ -245,6 +246,9 @@ class TaskRunner(QObject):
         result = self._result(entry, outcome="running", started=now)
         if missing:
             result["missing"] = missing
+        period = schedule.period_range(t, entry["planned"])
+        if period:
+            result["period"] = period
         new = {**schedule.started(t, max(t["last"], entry["planned"])),
                "chat": chat_id, "result": result}
         if not self._store([new if x is t else x for x in self._tasks]):
@@ -262,7 +266,7 @@ class TaskRunner(QObject):
         note = "⏰ " + _("Attività prevista per {when}, eseguita in ritardo.").format(
             when=time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["planned"]))) if late else ""
         run = {"id": t["id"], "name": t["name"], "planned": entry["planned"], "now": now,
-               "check_queries": t["check_queries"], "note": note}
+               "check_queries": t["check_queries"], "note": note, "period": period}
         self._current["run"] = run
         sent = e.send(chat_id, t["prompt"], t["model"], attachments=atts, web=t["web"],
                       think=t["think"], tools="read" if atts else "off", mail=t["mail"],
@@ -316,7 +320,10 @@ class TaskRunner(QObject):
             result["reason"] = "offline"
             if t["enabled"] and self._retry(t["id"], cur["entry"]):
                 result["retry"] = self._queue[t["id"]]["not_before"]
-        self._replace({**t, "result": result})
+        new = {**t, "result": result}
+        if result["outcome"] == "done":
+            new["last_ok"] = result["started"]     # ciò che arriva mentre gira tocca alla prossima
+        self._replace(new)
         self.finished.emit(t["id"], result)
 
     def note_report(self, task_id: str, result: dict, code: str) -> None:

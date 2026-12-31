@@ -675,6 +675,10 @@ class ChatEngine(QObject):
                 box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids,
                 known=mail_tools.known_addresses(chat["messages"]), earlier=earlier,
                 moved=self._mail_moved, pending=self._mail_pending)
+            if run is not None and run.get("period"):
+                self._mail_box.window = tuple(
+                    datetime.date.fromisoformat(run["period"][k]) if run["period"][k] else None
+                    for k in ("since", "before"))
             extra += mail
         if calendars:
             extra += calendar_tools.make_tools(
@@ -2899,7 +2903,23 @@ RUN_NOTE = (
 def _run_note(run: dict) -> str:
     def text(ts: float) -> str:
         return datetime.datetime.fromtimestamp(ts).strftime("%A %Y-%m-%d %H:%M")
-    return RUN_NOTE.format(planned=text(run["planned"]), now=text(run["now"]))
+    note = RUN_NOTE.format(planned=text(run["planned"]), now=text(run["now"]))
+    period = run.get("period")
+    if not period:
+        return note
+    end = (datetime.date.fromisoformat(period["before"]) - datetime.timedelta(days=1)
+           if period["before"] else None)
+    note += (f"\nPERIOD chosen by the user for this task: from {period['since']} "
+             + (f"to {end.isoformat()}, both included. " if end else "until now. ")
+             + "OllaDesk computed these dates: use them as they are and do not work out others. "
+               "Mail searches are already limited to this period: leave since and before out. For files and calendar follow the "
+               "request: the period does not limit appointments still to come.")
+    if period["from"]:
+        note += (f" The last successful run was on {text(period['from'])}: messages of that day "
+                 "with an earlier time were already reported then. Do not open, list or summarise "
+                 "them again. If no message is later than that time, say in one line that there is no "
+                 "new mail, then do the rest of the request.")
+    return note
 
 
 PROJECT_NOTE = ("Instructions written by the user for all the chats of this project. Follow them "
