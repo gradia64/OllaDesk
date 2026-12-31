@@ -1,0 +1,252 @@
+"""Orari delle attività programmate: quando tocca a una, e il file che le tiene.
+
+Senza Qt e senza orologio: «adesso» (secondi, come `time.time()`) lo passa chi
+chiama, che controlla ogni 30 secondi. Un timer puntato sull'orario
+sbaglierebbe dopo una sospensione o un cambio dell'ora.
+
+Un orario (`when`) è uno di questi:
+
+    {"kind": "once", "date": "2027-01-15", "time": "08:00"}
+    {"kind": "daily", "time": "08:00"}
+    {"kind": "weekly", "days": [0, 4], "time": "08:00"}          0 = lunedì
+    {"kind": "monthly", "day": 31, "time": "08:00"}              31 = ultimo nei mesi corti
+    {"kind": "hours", "hours": 6, "date": "2027-01-15", "time": "08:00"}   da quel momento
+
+Gli orari sono quelli dell'orologio di casa: «alle 8» resta alle 8 anche dopo
+il cambio dell'ora. Un orario che quel giorno non esiste (02:30 a marzo) vale
+un'ora dopo; uno che capita due volte (02:30 a ottobre) vale la prima.
+Fa eccezione «ogni N ore», che conta le ore passate davvero.
+"""
+
+from __future__ import annotations
+
+import calendar
+import datetime
+import re
+import uuid
+from pathlib import Path
+
+from . import config
+
+KINDS = ("once", "daily", "weekly", "monthly", "hours")
+MAX_HOURS = 168
+MAX_NAME = 80
+MAX_PROMPT = 20_000
+GRACE = 120.0                # secondi di ritardo entro cui un orario non è «saltato»
+CLOCK_JUMP = 86_400.0        # oltre, un'esecuzione segnata nel futuro è un orologio sbagliato
+_LOOK_DAYS = 32              # un giorno del mese torna entro 31 giorni
+
+_TIME_RE = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+
+
+# ------------------------------------------------------------------- orari
+
+def _date(value: object) -> datetime.date | None:
+    try:
+        day = datetime.date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return day if day and 2000 <= day.year <= 9000 else None
+
+
+def _whole(value: object, low: int, high: int) -> bool:
+    return type(value) is int and low <= value <= high
+
+
+def clean_when(raw: object) -> dict | None:
+    """L'orario con i soli campi del suo tipo, o None se non è valido."""
+    if not isinstance(raw, dict) or raw.get("kind") not in KINDS:
+        return None
+    kind, time = raw["kind"], raw.get("time")
+    if not isinstance(time, str) or not _TIME_RE.fullmatch(time):
+        return None
+    out = {"kind": kind, "time": time}
+    if kind in ("once", "hours"):
+        day = _date(raw.get("date"))
+        if day is None:
+            return None
+        out["date"] = day.isoformat()
+    if kind == "hours":
+        if not _whole(raw.get("hours"), 1, MAX_HOURS):
+            return None
+        out["hours"] = raw["hours"]
+    elif kind == "weekly":
+        days = raw.get("days")
+        if not isinstance(days, list) or not days or not all(_whole(d, 0, 6) for d in days):
+            return None
+        out["days"] = sorted(set(days))
+    elif kind == "monthly":
+        if not _whole(raw.get("day"), 1, 31):
+            return None
+        out["day"] = raw["day"]
+    return out
+
+
+def _moment(day: datetime.date, time: str, tz: datetime.tzinfo | None) -> float:
+    """L'istante di un'ora dell'orologio. `tz` None = il fuso del PC."""
+    hour, minute = map(int, time.split(":"))
+    # fold=0: la prima delle due 02:30 di ottobre; le 02:30 di marzo si
+    # leggono con lo scarto di prima del cambio e diventano le 03:30
+    return datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz).timestamp()
+
+
+def _on_day(when: dict, day: datetime.date, tz: datetime.tzinfo | None) -> float | None:
+    """L'istante previsto in quel giorno, se c'è (non per «hours»)."""
+    kind = when["kind"]
+    if kind == "once" and day.isoformat() != when["date"]:
+        return None
+    if kind == "weekly" and day.weekday() not in when["days"]:
+        return None
+    if kind == "monthly" and \
+            day.day != min(when["day"], calendar.monthrange(day.year, day.month)[1]):
+        return None
+    return _moment(day, when["time"], tz)
+
+
+def _around(when: dict, now: float, tz: datetime.tzinfo | None) -> tuple[float | None, float | None]:
+    """L'ultimo istante previsto fino a `now` compreso e il primo dopo."""
+    if when["kind"] in ("once", "hours"):
+        start = _moment(_date(when["date"]), when["time"], tz)
+        if when["kind"] == "once":
+            return (start, None) if start <= now else (None, start)
+        step = when["hours"] * 3600
+        if start > now:
+            return None, start
+        last = start + (now - start) // step * step
+        return last, last + step
+    today = datetime.datetime.fromtimestamp(now, tz).date()
+    before = after = None
+    for n in range(_LOOK_DAYS + 1):
+        if before is None:
+            at = _on_day(when, today - datetime.timedelta(days=n), tz)
+            before = at if at is not None and at <= now else None
+        if after is None:
+            at = _on_day(when, today + datetime.timedelta(days=n), tz)
+            after = at if at is not None and at > now else None
+    return before, after
+
+
+def next_run(when: dict | None, now: float, tz: datetime.tzinfo | None = None) -> float | None:
+    """Prossimo istante previsto dopo `now`, None se non ce ne sono più."""
+    return _around(when, now, tz)[1] if when else None
+
+
+def due(task: dict, now: float, tz: datetime.tzinfo | None = None) -> float | None:
+    """L'istante previsto da eseguire adesso, o None.
+
+    Di più orari passati con OllaDesk chiusa o il PC sospeso conta solo
+    l'ultimo: si recupera una volta. Con `catch_up` spento un orario passato da
+    più di `GRACE` si lascia perdere. Contano gli orari dopo l'ultima
+    esecuzione (`last`) e dopo che l'attività è nata, è stata riaccesa o ha
+    cambiato orario (`since`): sospenderla non accumula arretrati.
+    """
+    if not task["enabled"] or not task["when"]:
+        return None
+    planned = _around(task["when"], now, tz)[0]
+    if planned is None:
+        return None
+    # un orologio corretto di poco non deve ripetere l'esecuzione; un segno
+    # lontano nel futuro (l'orologio era sbagliato) fermerebbe l'attività fino
+    # a quel giorno: si riparte dal primo orario che arriva, senza recuperi
+    marks = [m if m <= now + CLOCK_JUMP else now - GRACE for m in (task["since"], task["last"])]
+    if planned <= max(marks):
+        return None
+    if not task["catch_up"] and now - planned > GRACE:
+        return None
+    return planned
+
+
+# ---------------------------------------------------------------- attività
+
+def new_task(name: str, prompt: str, when: dict, now: float, **more) -> dict:
+    """Attività nuova, accesa. ValueError se nome, richiesta o orario mancano."""
+    task = clean_task({**more, "id": uuid.uuid4().hex, "name": name, "prompt": prompt,
+                       "when": when, "enabled": True, "since": now, "last": 0})
+    if task is None or not task["prompt"] or not task["when"]:
+        raise ValueError("name, prompt and a valid schedule are required")
+    return task
+
+
+def clean_task(raw: object) -> dict | None:
+    """L'attività con i campi del tipo giusto, None se non è recuperabile.
+
+    I campi che non si conoscono restano: possono venire da una versione più
+    nuova. Con un orario non valido l'attività resta, spenta e con `when`
+    None: la richiesta scritta dall'utente non va persa.
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or \
+            not re.fullmatch(config.CHAT_ID_PATTERN, raw["id"]):
+        return None
+    name = config.project_name(raw.get("name"))[:MAX_NAME]
+    if not name:
+        return None
+
+    def text(key: str, limit: int) -> str:
+        value = raw.get(key)
+        return value.strip()[:limit].strip() if isinstance(value, str) else ""
+
+    def moment(key: str) -> float:
+        value = raw.get(key)
+        # il confronto scarta anche NaN e infinito
+        return float(value) if type(value) in (int, float) and 0 <= value < 1e12 else 0.0
+    when = clean_when(raw.get("when"))
+    return {
+        **raw,
+        "name": name,
+        "prompt": text("prompt", MAX_PROMPT),
+        "model": text("model", 200),
+        "when": when,
+        "enabled": raw.get("enabled") is True and when is not None,
+        "catch_up": raw.get("catch_up") is not False,
+        "since": moment("since"),
+        "last": moment("last"),
+    }
+
+
+def changed(task: dict, now: float, **fields) -> dict:
+    """L'attività modificata. Riaccesa o con un altro orario riparte da
+    `now`: gli orari passati nel frattempo non si recuperano."""
+    out = clean_task({**task, **fields})
+    if out is None:
+        raise ValueError("invalid task")
+    if out["when"] != task["when"] or (out["enabled"] and not task["enabled"]):
+        out["since"] = now
+    return out
+
+
+def started(task: dict, planned: float) -> dict:
+    """L'attività con l'esecuzione segnata. Va salvata **prima** di partire:
+    un arresto a metà la farebbe ripetere a ogni avvio."""
+    return {**task, "last": float(planned)}
+
+
+# -------------------------------------------------------------------- file
+
+def _path() -> Path:
+    # non in settings.json: le versioni precedenti ne cancellano le chiavi
+    # che non conoscono
+    return config.config_dir() / "schedules.json"
+
+
+def load() -> list[dict]:
+    """Le attività salvate; le voci non recuperabili si saltano."""
+    data = config._read_json(_path(), [])
+    out, seen = [], set()
+    for raw in data if isinstance(data, list) else []:
+        task = clean_task(raw)
+        if task is not None and task["id"] not in seen:
+            seen.add(task["id"])
+            out.append(task)
+    return out
+
+
+def save(tasks: list[dict]) -> bool:
+    """False se non riesce: chi sta per eseguire un'attività non deve partire."""
+    path = _path()
+    if path.exists() and not isinstance(config._read_json(path, None), list):
+        # file rovinato: le richieste che contiene non vanno perse del tutto
+        try:
+            path.replace(path.with_suffix(".json.bak"))
+        except OSError:
+            return False
+    return config._write_json(path, tasks)

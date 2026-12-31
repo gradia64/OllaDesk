@@ -396,6 +396,7 @@ olladesk/
   mail_account.py           cuenta desde la configuración, plantillas, errores explicados
   document.py               documentos (.pdf, .docx, .odt) desde Markdown para write_document
   export.py                 exportar un chat a .md, .pdf, .docx u .odt
+  schedule.py               horarios de las tareas programadas: próxima ejecución, horarios perdidos, archivo
   spreadsheet.py            hojas de cálculo (.xlsx, .ods) para write_spreadsheet, solo biblioteca estándar
   sheet_edit.py             filas añadidas y celdas corregidas en un .xlsx (edit_spreadsheet)
   workers.py                registro de los worker QThread activos y en parada

@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -10683,6 +10684,157 @@ def test_document_code_emoji_lists():
     assert xml.count('text:style-name="LN"') == 1 and xml.count('text:style-name="LB"') == 2, xml
     assert xml.index("cod") < xml.index("due") < xml.index("</text:list><text:p") < \
         xml.index("testo") < xml.index("altro")
+
+
+def _rome(text: str) -> float:
+    """Istante di un'ora di Roma; «+» in fondo = la seconda delle due di ottobre."""
+    import datetime
+    from zoneinfo import ZoneInfo
+    d = datetime.datetime.fromisoformat(text.rstrip("+"))
+    return d.replace(tzinfo=ZoneInfo("Europe/Rome"), fold=int(text.endswith("+"))).timestamp()
+
+
+def _rome_text(ts: float | None) -> str | None:
+    import datetime
+    from zoneinfo import ZoneInfo
+    return ts and datetime.datetime.fromtimestamp(ts, ZoneInfo("Europe/Rome")).strftime("%Y-%m-%d %H:%M")
+
+
+def test_schedule_next_run():
+    from zoneinfo import ZoneInfo
+
+    from olladesk import schedule
+    rome = ZoneInfo("Europe/Rome")
+
+    def runs(when, start, n=3):
+        when, now, out = schedule.clean_when(when), _rome(start), []
+        for _i in range(n):
+            now = schedule.next_run(when, now, rome)
+            out.append(_rome_text(now))
+            if now is None:
+                break
+        return out
+
+    daily = {"kind": "daily", "time": "08:00"}
+    assert runs(daily, "2027-01-01 07:59", 2) == ["2027-01-01 08:00", "2027-01-02 08:00"]
+    assert runs(daily, "2027-01-01 08:00", 1) == ["2027-01-02 08:00"]     # non due volte
+    assert runs({"kind": "once", "date": "2027-01-15", "time": "08:00"}, "2027-01-01 00:00") == \
+        ["2027-01-15 08:00", None]
+    # 2027-01-01 è un venerdì
+    assert runs({"kind": "weekly", "days": [4, 0, 4], "time": "08:00"}, "2027-01-01 09:00") == \
+        ["2027-01-04 08:00", "2027-01-08 08:00", "2027-01-11 08:00"]
+    # mesi corti: l'ultimo giorno, anche nel bisestile
+    last = {"kind": "monthly", "day": 31, "time": "08:00"}
+    assert runs(last, "2027-01-31 08:00", 4) == \
+        ["2027-02-28 08:00", "2027-03-31 08:00", "2027-04-30 08:00", "2027-05-31 08:00"]
+    assert runs(last, "2028-02-01 00:00", 1) == ["2028-02-29 08:00"]
+    assert runs({"kind": "monthly", "day": 1, "time": "08:00"}, "2026-12-31 23:59", 2) == \
+        ["2027-01-01 08:00", "2027-02-01 08:00"]
+    # ora legale: alle 8 resta alle 8; le 02:30 che non esistono valgono le
+    # 03:30, quelle doppie contano una volta
+    assert runs(daily, "2027-03-27 09:00", 2) == ["2027-03-28 08:00", "2027-03-29 08:00"]
+    night = {"kind": "daily", "time": "02:30"}
+    assert runs(night, "2027-03-27 12:00", 2) == ["2027-03-28 03:30", "2027-03-29 02:30"]
+    assert runs(night, "2027-10-30 12:00", 2) == ["2027-10-31 02:30", "2027-11-01 02:30"]
+    assert schedule.next_run(night, _rome("2027-10-31 02:00"), rome) == _rome("2027-10-31 02:30")
+    # ogni N ore: ore vere, dal momento scelto
+    six = {"kind": "hours", "hours": 6, "date": "2027-01-02", "time": "08:00"}
+    assert runs(six, "2027-01-01 00:00") == ["2027-01-02 08:00", "2027-01-02 14:00", "2027-01-02 20:00"]
+    assert runs({**six, "hours": 1}, "2027-03-28 01:30", 2) == ["2027-03-28 03:00", "2027-03-28 04:00"]
+    # il fuso del PC, senza indicarlo
+    now = time.time()
+    at = schedule.next_run(daily, now)
+    assert time.strftime("%H:%M", time.localtime(at)) == "08:00" and 0 < at - now <= 90_000
+
+
+def test_schedule_due():
+    """Quando un'attività va eseguita: orari saltati, sospensioni, orologio."""
+    from zoneinfo import ZoneInfo
+
+    from olladesk import schedule
+    rome = ZoneInfo("Europe/Rome")
+
+    def due(task, now):
+        return _rome_text(schedule.due(task, _rome(now), rome))
+
+    t = schedule.new_task("Mattino", "Riassumi", {"kind": "daily", "time": "08:00"},
+                          _rome("2027-01-01 12:00"), model="m")
+    assert due(t, "2027-01-01 12:01") is None            # le 8 di oggi erano già passate
+    assert due(t, "2027-01-02 07:59") is None and due(t, "2027-01-02 08:00") == "2027-01-02 08:00"
+    done = schedule.started(t, _rome("2027-01-02 08:00"))
+    assert due(done, "2027-01-02 08:00") is None and due(done, "2027-01-02 23:00") is None
+    # tre giorni con l'app chiusa: una volta sola, per l'orario più recente
+    assert due(done, "2027-01-05 21:00") == "2027-01-05 08:00"
+    assert due(schedule.started(done, _rome("2027-01-05 08:00")), "2027-01-05 21:01") is None
+    # recupero spento: vale solo un ritardo piccolo
+    strict = schedule.changed(done, _rome("2027-01-02 09:00"), catch_up=False)
+    assert strict["since"] == done["since"]
+    assert due(strict, "2027-01-05 21:00") is None and due(strict, "2027-01-06 08:01") == "2027-01-06 08:00"
+    # sospesa e riaccesa, o con un altro orario: niente arretrati
+    off = schedule.changed(done, _rome("2027-01-02 09:00"), enabled=False)
+    assert due(off, "2027-01-05 21:00") is None
+    on = schedule.changed(off, _rome("2027-01-05 21:00"), enabled=True)
+    assert due(on, "2027-01-05 21:01") is None and due(on, "2027-01-06 08:00") == "2027-01-06 08:00"
+    moved = schedule.changed(done, _rome("2027-01-02 21:00"), when={"kind": "daily", "time": "20:00"})
+    assert due(moved, "2027-01-02 21:01") is None and due(moved, "2027-01-03 20:00")
+    # una volta sola, anche se scaduta con l'app chiusa
+    once = schedule.new_task("Una", "x", {"kind": "once", "date": "2027-01-15", "time": "08:00"},
+                             _rome("2027-01-01 12:00"))
+    assert due(once, "2027-02-01 10:00") == "2027-01-15 08:00"
+    assert due(schedule.started(once, _rome("2027-01-15 08:00")), "2027-02-01 10:01") is None
+    # le 02:30 doppie di ottobre: una volta
+    night = schedule.new_task("Notte", "x", {"kind": "daily", "time": "02:30"}, _rome("2027-10-30 12:00"))
+    assert due(night, "2027-10-31 02:30") == "2027-10-31 02:30"
+    assert due(schedule.started(night, _rome("2027-10-31 02:30")), "2027-10-31 02:30+") is None
+    # orologio: corretto di poco non ripete; un segno nel 2030 non la ferma
+    assert due(done, "2027-01-02 07:58") is None
+    far = schedule.started(t, _rome("2030-01-01 08:00"))
+    assert due(far, "2027-01-05 21:00") is None and due(far, "2027-01-06 08:00") == "2027-01-06 08:00"
+
+
+def test_schedule_file():
+    from olladesk import config, schedule
+
+    ok = {"kind": "daily", "time": "08:00"}
+    for bad in (None, [], {}, {"kind": "cron"}, {**ok, "time": "24:00"}, {**ok, "time": "8:00"},
+                {**ok, "time": 8}, {**ok, "time": "08:00\n"}, {**ok, "kind": ["daily"]},
+                {**ok, "kind": "once"}, {**ok, "kind": "once", "date": "2027-02-30"},
+                {**ok, "kind": "weekly", "days": []}, {**ok, "kind": "weekly", "days": [7]},
+                {**ok, "kind": "weekly", "days": [True]}, {**ok, "kind": "monthly", "day": 0},
+                {**ok, "kind": "hours", "date": "2027-01-01", "hours": 0}):
+        assert schedule.clean_when(bad) is None, bad
+    assert schedule.clean_when({**ok, "day": 3, "altro": 1}) == ok
+    for args in (("", "x", ok), ("n", " ", ok), ("n", "x", {})):
+        try:
+            schedule.new_task(*args, 5.0)
+        except ValueError:
+            continue
+        raise AssertionError(args)
+
+    path = config.config_dir() / "schedules.json"
+    assert schedule.load() == []
+    a = schedule.new_task(" Fatture\ndel mese ", "Cerca le fatture", ok, 5.0, model="m", futuro=[1])
+    b = schedule.new_task("B", "y", {"kind": "monthly", "day": 31, "time": "09:30"}, 6.0)
+    assert a["name"] == "Fatture del mese" and a["enabled"] and a["catch_up"]
+    try:
+        assert schedule.save([a, b]) and schedule.load() == [a, b]
+        assert path.stat().st_mode & 0o777 == 0o600
+        # voci rovinate: si saltano, ma con il solo orario sbagliato la
+        # richiesta resta, spenta; i campi sconosciuti non si perdono
+        path.write_text(json.dumps([a, a, 3, {"id": "../x", "name": "n"}, {**b, "when": {"kind": "boh"}},
+                                    {**a, "id": "c", "last": float("nan"), "since": "ieri", "model": 4}]))
+        one, two, three = schedule.load()
+        assert one == a and one["futuro"] == [1]
+        assert two["prompt"] == "y" and two["when"] is None and not two["enabled"]
+        assert schedule.due(two, 1e9) is None and schedule.next_run(two["when"], 1e9) is None
+        assert (three["last"], three["since"], three["model"]) == (0, 0, "")
+        # file illeggibile: la copia resta
+        path.write_text("{rotto")
+        assert schedule.load() == [] and schedule.save([a])
+        assert path.with_suffix(".json.bak").read_text() == "{rotto" and schedule.load() == [a]
+    finally:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".json.bak").unlink(missing_ok=True)
 
 if __name__ == "__main__":
     sys.exit(main())
