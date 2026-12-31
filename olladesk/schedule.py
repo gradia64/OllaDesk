@@ -208,6 +208,7 @@ def clean_task(raw: object) -> dict | None:
         "web": raw.get("web") is True,
         "check_queries": raw.get("check_queries") is not False,
         "think": raw.get("think") is not False,
+        "notify": raw.get("notify") is not False,
         # la sua conversazione ("" = nasce alla prima esecuzione)
         "chat": chat if isinstance(chat, str) and re.fullmatch(config.CHAT_ID_PATTERN, chat) else "",
         # esito dell'ultima esecuzione (vedi task_runner), {} se non ce n'è

@@ -127,7 +127,7 @@ runner.tick()
 assert not engine.busy() and len(fake.payloads) == n + 1
 again = config.load_chat(runner.task(tid)["chat"])
 assert again["id"] == chat["id"] and len(again["messages"]) == 4
-assert "13/01/2027 08:00" in again["messages"][-1]["notice"], again["messages"][-1]
+assert "2027-01-13 08:00" in again["messages"][-1]["notice"], again["messages"][-1]
 # le risposte di prima non tornano al modello
 assert [m["role"] for m in fake.payloads[-1]["messages"]] == ["system", "user"]
 # scrivendo in quella chat la cronologia vale come sempre, senza la nota

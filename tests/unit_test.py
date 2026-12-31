@@ -10836,5 +10836,331 @@ def test_schedule_file():
         path.unlink(missing_ok=True)
         path.with_suffix(".json.bak").unlink(missing_ok=True)
 
+
+def test_task_text():
+    """P4: orari ed esiti in parole."""
+    import datetime
+
+    from olladesk import schedule, task_runner, task_text
+    now = datetime.datetime(2027, 1, 10, 9, 0).timestamp()
+    assert task_text.moment(now, now) == "oggi, 09:00"
+    assert task_text.moment(now + 86400, now) == "domani, 09:00"
+    assert task_text.moment(now + 10 * 86400, now) == "2027-01-20, 09:00"
+    base = {"time": "08:00", "date": "2027-01-15", "days": [0, 6], "day": 5, "hours": 6}
+    texts = [task_text.when_text(schedule.clean_when({**base, "kind": k})) for k in schedule.KINDS]
+    assert texts == ["una volta, 2027-01-15 alle 08:00", "ogni giorno alle 08:00",
+                     "lunedì, domenica alle 08:00", "il giorno 5 del mese alle 08:00", "ogni 6 ore"]
+    assert "ultimo giorno" in task_text.when_text({"kind": "monthly", "day": 31, "time": "08:00"})
+    assert task_text.when_text(None)
+    assert task_text.details({}, now) == "Mai eseguita."
+    # ogni motivo ha la sua frase; un errore porta il testo del server
+    r = {"outcome": "failed", "started": now, "ended": now + 5}
+    for reason in task_runner.REASONS:
+        lines = task_text.details({**r, "reason": reason, "error": "boh"}, now).split("\n")
+        assert len(lines) == 2 and (lines[1] == "boh") == (reason == "error"), (reason, lines)
+    text = task_text.details({**r, "outcome": "done", "ended": now + 360, "missing": ["Foto"],
+                              "blocked": 2, "errors": 1, "notice": "⏰ tardi"}, now)
+    assert "in 6 minuti" in text and "Foto" in text and "⏰ tardi" in text and text.count("\n") == 4
+    assert "riprova" not in text and "Nuovo tentativo: oggi, 09:10." in task_text.details(
+        {**r, "reason": "offline", "retry": now + 600}, now)
+    for o in ("running", "interrupted", "stopped"):
+        assert task_text.outcome({"outcome": o}) and task_text.details({**r, "outcome": o}, now)
+
+
+def test_task_dialog():
+    """P4: la finestra di un'attività restituisce ciò che ha ricevuto."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import schedule
+    from olladesk.widgets.task_dialog import TaskDialog
+    _app = QApplication.instance() or QApplication([])
+    boxes = [{"id": "mb1", "name": "Casa"}, {"id": "mb2", "name": "Lavoro"}]
+    with tempfile.TemporaryDirectory() as tmp:
+        full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
+                    paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
+                    web=True, check_queries=False, notify=False)
+        for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
+                     {"kind": "daily", "time": "00:00"},
+                     {"kind": "weekly", "days": [1, 6], "time": "08:05"},
+                     {"kind": "monthly", "day": 31, "time": "08:00"},
+                     {"kind": "hours", "hours": 5, "date": "2027-01-01", "time": "07:30"}):
+            t = schedule.new_task(when=when, now=5.0, **full)
+            d = TaskDialog(t, ["a:1b"], boxes, True)
+            got = d.fields()
+            assert got == {**full, "when": when}, got
+            assert schedule.changed(t, 9.0, **got) == t       # salvare senza toccare niente
+            assert d.save_btn.isEnabled()
+        # manca qualcosa: non si salva
+        d.model_combo.setCurrentIndex(0)
+        assert not d.save_btn.isEnabled()
+        d = TaskDialog({"model": "a:1b"}, ["a:1b"], [], False)
+        assert not d.save_btn.isEnabled() and not d.mail_combo.isEnabled()
+        d.name.setText("n")
+        d.prompt.setPlainText("p")
+        f = d.fields()
+        assert d.save_btn.isEnabled() and f["when"] == {"kind": "daily", "time": "08:00"}
+        # di partenza nessun accesso, e il controllo delle ricerche è acceso
+        assert not (f["paths"] or f["mail"] or f["calendar"] or f["web"]) and f["check_queries"]
+        assert d.hint.isHidden() and not d.queries_check.isEnabled()
+        d.kind.setCurrentIndex(d.kind.findData("weekly"))
+        for c in d.days:
+            c.setChecked(False)
+        assert not d.save_btn.isEnabled() and "almeno un giorno" in d.next_label.text()
+        d.kind.setCurrentIndex(d.kind.findData("once"))
+        d.date.setDate(d.date.date().addDays(-3))
+        assert "già passato" in d.next_label.text() and d.save_btn.isEnabled()
+        d.prompt.setPlainText("x" * (schedule.MAX_PROMPT + 1))
+        assert not d.save_btn.isEnabled() and "troppo lunga" in d.hint.text()
+        # avvisi: modello senza strumenti, server su un altro PC, rete
+        d = TaskDialog({**full, "when": ok_when()}, ["a:1b"], boxes, True, lambda _m: False,
+                       "http://10.0.0.5:11434")
+        assert all(x in d.hint.text() for x in ("non usa gli strumenti", "10.0.0.5", "escono dal PC",
+                                                "Senza il controllo")), d.hint.text()
+        assert d.save_btn.isEnabled()       # avvisa, non vieta
+
+
+def ok_when():
+    return {"kind": "daily", "time": "08:00"}
+
+
+def test_tasks_window():
+    """P4: elenco, pulsanti e aggiornamento dall'esecutore."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from olladesk import config, schedule
+    from olladesk.main_window import MainWindow
+    _app = QApplication.instance() or QApplication([])
+    path = config.config_dir() / "schedules.json"
+    path.unlink(missing_ok=True)
+    win = MainWindow()
+    chosen = []
+    warned = []
+    real_warning, QMessageBox.warning = QMessageBox.warning, lambda *a: warned.append(a[-1])
+    real_exec, real_clicked = QMessageBox.exec, QMessageBox.clickedButton
+    try:
+        win._open_tasks()
+        dlg = win._tasks_dlg
+        win._open_tasks()
+        assert win._tasks_dlg is dlg and dlg.isVisible() and not dlg.isModal()
+        assert not dlg.edit_btn.isEnabled() and "Nessuna attività" in dlg.details.text()
+        dlg._edit_fields = lambda _t: chosen.pop() if chosen else None
+        fields = dict(name="Mattino", prompt="x", model="m", when=ok_when())
+        dlg.new_btn.click()                         # annullata
+        assert not win.task_runner.tasks()
+        chosen.append(fields)
+        dlg.new_btn.click()
+        t = win.task_runner.tasks()[0]
+        assert dlg.list.topLevelItemCount() == 1 and dlg._selected()["id"] == t["id"]
+        assert dlg.details.text() == "Mai eseguita." and not dlg.chat_btn.isEnabled()
+        dlg.pause_btn.click()
+        assert not schedule.load()[0]["enabled"] and dlg.pause_btn.text() == "Riattiva"
+        assert dlg.list.topLevelItem(0).text(2) == "sospesa"
+        chosen.append({**fields, "name": "Sera"})
+        dlg.edit_btn.click()
+        assert dlg.list.topLevelItem(0).text(0) == "Sera" and not schedule.load()[0]["enabled"]
+        dlg.pause_btn.click()
+        assert schedule.load()[0]["enabled"]
+        # server spento: «Esegui ora» lo dice subito
+        win.engine._online = False
+        dlg.run_btn.click()
+        assert "non risponde" in dlg.details.text() and "✗" in dlg.list.topLevelItem(0).text(3)
+        # orario rovinato: resta, e scegliendone uno riparte
+        path.write_text(json.dumps([{**schedule.load()[0], "when": {"kind": "boh"}}]))
+        win.task_runner._tasks = schedule.load()
+        dlg.refresh()
+        assert "non è valido" in dlg.details.text() and not dlg.pause_btn.isEnabled()
+        chosen.append(fields)
+        dlg.edit_btn.click()
+        assert schedule.load()[0]["enabled"]
+        real_save, schedule.save = schedule.save, lambda _t: False
+        try:
+            dlg.pause_btn.click()
+        finally:
+            schedule.save = real_save
+        assert len(warned) == 1 and win.task_runner.tasks()[0]["enabled"]
+        # elimina: prima la domanda, con «Annulla» predefinito
+        QMessageBox.exec = lambda _b: 0
+        QMessageBox.clickedButton = lambda b: b.defaultButton()
+        dlg.delete_btn.click()
+        assert len(schedule.load()) == 1
+        QMessageBox.clickedButton = lambda b: next(x for x in b.buttons() if x.text() == "Elimina")
+        dlg.delete_btn.click()
+        assert schedule.load() == [] and dlg.list.topLevelItemCount() == 0
+    finally:
+        QMessageBox.warning = real_warning
+        QMessageBox.exec, QMessageBox.clickedButton = real_exec, real_clicked
+        win.close()
+        win.deleteLater()
+        path.unlink(missing_ok=True)
+
+
+def test_task_notification():
+    """P5: la notifica dice com'è andata, e il clic porta nel posto giusto."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config, task_text
+    from olladesk.main_window import MainWindow
+    _app = QApplication.instance() or QApplication([])
+    text = task_text.notification({"outcome": "done", "started": 5.0, "ended": 65.0,
+                                   "missing": ["<b>x"]}, 70.0)
+    assert text == "✓ riuscita in 60 secondi.\nNon trovati: ‹b›x."
+    assert len(task_text.notification({"outcome": "failed", "error": "e" * 900}, 1.0)) == \
+        task_text.MAX_NOTIFICATION
+
+    class Tray:
+        def __init__(self):
+            self.shown = []
+
+        def showMessage(self, *a):
+            self.shown.append(a)
+
+        def hide(self):
+            pass
+
+    path = config.config_dir() / "schedules.json"
+    path.unlink(missing_ok=True)
+    win = MainWindow()
+    try:
+        tray = win.tray = Tray()
+        r = win.task_runner
+        ids = [r.add(n, "x", ok_when(), model="m") for n in ("Mattino", "Sera")]
+        chat = {"id": "c1", "title": "Mattino", "updated": 1.0, "messages": [
+            {"role": "user", "display": "x"}, {"role": "assistant", "content": "IBAN segreto"}]}
+        win.engine._cache["c1"] = chat
+
+        def finish(tid, **result):
+            result = {"outcome": "done", "started": 5.0, "ended": 9.0, **result}
+            r._replace({**r.task(tid), "chat": "c1", "result": result})
+            r.finished.emit(tid, result)
+
+        finish(ids[0])
+        title, body = tray.shown[-1][:2]
+        assert title == "Mattino" and "riuscita" in body and "segreto" not in body
+        win.hide()
+        win._on_tray_message_clicked()
+        assert win.isVisible() and win._view_id == "c1" and win._tasks_dlg is None
+        # fermata dall'utente, da riprovare o spenta per quell'attività: niente
+        n = len(tray.shown)
+        finish(ids[0], outcome="stopped")
+        finish(ids[0], outcome="failed", reason="offline", retry=99.0)
+        r.update(ids[0], notify=False)
+        finish(ids[0])
+        assert len(tray.shown) == n
+        # la chat è già davanti
+        r.update(ids[0], notify=True)
+        win.isActiveWindow = lambda: True
+        finish(ids[0])
+        assert len(tray.shown) == n
+        del win.isActiveWindow
+        # non riuscita: l'elenco, con il perché
+        finish(ids[1], outcome="failed", reason="model")
+        assert "non c'è su questo server" in tray.shown[-1][1]
+        win._on_tray_message_clicked()
+        assert win._tasks_dlg.isVisible() and win._tasks_dlg._selected()["id"] == ids[1]
+        # due notifiche: Qt non dice quale, quindi l'elenco
+        win._view_id = None
+        finish(ids[0])
+        finish(ids[1])
+        win._on_tray_message_clicked()
+        assert win._view_id is None and win._tasks_dlg._selected()["id"] == ids[1]
+        win._on_tray_message_clicked()      # quella della X: mostra solo la finestra
+        # con il servizio delle notifiche si sa quale: niente tray, e la chat giusta
+        sent, n = [], len(tray.shown)
+        win._notifier.show = lambda *a: bool(sent.append(a)) or True
+        win._view_id = None
+        finish(ids[0])
+        finish(ids[1], outcome="failed", reason="model")
+        assert len(tray.shown) == n and [a[0] for a in sent] == ids and sent[1][4] is True
+        win._notifier.clicked.emit(ids[0], "gettone")
+        assert win._view_id == "c1" and os.environ.pop("XDG_ACTIVATION_TOKEN") == "gettone"
+        win._notifier.clicked.emit(ids[1], "")
+        assert win._tasks_dlg._selected()["id"] == ids[1]
+        win._notifier.failed.emit(ids[1], "Sera", True)      # rifiutata: riserva
+        assert len(tray.shown) == n + 1
+        win._notifier.show = lambda *a: False
+        # senza tray non si rompe niente
+        win.tray = None
+        finish(ids[0])
+    finally:
+        win.tray = None
+        win.close()
+        win.deleteLater()
+        path.unlink(missing_ok=True)
+
+
+def test_desktop_notifier():
+    """Il clic su org.freedesktop.Notifications, con un bus finto."""
+    import socket
+
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import desktop_notify
+    _app = QApplication.instance() or QApplication([])
+
+    def missing():
+        raise ImportError("jeepney")
+    assert desktop_notify.DesktopNotifier("app", "", connect=missing).show("a", "T", "c", "Apri") is False
+    try:
+        from jeepney import DBusAddress, HeaderFields, new_error, new_method_return, new_signal
+    except ImportError:
+        return                      # facoltativo: senza, si usa la tray
+    from itertools import count
+
+    class Conn:
+        def __init__(self):
+            self.sock, self.other = socket.socketpair()
+            self.outgoing_serial, self.sent, self.inbox = count(1), [], []
+
+        def send(self, msg, serial=None):
+            if serial is not None:
+                msg.header.serial = serial
+            self.sent.append(msg)
+
+        def receive(self, timeout=None):
+            if not self.inbox:
+                raise TimeoutError
+            msg = self.inbox.pop(0)
+            if isinstance(msg, Exception):
+                raise msg
+            return msg
+
+        def close(self):
+            self.sock.close()
+            self.other.close()
+
+    conns = []
+
+    def connect():
+        conns.append(Conn())
+        return conns[-1]
+    n = desktop_notify.DesktopNotifier("app", "icona", connect=connect)
+    clicks, failed = [], []
+    n.clicked.connect(lambda *a: clicks.append(a))
+    n.failed.connect(lambda *a: failed.append(a))
+    here = DBusAddress(desktop_notify.PATH, interface=desktop_notify.NAME)
+
+    def signal(name, sig, *body):
+        return new_signal(here, name, sig, body)
+
+    assert n.show("a", "Uno", "ok", "Apri") and n.show("b", "Due", "ok", "Apri", True)
+    c = conns[0]
+    calls = [m for m in c.sent if m.header.fields[HeaderFields.member] == "Notify"]
+    assert len(calls) == 2 and calls[0].body[3:6] == ("Uno", "ok", ["default", "Apri"])
+    for m, i in zip(calls, (7, 8)):
+        c.inbox.append(new_method_return(m, "u", (i,)))
+    c.inbox += [signal("ActionInvoked", "us", 99, "default"),      # di un'altra app
+                signal("ActivationToken", "us", 7, "gettone"),
+                signal("ActionInvoked", "us", 7, "default"),
+                signal("ActionInvoked", "us", 8, "default")]
+    n._read()
+    assert clicks == [("a", "gettone"), ("b", "")]
+    assert n.show("c", "Tre", "ok", "Apri")
+    c.inbox += [new_error(c.sent[-1], "org.freedesktop.DBus.Error.ServiceUnknown"),
+                ConnectionResetError()]
+    n._read()
+    assert failed == [("c", "Tre", False)] and n._conn is None
+    assert n.show("d", "Quattro", "ok", "Apri") and len(conns) == 2      # riaperto
+    n.close()
+
 if __name__ == "__main__":
     sys.exit(main())

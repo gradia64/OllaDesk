@@ -1,0 +1,120 @@
+"""Testi delle attività programmate: orario, prossima esecuzione, esito.
+
+`task_runner` salva dei codici; qui diventano frasi per la finestra (e per
+la notifica). Senza Qt.
+"""
+from __future__ import annotations
+
+import datetime
+
+from .i18n import N_, _
+
+MAX_NOTIFICATION = 300
+
+WEEKDAYS = (N_("lunedì"), N_("martedì"), N_("mercoledì"), N_("giovedì"), N_("venerdì"),
+            N_("sabato"), N_("domenica"))
+
+
+def moment(ts: float, now: float) -> str:
+    """«oggi, 08:00», «domani, 08:00» o la data."""
+    at = datetime.datetime.fromtimestamp(ts)
+    days = (at.date() - datetime.datetime.fromtimestamp(now).date()).days
+    day = {-1: _("ieri"), 0: _("oggi"), 1: _("domani")}.get(days) or at.strftime("%Y-%m-%d")
+    return f"{day}, {at:%H:%M}"
+
+
+def when_text(when: dict | None) -> str:
+    if when is None:
+        return _("orario non valido")
+    kind, time = when["kind"], when["time"]
+    if kind == "once":
+        return _("una volta, {date} alle {time}").format(date=when["date"], time=time)
+    if kind == "daily":
+        return _("ogni giorno alle {time}").format(time=time)
+    if kind == "weekly":
+        if when["days"] == [0, 1, 2, 3, 4]:
+            return _("dal lunedì al venerdì alle {time}").format(time=time)
+        return _("{days} alle {time}").format(
+            days=", ".join(_(WEEKDAYS[d]) for d in when["days"]), time=time)
+    if kind == "monthly":
+        if when["day"] == 31:
+            return _("l'ultimo giorno del mese alle {time}").format(time=time)
+        return _("il giorno {day} del mese alle {time}").format(day=when["day"], time=time)
+    if when["hours"] == 1:
+        return _("ogni ora")
+    return _("ogni {hours} ore").format(hours=when["hours"])
+
+
+def outcome(result: dict) -> str:
+    """Esito in poche parole, "" se non è mai partita."""
+    return {
+        "running": _("in corso…"),
+        "done": "✓ " + _("riuscita"),
+        "failed": "✗ " + _("non riuscita"),
+        "stopped": _("fermata"),
+        "interrupted": _("interrotta"),
+    }.get(result.get("outcome"), "")
+
+
+def _reason(result: dict) -> str:
+    return {
+        "offline": _("Il server dei modelli non risponde."),
+        "model": _("Il modello scelto non c'è su questo server, o non è adatto alla chat. "
+                   "OllaDesk non ne usa un altro al suo posto."),
+        "tools": _("Il modello scelto non usa gli strumenti: non può leggere posta e calendario."),
+        "mail": _("La casella scelta non è disponibile: controlla l'account e la password in "
+                  "Impostazioni → Posta."),
+        "calendar": _("Il calendario non è disponibile: controlla l'account e la password in "
+                      "Impostazioni → Calendario."),
+        "paths": _("Nessuna delle cartelle e dei file scelti si trova più."),
+        "empty": _("Il modello ha finito senza scrivere una risposta."),
+        "save": _("L'attività non si può salvare sul disco, quindi non è partita."),
+    }.get(result.get("reason"), "")
+
+
+def details(result: dict, now: float) -> str:
+    """Che cosa è successo nell'ultima esecuzione, una frase per riga."""
+    if not result.get("outcome"):
+        return _("Mai eseguita.")
+    return "\n".join([_("Ultima esecuzione: {when}").format(
+        when=moment(result.get("started") or 0, now)) + ", " + _how(result), *_more(result, now)])
+
+
+def notification(result: dict, now: float) -> str:
+    """Corpo della notifica: com'è andata, mai la risposta del modello, che si
+    leggerebbe anche a schermo bloccato."""
+    text = "\n".join([_how(result), *_more(result, now)])
+    # alcuni desktop leggono il corpo come HTML: nomi di file ed errori no
+    text = text.replace("<", "‹").replace(">", "›")
+    return text if len(text) <= MAX_NOTIFICATION else text[:MAX_NOTIFICATION - 1].rstrip() + "…"
+
+
+def _how(result: dict) -> str:
+    started, ended = result.get("started") or 0, result.get("ended") or 0
+    head = outcome(result)
+    if result["outcome"] in ("done", "failed", "stopped") and ended - started >= 1:
+        secs = round(ended - started)
+        head += " " + (_("in {n} secondi").format(n=secs) if secs < 90
+                       else _("in {n} minuti").format(n=round(secs / 60)))
+    return head + ("" if head.endswith("…") else ".")
+
+
+def _more(result: dict, now: float) -> list[str]:
+    lines = []
+    if result["outcome"] == "interrupted":
+        lines.append(_("OllaDesk si è chiusa prima della fine: non si ripete da sola."))
+    if result["outcome"] == "failed":
+        lines.append(_reason(result) or result.get("error") or _("Errore non riconosciuto."))
+        if result.get("retry"):
+            lines.append(_("Nuovo tentativo: {when}.").format(when=moment(result["retry"], now)))
+    if result.get("missing"):
+        lines.append(_("Non trovati: {names}.").format(names=", ".join(result["missing"])))
+    if result.get("blocked"):
+        lines.append(_("Ricerche web fermate perché ripetevano testi letti: {n}.").format(
+            n=result["blocked"]))
+    if result.get("errors"):
+        lines.append(_("Altre chiamate agli strumenti non riuscite: {n}. Le trovi nella "
+                       "chat.").format(n=result["errors"]))
+    if result.get("notice") and result.get("reason") != "empty":
+        lines.append(result["notice"])
+    return lines

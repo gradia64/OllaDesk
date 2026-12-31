@@ -62,6 +62,9 @@ class TaskRunner(QObject):
             schedule.save(self._tasks)
         engine.generation_finished.connect(self._on_generation_finished)
         engine.busy_changed.connect(self._on_busy_changed)
+        # «Esegui ora» che aspettava l'elenco dei modelli non attende il timer
+        engine.models_changed.connect(self._on_models)
+        engine.caps_changed.connect(self._on_models)
         self._timer = QTimer(self)
         self._timer.setInterval(CHECK_MS)
         self._timer.timeout.connect(self.tick)
@@ -136,12 +139,18 @@ class TaskRunner(QObject):
     # --------------------------------------------------------------- coda
 
     def tick(self) -> None:
-        now = self._clock()
+        now, before = self._clock(), set(self._queue)
         for t in self._tasks:
             planned = schedule.due(t, now)
             if planned is not None:
                 self._enqueue(t["id"], planned)
         self._start_next()
+        if set(self._queue) != before:
+            self.changed.emit()
+
+    def _on_models(self, *_a) -> None:
+        if any(e["manual"] for e in self._queue.values()):
+            QTimer.singleShot(0, self, self._start_next)
 
     def _enqueue(self, task_id: str, planned: float, manual: bool = False) -> None:
         old = self._queue.get(task_id)
@@ -250,7 +259,7 @@ class TaskRunner(QObject):
                          "outcome": "", "error": ""}
         late = not entry["manual"] and now - entry["planned"] > schedule.GRACE
         note = "⏰ " + _("Attività prevista per {when}, eseguita in ritardo.").format(
-            when=time.strftime("%d/%m/%Y %H:%M", time.localtime(entry["planned"]))) if late else ""
+            when=time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["planned"]))) if late else ""
         run = {"id": t["id"], "name": t["name"], "planned": entry["planned"], "now": now,
                "check_queries": t["check_queries"], "note": note}
         self._current["run"] = run

@@ -154,6 +154,21 @@ HELP_SECTIONS = (
         "mail.\n"
         "• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si "
         "ripetono e quelli con invitati si cancellano dal programma del calendario.")),
+    (N_("Attività programmate"), N_(
+        "«Attività» nella barra laterale (Ctrl+T) fa partire una richiesta da sola: una volta, "
+        "ogni giorno, in certi giorni della settimana o del mese, ogni tot ore. Per esempio: "
+        "«Riassumi le mail arrivate da ieri e gli impegni di oggi», ogni giorno alle 8.\n"
+        "• OllaDesk deve essere aperta, anche solo nella tray. Un orario saltato si recupera una "
+        "volta sola, se lo vuoi.\n"
+        "• Per ogni attività scegli modello, cartelle, casella, calendario e ricerca web. Può "
+        "soltanto leggere: non scrive file, non salva bozze e non cambia il calendario.\n"
+        "• Ogni attività ha la sua chat, con tutte le risposte. Se ci scrivi tu, vale come una "
+        "conversazione normale.\n"
+        "• Quando finisce arriva una notifica con l'esito; il clic "
+        "apre la chat. Non riporta la risposta del modello.\n"
+        "• Se manca qualcosa, come il modello o la casella, non parte e l'elenco dice perché. Se "
+        "Ollama non risponde riprova dopo 10 minuti.\n"
+        "• «Esegui ora» la prova subito, anche se è sospesa.")),
     (N_("Ragionamento"), N_(
         "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano "
         "(badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, "
@@ -203,6 +218,7 @@ SHORTCUTS = (
     ("Ctrl+K", N_("Cerca tra le conversazioni")),
     ("Ctrl+B", N_("Mostra o nasconde la barra laterale")),
     ("Ctrl+M", N_("Gestione dei modelli")),
+    ("Ctrl+T", N_("Attività programmate")),
     ("Ctrl+D", N_("Companion web")),
     ("Ctrl+,", N_("Impostazioni")),
     ("F1", N_("Questo aiuto")),

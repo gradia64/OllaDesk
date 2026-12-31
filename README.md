@@ -97,6 +97,13 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   answers and web sources, saved wherever you want. The reasoning and the tools used are
   included only if you choose so, because they may contain text from messages and files; only
   the names of attachments and images are kept. It all happens on the PC, without a model.
+- **Scheduled tasks** ("Tasks" in the sidebar, Ctrl+T): a request that starts by itself
+  once, every day, on certain days of the week or month, or every few hours, with the model,
+  folders, mailbox, calendar and web search chosen for it. It can only read, and the answers
+  are collected in its own chat. OllaDesk must be open, even just in the tray; a missed run
+  is made up for only once. At the end a notification says how it went, without the model's
+  answer, and clicking it opens the chat. If the model or the mailbox is missing it does not start, and the
+  list says why.
 - **Attachments as context** (📎 in the input): text and code files (inlined
   in the message), PDFs (requires the optional `pypdf` package), Word, Excel
   and OpenDocument documents (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -595,6 +602,7 @@ menu.
 | `Ctrl+B` | Show/hide sidebar |
 | `Ctrl+K` | Search conversations |
 | `Ctrl+M` | Model management (download/removal) |
+| `Ctrl+T` | Scheduled tasks |
 | `Ctrl+D` | Web companion (phone and tablet) |
 | `Ctrl+,` | Open settings |
 | `F1` | Help: main features and shortcuts |
@@ -625,6 +633,7 @@ Everything is saved in `$XDG_CONFIG_HOME/olladesk` (by default
 | `chats/index.json` | Conversation index (metadata only) |
 | `olladesk.lock` | Empty file that keeps two copies from using the same folder; it can stay there |
 | `projects.json` | Projects (id, name and settings); which project a chat belongs to is in the chat file |
+| `schedules.json` | Scheduled tasks, with the result of the last run; the answers are in their chats |
 | `chats/<id>.json` | One conversation per file: saving a message doesn't rewrite the archive |
 | `attachments/` | Images pasted from the clipboard (private folder, permissions 700) |
 
@@ -713,6 +722,7 @@ olladesk/
   export.py                 export a chat to .md, .pdf, .docx or .odt
   schedule.py               scheduled task times: next run, missed runs, file
   task_runner.py            runs the scheduled tasks, read-only
+  task_text.py              schedule, next run and result in words
   spreadsheet.py            spreadsheets (.xlsx, .ods) for write_spreadsheet, standard library only
   sheet_edit.py             added rows and corrected cells in an .xlsx (edit_spreadsheet)
   workers.py                registry of active and stopping QThread workers
@@ -725,6 +735,8 @@ olladesk/
     chat_area.py            message area + input (attachments, web search)
     mail_account_dialog.py  mail account dialog (form, test connection)
     project_dialog.py       project settings window (folders, model, instructions)
+    access_fields.py        fields shared by projects and tasks (folders, model, mailbox)
+    task_dialog.py          scheduled tasks windows
     export_dialog.py        dialog to export a conversation
     calendar_settings.py    Settings → Calendar: account list and connection test
     message.py              message bubbles

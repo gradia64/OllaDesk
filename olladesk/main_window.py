@@ -7,6 +7,7 @@ gli eventi del motore che riguardano la conversazione visualizzata.
 from __future__ import annotations
 
 import html
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt, QTimer, QUrl, Signal
@@ -29,8 +30,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import (__version__, app_update, calendar_account, companion, config, export, icons,
-               mail_account, mail_jobs, servers, theme, tools, updater, web_search)
+from . import (__version__, app_update, calendar_account, companion, config, desktop_notify,
+               export, icons, mail_account, mail_jobs, servers, task_text, theme, tools, updater, web_search)
 from .i18n import _
 from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint, gpu_note
 from .ollama_client import GpuCheckWorker, GpuFreeWorker, shutdown_workers
@@ -43,6 +44,7 @@ from .widgets.settings_dialog import SettingsDialog
 from .widgets.export_dialog import ExportDialog
 from .widgets.project_dialog import ProjectSettingsDialog
 from .widgets.sidebar import ChatSidebar
+from .widgets.task_dialog import TaskDialog, TasksDialog
 from .workers import WorkerRegistry
 
 
@@ -128,8 +130,16 @@ class MainWindow(QMainWindow):
         self._status_timer.setInterval(30_000)
         self._status_timer.timeout.connect(self._check_server)
         self._status_timer.start()
+        self._tasks_dlg: TasksDialog | None = None
         self.task_runner = TaskRunner(self.engine, self)
+        self.task_runner.finished.connect(self._on_task_finished)
         self.task_runner.start()
+        self._notified: dict[str, str] = {}    # attività notificate → chat, fino al clic
+        self._notifier = desktop_notify.DesktopNotifier(
+            "io.github.gradia64.OllaDesk",
+            str(Path(__file__).resolve().parent / "assets" / "olladesk.svg"), self)
+        self._notifier.clicked.connect(self._on_notification_clicked)
+        self._notifier.failed.connect(self._on_notification_failed)
         QTimer.singleShot(150, self._check_server)
         QTimer.singleShot(150, self._refresh_models)
         # dopo l'avvio, per non rallentarlo: al massimo una volta al giorno
@@ -278,6 +288,7 @@ class MainWindow(QMainWindow):
         self.sidebar.projectRenamed.connect(self._rename_project)
         self.sidebar.projectDeleted.connect(self._delete_project)
         self.sidebar.modelsRequested.connect(self._open_models)
+        self.sidebar.tasksRequested.connect(self._open_tasks)
         self.sidebar.companionRequested.connect(self._open_companion)
         self.sidebar.settingsRequested.connect(self.open_settings)
 
@@ -338,6 +349,7 @@ class MainWindow(QMainWindow):
             ("Ctrl+,", self.open_settings),
             ("F1", lambda: self.open_settings("help")),
             ("Ctrl+M", self._open_models),
+            ("Ctrl+T", self._open_tasks),
             ("Ctrl+D", self._open_companion),
         ):
             sc = QShortcut(QKeySequence(seq), self)
@@ -649,6 +661,89 @@ class MainWindow(QMainWindow):
         dlg.deleteLater()
         if changed:
             self._refresh_models()
+
+    # ------------------------------------------------------- attività programmate
+
+    def _open_tasks(self) -> None:
+        """Non blocca la finestra: l'attività si segue nella sua chat."""
+        if self._tasks_dlg is None:
+            self._tasks_dlg = TasksDialog(self.task_runner, self._edit_task, self)
+            self._tasks_dlg.chatRequested.connect(self._open_task_chat)
+        self._tasks_dlg.refresh()
+        self._tasks_dlg.show()
+        self._tasks_dlg.raise_()
+        self._tasks_dlg.activateWindow()
+
+    def _edit_task(self, task: dict | None) -> dict | None:
+        e = self.engine
+        dlg = TaskDialog(
+            task or {"model": self.current_model() or e.server()["model"] or ""},
+            e.chat_model_names(), mail_account.entries(self.settings), e.calendar_available(),
+            tools_ok=lambda m: None if e.model_caps(m) is None else e.tools_supported(m),
+            host=e.host, parent=self._tasks_dlg)
+        fields = dlg.fields() if dlg.exec() == QDialog.DialogCode.Accepted else None
+        dlg.deleteLater()
+        return fields
+
+    def _on_task_finished(self, task_id: str, result: dict) -> None:
+        """Notifica dell'esito. Non se l'ha fermata l'utente, se ha la chat
+        davanti o se si riprova tra poco: allora conta l'esito dopo."""
+        t = self.task_runner.task(task_id)
+        if t is None or not t["notify"] or result["outcome"] == "stopped" or result.get("retry"):
+            return
+        chat_id = t["chat"] if result.get("reason") != "save" else ""
+        if self.isActiveWindow() and chat_id and chat_id == self._view_id:
+            return
+        warning = result["outcome"] == "failed"
+        body = task_text.notification(result, time.time())
+        self._notified[task_id] = chat_id
+        if not self._notifier.show(task_id, t["name"], body, _("Apri la chat"), warning):
+            self._notify_from_tray(task_id, t["name"], body, warning)
+
+    def _notify_from_tray(self, task_id: str, title: str, body: str, warning: bool) -> None:
+        """Riserva quando il servizio delle notifiche non si raggiunge."""
+        if self.tray is None:
+            QApplication.alert(self)      # evidenziata nella barra del desktop
+            return
+        icon = QSystemTrayIcon.MessageIcon
+        self.tray.showMessage(title, body, icon.Warning if warning else icon.Information, 10_000)
+
+    def _on_notification_failed(self, task_id: str, title: str, warning: bool) -> None:
+        t = self.task_runner.task(task_id)
+        if t is not None:
+            self._notify_from_tray(task_id, title, task_text.notification(t["result"], time.time()),
+                                   warning)
+
+    def _on_notification_clicked(self, task_id: str, token: str) -> None:
+        chat_id = self._notified.pop(task_id, "")
+        desktop_notify.use_activation_token(token)
+        self._show_task_result(task_id, chat_id)
+
+    def _on_tray_message_clicked(self) -> None:
+        """La tray non dice quale notifica: con più di una si apre l'elenco."""
+        notified, self._notified = self._notified, {}
+        if not notified:
+            self.show_from_outside()
+            return
+        task_id, chat_id = list(notified.items())[-1]
+        self._show_task_result(task_id, chat_id if len(notified) == 1 else "")
+
+    def _show_task_result(self, task_id: str, chat_id: str) -> None:
+        """La chat con la risposta, o l'elenco delle attività con il perché."""
+        if not self.show_from_outside():
+            return
+        t = self.task_runner.task(task_id)
+        failed = t is not None and t["result"].get("outcome") == "failed"
+        if not failed and self.engine.chat(chat_id) is not None:
+            self._open_chat(chat_id)
+            return
+        self._open_tasks()
+        self._tasks_dlg.select(task_id)
+
+    def _open_task_chat(self, chat_id: str) -> None:
+        self._open_chat(chat_id)
+        self.raise_()
+        self.activateWindow()
 
     # -------------------------------------------------------------- conversazioni
 
@@ -1394,6 +1489,7 @@ class MainWindow(QMainWindow):
         menu.addAction(act_quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._on_tray_activated)
+        self.tray.messageClicked.connect(self._on_tray_message_clicked)
         self.tray.show()
 
     def _on_tray_activated(self, reason) -> None:
@@ -1630,6 +1726,7 @@ class MainWindow(QMainWindow):
             self.tray.hide()   # via l'icona subito: niente residui nel pannello
         self._companion.stop()
         self.task_runner.stop()
+        self._notifier.close()
         # ferma e attende (con limite) TUTTI i worker: un QThread distrutto
         # mentre è in esecuzione fa abortire il processo. Gli "zombie" bloccati
         # su un socket muoiono al loro timeout di rete.

@@ -84,6 +84,7 @@ class ChatSidebar(QWidget):
     projectSettingsRequested = Signal(str)          # id
     projectSettingsFromChat = Signal(str, str)      # id del progetto, chat da cui copiarle
     modelsRequested = Signal()
+    tasksRequested = Signal()
     companionRequested = Signal()
     settingsRequested = Signal()
 
@@ -182,6 +183,12 @@ class ChatSidebar(QWidget):
         self.models_btn.clicked.connect(self.modelsRequested.emit)
         lay.addWidget(self.models_btn)
 
+        self.tasks_btn = QPushButton(_("Attività"), self)
+        self.tasks_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tasks_btn.setToolTip(_("Attività programmate: richieste che partono da sole all'orario scelto (Ctrl+T)"))
+        self.tasks_btn.clicked.connect(self.tasksRequested.emit)
+        lay.addWidget(self.tasks_btn)
+
         self.companion_btn = QPushButton(_("Companion"), self)
         self.companion_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.companion_btn.setToolTip(_("OllaDesk dal telefono: attivazione, abbinamento, dispositivi (Ctrl+D)"))
@@ -209,7 +216,7 @@ class ChatSidebar(QWidget):
         self._palette = theme.palette_for(theme_name)
         fg = self._palette["text"]
         for btn, name in ((self.new_btn, "plus"), (self.models_btn, "boxes"),
-                          (self.companion_btn, "smartphone"), (self.settings_btn, "settings")):
+                          (self.tasks_btn, "clock"), (self.companion_btn, "smartphone"), (self.settings_btn, "settings")):
             icons.set_icon(btn, name, fg, 16)
             # QPushButton non ha uno spazio tra icona e testo: lo dà uno spazio
             # in testa all'etichetta, solo se l'icona c'è

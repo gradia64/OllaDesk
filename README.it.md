@@ -102,6 +102,13 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   risposte e fonti web, salvato dove vuoi. Ragionamento e strumenti usati ci entrano solo se
   lo scegli, perché possono contenere testi di mail e file; di allegati e immagini resta il
   nome. Si fa tutto sul PC, senza passare da un modello.
+- **Attività programmate** («Attività» nella barra laterale, Ctrl+T): una richiesta che
+  parte da sola una volta, ogni giorno, in certi giorni della settimana o del mese, oppure ogni tot
+  ore, con il modello, le cartelle, la casella, il calendario e la ricerca web scelti per lei. Può
+  soltanto leggere, e le risposte si raccolgono nella sua chat. OllaDesk deve essere
+  aperta, anche solo nella tray; un orario saltato si recupera una volta sola. Alla fine una
+  notifica dice com'è andata, senza la risposta del modello, e il clic apre la chat. Se manca il
+  modello o la casella non parte e l'elenco dice perché.
 - **Allegati come contesto** (📎 nell'input): file di testo e codice (inlinati
   nel messaggio), PDF (richiede il pacchetto opzionale `pypdf`), documenti
   Word, Excel e OpenDocument (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -617,6 +624,7 @@ li avevi copiati a mano, cancellali per non avere OllaDesk due volte nel menu.
 | `Ctrl+B`    | Mostra/nascondi la sidebar      |
 | `Ctrl+K`    | Cerca tra le conversazioni      |
 | `Ctrl+M`    | Gestione modelli (download/rimozione) |
+| `Ctrl+T`    | Attività programmate |
 | `Ctrl+D`    | Companion web (telefono e tablet) |
 | `Ctrl+,`    | Apri le impostazioni            |
 | `F1`        | Aiuto: funzioni principali e scorciatoie |
@@ -648,6 +656,7 @@ Tutto è salvato in `$XDG_CONFIG_HOME/olladesk` (di default
 | `chats/index.json`  | Indice delle conversazioni (solo metadati) |
 | `olladesk.lock`     | File vuoto che impedisce a due copie di usare la stessa cartella; può restare lì |
 | `projects.json`     | Progetti (id, nome e impostazioni); a quale progetto appartiene una chat sta nel file della chat |
+| `schedules.json`    | Attività programmate, con l'esito dell'ultima esecuzione; le risposte stanno nelle loro chat |
 | `chats/<id>.json`   | Una conversazione per file: salvare un messaggio non riscrive l'archivio |
 | `attachments/`      | Immagini incollate dagli appunti (cartella privata, permessi 700) |
 
@@ -737,6 +746,7 @@ olladesk/
   export.py                 esportare una chat in .md, .pdf, .docx o .odt
   schedule.py               orari delle attività programmate: prossima esecuzione, orari saltati, file
   task_runner.py            esecuzione delle attività programmate, in sola lettura
+  task_text.py              orari, prossima esecuzione ed esito in parole
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard
   sheet_edit.py             righe aggiunte e celle corrette in un .xlsx (edit_spreadsheet)
   workers.py                registro dei worker QThread attivi e in arresto
@@ -749,6 +759,8 @@ olladesk/
     chat_area.py            area messaggi + input (allegati, ricerca web)
     mail_account_dialog.py  dialogo di un account di posta (modulo, prova)
     project_dialog.py       finestra delle impostazioni di un progetto (cartelle, modello, istruzioni)
+    access_fields.py        campi comuni di progetti e attività (cartelle, modello, casella)
+    task_dialog.py          finestre delle attività programmate
     export_dialog.py        finestra per esportare una conversazione
     calendar_settings.py    Impostazioni → Calendario: elenco degli account e prova della connessione
     message.py              bolle dei messaggi
