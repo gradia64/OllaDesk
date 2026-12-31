@@ -1023,9 +1023,9 @@ msgstr "omitido"
 
 #: olladesk/mail_jobs.py:827
 #: olladesk/payments.py:146
-#: olladesk/sheet_edit.py:777
-#: olladesk/sheet_edit.py:746
-#: olladesk/sheet_edit.py:1024
+#: olladesk/sheet_edit.py:827
+#: olladesk/sheet_edit.py:795
+#: olladesk/sheet_edit.py:1075
 msgid "da controllare"
 msgstr "por revisar"
 
@@ -1628,31 +1628,31 @@ msgstr "sin moneda"
 msgid "importi da controllare: {n}"
 msgstr "importes por comprobar: {n}"
 
-#: olladesk/sheet_edit.py:765
+#: olladesk/sheet_edit.py:815
 msgid "possibile doppione"
 msgstr "posible duplicado"
 
-#: olladesk/sheet_edit.py:771
+#: olladesk/sheet_edit.py:821
 #, python-brace-format
 msgid "non aggiunta, stessa data e stesso importo di: {row}"
 msgstr "no añadida, misma fecha y mismo importe que: {row}"
 
-#: olladesk/sheet_edit.py:789
+#: olladesk/sheet_edit.py:839
 #, python-brace-format
 msgid "stessa data e stesso importo di: {row}"
 msgstr "misma fecha y mismo importe que: {row}"
 
-#: olladesk/sheet_edit.py:794
+#: olladesk/sheet_edit.py:844
 #, python-brace-format
 msgid "cartella che non esiste: «{name}»"
 msgstr "carpeta que no existe: «{name}»"
 
-#: olladesk/sheet_edit.py:802
+#: olladesk/sheet_edit.py:853
 #, python-brace-format
 msgid "righe: {before} → {after}"
 msgstr "filas: {before} → {after}"
 
-#: olladesk/sheet_edit.py:845
+#: olladesk/sheet_edit.py:896
 #, python-brace-format
 msgid "pagamento segnato nelle note di: {row}"
 msgstr "pago anotado en las notas de: {row}"

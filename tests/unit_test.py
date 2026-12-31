@@ -12666,6 +12666,60 @@ def test_foreign_expenses_and_totals():
         assert any(r.endswith("\t25") or "\t25\t" in r for r in body), body
 
 
+def test_explicit_currency_survives_reopening():
+    """«5,00 €» tra numeri senza valuta: resta in euro anche riletto dal file."""
+    import io
+    import re as _re
+    import zipfile
+
+    from olladesk import sheet_edit, spreadsheet
+    head, day = ["Data", "Fornitore", "Importo", "Note"], "2026-12-20"
+
+    def edit(data, add=(), change=()):
+        r = sheet_edit.edit(data, [dict(zip(head, a, strict=False)) for a in add],
+                            [{"where": {"Fornitore": w}, "set": s} for w, s in change])
+        return r.data, sheet_edit.totals_text(r.totals)
+
+    def styles(data):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            return z.read("xl/styles.xml").decode()
+
+    def with_styles(data, change):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(out, "w") as new:
+            for i in z.infolist():
+                old = z.read(i)
+                new.writestr(i, change(old.decode()).encode() if i.filename == "xl/styles.xml" else old)
+        return out.getvalue()
+    start = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+        head, [day, "Extra", 10, ""], [day, "Delta", 25, ""], ["2026-12-21", "Altro", "25,00 USD", ""]]}])
+    plain = with_styles(start, lambda t: _re.sub(r"<numFmts.*?</numFmts>", "", _re.sub(
+        r'<xf numFmtId="16\d"[^>]*/>', "", t).replace('<cellXfs count="7">', '<cellXfs count="3">')))
+    odd = with_styles(start, lambda t: t.replace("<cellXfs", "<!-- a mano --><cellXfs"))
+    want = "Importo 5,00 € · 25,00 USD · 35,00 senza valuta"
+    for data in (start, plain, odd):
+        one, total = edit(data, add=[("2026-12-22", "Nuovo", "5,00 €", "")])
+        assert total == want, total
+        two, total = edit(one, change=[("Delta", {"Note": "verificata"})])
+        assert total == want, total
+        _three, total = edit(two, change=[("Nuovo", {"Note": "x"})])
+        assert total == want, total                     # anche se la valuta stava solo nella nota
+    assert styles(edit(start, add=[(day, "N", "5,00 €", "")])[0]) == styles(start)      # il formato c'è già
+    text = styles(edit(plain, add=[(day, "N", "5,00 €", ""), (day, "M", "6,00 €", "")])[0])
+    assert text.count("<numFmt ") == 1 and '<cellXfs count="4">' in text and "&#8364;" in text, text
+    # un importo corretto, e la valuta che diceva solo la nota
+    one, total = edit(start, change=[("Delta", {"Importo": "26,00 €"})])
+    assert total == "Importo 26,00 € · 25,00 USD · 10,00 senza valuta", total
+    assert edit(one, change=[("Extra", {"Note": "x"})])[1] == total
+    said = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+        head, [day, "Uno", 5, "Valuta: EUR"], [day, "Due", 35, ""]]}])
+    one, total = edit(said, change=[("Uno", {"Note": "vista"})])
+    assert total == "Importo 5,00 € · 35,00 senza valuta", total
+    assert edit(one, change=[("Due", {"Note": "x"})])[1] == total
+    # una cella in euro non fa diventare euro le altre, né ferma i dollari
+    assert edit(one, add=[(day, "Tre", "1,00 USD", "")])[1] == "Importo 5,00 € · 1,00 USD · 35,00 senza valuta"
+
+
 def test_paypal_payments():
     """F8: il pagamento PayPal di una fattura va nelle sue note, non in un'altra riga."""
     import shutil
