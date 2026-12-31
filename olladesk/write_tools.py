@@ -1406,7 +1406,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 # l'elenco è per l'utente, non per il modello
                 rows = [d.replace(sheet_edit.SAME_AS, "  ≈  ") for d in (*r.doubles, *r.twins)]
                 task.doubles += [d for d in rows if d not in task.doubles]
-                task.refused += [x for text in r.refused if (x := (label, text)) not in task.refused]
+                # due righe uguali nella stessa chiamata sono due; la stessa ripetuta dopo no
+                for text in dict.fromkeys(r.refused):
+                    task.refused += [(label, text)] * (r.refused.count(text) - task.refused.count((label, text)))
         if not r.data:
             tell_doubles()
             doubles += tell_unsure(r.unsure) + tell_payments(r, label)
@@ -1535,7 +1537,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if into:
             raw = f"{folder}/{attachment_name(a['name'])}"
         elif "/" in a["name"] and raw.endswith("/" + a["name"].strip("/")):
-            # «INV/2026/7859276.pdf» è il nome dato dal mittente: le sue barre non
+            # «INV/2026/1000123.pdf» è il nome dato dal mittente: le sue barre non
             # sono cartelle chieste dall'utente (prova sulla posta vera del 2026-12-31)
             raw = raw[:-len(a["name"].strip("/"))] + attachment_name(a["name"].strip("/"))
         s, rel, real = targets.resolve(raw)

@@ -78,6 +78,11 @@ def money(cents: int, currency: str = "") -> str:
     return (text if language() == "en" else text.replace(".", ",")) + " " + (currency or "€")
 
 
+def from_paypal(sender: object) -> bool:
+    """La mail è di PayPal: conta l'indirizzo, non il nome mostrato."""
+    return bool(_SENDER.fullmatch("@" + parseaddr(str(sender or ""))[1].rpartition("@")[2]))
+
+
 def _currency(cents: set[int], text: str) -> str:
     """La valuta estera di quell'importo nel testo; "" se sono euro o non si sa."""
     found = {mail_jobs._currency(m["c1"] or m["c2"] or "") for m in mail_jobs._AMOUNT.finditer(text)
@@ -144,7 +149,7 @@ class Payments:
         if got is None:
             got = self._mails[where] = Receipt(
                 where, str(r.get("subject") or ""),
-                bool(_SENDER.fullmatch("@" + parseaddr(str(r.get("from") or ""))[1].rpartition("@")[2])),
+                from_paypal(r.get("from")),
                 _Doc(""))
         got.doc.add("\n".join(str(r.get(k) or "") for k in ("date", "subject", "snippet", "text")))
 
@@ -176,12 +181,20 @@ class Payments:
         le righe sono più delle mail del negozio, e qualcosa le distingue. Una
         mail può avere due fatture uguali: senza un indizio resta un dubbio."""
         shops = [m for m in self._hits(p) if not m.paypal]
-        ours = " ".join(m.doc.text for m in self._free(p, rest or others))
+        free = self._free(p, rest or others)
+        ours = " ".join(m.doc.text for m in free)
         if not ours or not shops:
             return None
+
+        def taken(x: Line) -> bool:
+            """La nota dice che la fattura ha un altro pagamento. «Pagamento
+            PayPal» scritto dal modello non lo dice: può essere questo (prova
+            dell'utente del 2026-12-31, 59,31 € contati due volte)."""
+            uids = set(re.findall(r"\bUID (\d+)", x.note)) if NAME.search(x.note) else set()
+            return bool(uids) and not uids & {m.where[1] for m in free}
         twins = [x for x in others if x.amounts & p.amounts and not NAME.search(x.who)
-                 and not NAME.search(x.note) and (d := _distance(p, x)) is not None and d <= WINDOW
-                 and (d == 0 or self._named(p, x.text) or self._named(x, p.text))]
+                 and not taken(x) and (d := _distance(p, x)) is not None and d <= WINDOW
+                 and (d == 0 or self.named(p, x.text) or self.named(x, p.text))]
         if not twins:
             return None
         theirs = " ".join(m.doc.text for m in shops)
@@ -194,7 +207,10 @@ class Payments:
         mine, best = score(p), max(map(score, twins))
         if best > mine:
             return None
-        return min(twins, key=lambda x: _distance(p, x)), mine > best and len(twins) + 1 > len(shops)
+        twin, more = min(twins, key=lambda x: _distance(p, x)), len(twins) + 1 > len(shops)
+        if NAME.search(twin.note) and not more:
+            return None                   # una mail del negozio per ogni riga: sono acquisti diversi
+        return twin, mine > best and more
 
     def receipt(self, p: Line, others: list[Line] = (), rest: list[Line] = ()) -> Receipt | None | bool:
         """La ricevuta PayPal da cui viene la riga; True se è un pagamento ma la
@@ -204,7 +220,7 @@ class Payments:
         hits = self._hits(p)
         ours = [m for m in hits if m.paypal]
         if NAME.search(p.who):
-            named = [m for m in ours if self._named(Line(m.subject, ""), p.text)]
+            named = [m for m in ours if self.named(Line(m.subject, ""), p.text)]
             return (named or ours or [True])[0]
         ours = self._free(p, rest or others)
         if ours and any(not m.paypal for m in hits):
@@ -214,7 +230,7 @@ class Payments:
         return ours[0] if ours else None
 
     @staticmethod
-    def _named(line: Line, text: str) -> bool:
+    def named(line: Line, text: str) -> bool:
         """Il fornitore di `line` si riconosce in `text`, o hanno lo stesso
         numero d'ordine («Codice ordine» del negozio nella ricevuta)."""
         low = text.casefold()
@@ -263,7 +279,7 @@ class Payments:
         pool = [x for x in shops if x.amounts & wanted
                 and near.get(id(x), 999) <= (RATES_WINDOW if total else WINDOW)
                 and _row_currency(wanted, x.text) == foreign]
-        named = [x for x in pool if self._named(x, text)]
+        named = [x for x in pool if self.named(x, text)]
         free = [x for x in pool if not NAME.search(x.note)]
         best = sorted((x for x in free if x in named), key=lambda x: near[id(x)])
         note = ", ".join(x for x in ("PayPal", min(p.days).isoformat() if len(p.days) == 1 else "",
@@ -283,7 +299,7 @@ class Payments:
             # il totale del piano può essere già in una riga «PayPal»
             same = [x for x in lines if NAME.search(x.who) and x.amounts & wanted
                     and near.get(id(x), 999) <= RATES_WINDOW and _row_currency(wanted, x.text) == foreign]
-            if sure := [x for x in same if self._named(Line(p.text, p.text), x.text)]:
+            if sure := [x for x in same if self.named(Line(p.text, p.text), x.text)]:
                 return Verdict("same", sure[0], where=where)
             extra = "; ".join(x for x in (extra, _("rata, il totale è {amount}").format(
                 amount=money(total, foreign))) if x)
@@ -293,7 +309,7 @@ class Payments:
             x = min(free or pool, key=lambda x: near[id(x)])
             return Verdict("doubt", x, extra, where)
         other = [x for x in shops if near.get(id(x)) == 0 and x.amounts and min(x.amounts) > 0
-                 and not NAME.search(x.note) and self._named(x, text)]
+                 and not NAME.search(x.note) and self.named(x, text)]
         return Verdict("price", other[0], extra, where) if other else Verdict("", note=extra, where=where)
 
     def late(self, invoice: Line, lines: list[Line], rest: list[Line] = ()) -> Verdict | None:
@@ -317,7 +333,7 @@ class Payments:
                     and _row_currency(x.amounts, x.text) == foreign)
         pool = [x for x in lines if NAME.search(x.who) and x.amounts and min(x.amounts) > 0
                 and not mail_jobs._REFUND.search(x.text) and fits(x)]
-        named = [x for x in pool if self._named(invoice, x.text)]
+        named = [x for x in pool if self.named(invoice, x.text)]
         exact = [x for x in pool if _distance(invoice, x) == 0]
         pick = named if len(named) == 1 else exact if len(exact) == 1 and len(pool) == 1 else []
         if pick:

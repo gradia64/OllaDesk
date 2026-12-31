@@ -819,7 +819,7 @@ msgstr ""
 
 #: olladesk/export.py:125
 #: olladesk/mail_tools.py:1082
-#: olladesk/write_tools.py:1590
+#: olladesk/write_tools.py:1592
 #, python-brace-format
 msgid "Data: {date}"
 msgstr ""
@@ -1006,7 +1006,7 @@ msgid "saltata"
 msgstr ""
 
 #: olladesk/mail_jobs.py:827
-#: olladesk/payments.py:137
+#: olladesk/payments.py:142
 #: olladesk/sheet_edit.py:665
 #: olladesk/sheet_edit.py:634
 #: olladesk/sheet_edit.py:905
@@ -1031,7 +1031,7 @@ msgid "non presente nel testo: {fields}"
 msgstr ""
 
 #: olladesk/mail_tools.py:1082
-#: olladesk/write_tools.py:1588
+#: olladesk/write_tools.py:1590
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr ""
@@ -1082,7 +1082,7 @@ msgid "Cc: {cc}"
 msgstr ""
 
 #: olladesk/mail_tools.py:653
-#: olladesk/write_tools.py:1589
+#: olladesk/write_tools.py:1591
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
@@ -1569,21 +1569,21 @@ msgstr ""
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr ""
 
-#: olladesk/payments.py:135
+#: olladesk/payments.py:140
 #, python-brace-format
 msgid "importo diverso, stesso fornitore e data di: {row}"
 msgstr ""
 
-#: olladesk/payments.py:136
+#: olladesk/payments.py:141
 #, python-brace-format
 msgid "forse stesso acquisto di: {row}"
 msgstr ""
 
-#: olladesk/payments.py:242
+#: olladesk/payments.py:258
 msgid "rimborso"
 msgstr ""
 
-#: olladesk/payments.py:288
+#: olladesk/payments.py:304
 #, python-brace-format
 msgid "rata, il totale è {amount}"
 msgstr ""
@@ -5766,17 +5766,17 @@ msgstr ""
 msgid "(il file esistente viene sostituito per intero)"
 msgstr ""
 
-#: olladesk/write_tools.py:1586
+#: olladesk/write_tools.py:1588
 #, python-brace-format
 msgid "Mail salvata in PDF ({size}), senza immagini"
 msgstr ""
 
-#: olladesk/write_tools.py:1587
+#: olladesk/write_tools.py:1589
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr ""
 
-#: olladesk/write_tools.py:1591
+#: olladesk/write_tools.py:1593
 #, python-brace-format
 msgid "⚠ C'è già una copia identica: {path}"
 msgstr ""

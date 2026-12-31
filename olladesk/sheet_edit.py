@@ -1054,18 +1054,20 @@ class _Table:
             return v
         return v if n is None else n
 
-    @staticmethod
-    def _same(row: _Row, col: int, wanted) -> bool:
+    def _same(self, row: _Row, col: int, wanted) -> bool:
         text, have = row.text(col), row.number(col)
         if have is not None:
-            tries = [number(wanted)]
             cell = row.cells.get(col)
+            have, tries = self._read(row, col, have), [n for n in [number(wanted)] if n is not None]
+            if cell is not None and cell.kind != "n":
+                # nel testo «1,789 €» si legge come gli altri importi della colonna
+                tries = _readings(wanted, self._decimals.get(col, set()))
             if isinstance(wanted, str) and cell is not None and cell.kind == "n":
                 try:
                     tries.append(float(wanted))       # copiato da come lo legge read_file
                 except ValueError:
                     pass
-            if any(n is not None and _close(have, n) for n in tries):
+            if any(_close(h, n) for h in have for n in tries):
                 return True
         days = _days(text)
         return _norm(text) == _norm(wanted) or (len(days) == 1 and days == _days(wanted))
@@ -1147,7 +1149,7 @@ class _Table:
         """Una riga con lo stesso importo e una data uguale, o uguale in tutto."""
         def money(r: _Row) -> list[tuple[int, str]]:
             return [(round(x * 100), currency(r.text(c)) or self._unit(r, c))
-                    for c in self.amounts if (x := r.number(c)) is not None]
+                    for c in self.amounts if (v := r.number(c)) is not None for x in self._read(r, c, v)]
         amounts = money(row)
         days = {d for c in self.dates for d in _days(row.text(c))}
         for r in self.rows():

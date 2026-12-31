@@ -11,8 +11,12 @@ salvati e la riga che c'è davvero nel foglio. Vale anche senza un lavoro di
 la mail non si segna, e la volta dopo ricompare: file uguali e righe doppie
 non si ripetono comunque.
 
+Una riga del foglio vale per una mail sola: due soste da 0,85 € nello stesso
+giorno sono due spese. Se le mail uguali sono più delle righe restano tutte da
+fare, perché una mail nascosta e mai registrata non la ritrova nessuno.
+
 Nel file niente testo delle mail: mittente, data, oggetto e Message-ID sono
-un'impronta. Restano la casella, i percorsi dei file e il motivo di chi è
+un'impronta, e così importo e data della riga trovata. Restano la casella, i percorsi dei file e il motivo di chi è
 stata saltata.
 """
 from __future__ import annotations
@@ -22,7 +26,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config, context, mail_jobs
+from . import config, context, mail_jobs, payments
 from .task_checks import _LINE_NO, _Doc
 
 DONE, SKIPPED = mail_jobs.DONE, mail_jobs.SKIPPED
@@ -130,6 +134,7 @@ class Ledger:
         self._events: dict[tuple[str, str], list[str]] = {}          # giorni di inizio
         self._sheets: dict[str, mail_jobs.Sheet] = {}      # scritti in questa esecuzione
         self._read: dict[str, list] = {}                   # soltanto letti: le loro righe
+        self._found: dict[tuple[str, str], list[str]] = {}         # fogli con la riga di ogni mail
         self.refused: list[tuple[str, str]] = []     # righe doppie, non aggiunte (TaskWrites.refused)
 
     def _key(self, r: dict) -> str:
@@ -234,37 +239,106 @@ class Ledger:
             out = run(args)
             path = str(args.get("path") or "").strip("/")
             if path.lower().endswith((".xlsx", ".xlsm", ".xls", ".ods")):
-                self._read.setdefault(path, []).extend(mail_jobs.Sheet(_LINE_NO.sub("", out)).rows)
+                have, new = self._read.setdefault(path, []), mail_jobs.Sheet(_LINE_NO.sub("", out)).rows
+                # riletto, il foglio non ha il doppio delle righe
+                for row in new:
+                    if have.count(row) < new.count(row):
+                        have.append(row)
             return out
         return read
 
     # -- alla fine
 
-    def _rows(self, where: tuple[str, str]) -> list[str]:
-        """I fogli in cui c'è la riga di questa mail: importo e data insieme."""
-        doc = self._docs.get(where)
-        # di un foglio scritto vale com'è adesso, non com'era quando si è letto
-        rows = {**self._read, **{label: s.rows for label, s in self._sheets.items()}}
-        # il pagamento di una fattura che c'è non ha una riga sua
-        settled = self.payments.settled.get(where) if self.payments is not None else None
-        if settled is not None:
-            return [settled]
-        if doc is None:
-            return []
+    def _files_ok(self, where: tuple[str, str], mail: dict) -> bool:
+        files, need = self._files.get(where, {}), mail_jobs.documents(mail)
+        if mail_jobs.MESSAGE in files:
+            # ricevuta nel testo e condizioni allegate in HTML (Google Play): il
+            # modello ha salvato la mail in PDF, le condizioni non servono
+            need = [n for n in need if not n.lower().endswith((".html", ".htm"))]
+        if not need and (where in self._pdf
+                         or any(mail_jobs.MESSAGE in f for f in self._files.values())):
+            # le mail senza allegato qui si salvano in PDF: senza il suo non è
+            # finita, anche se la riga c'è (salvataggio fallito, 2026-12-31)
+            return bool(files)
+        return all(n in files for n in need) or not (self.wants_files or self._files)
 
-        found = [label for label, x in rows.items() if any(self._mine(where, r) for r in x)]
-        if found:
-            return found
-        # la sua riga c'era già: OllaDesk non l'ha aggiunta una seconda volta
-        again = [(label, r) for label, text in self.refused for r in mail_jobs.Sheet(text).rows
-                 if self._mine(where, r)]
-        named = [label for label, r in again if r[0]]
-        if again and not named:
-            # la riga non dice di quale mail è: vale se le mail uguali rimaste non sono di più
-            left = {self._key(m) for w, m in self._listed.items() if any(self._mine(w, r) for _x, r in again)
-                    and not any(self._mine(w, r) for x in rows.values() for r in x)}
-            named = [label for label, _r in again] if len(left) <= len(again) else []
-        return list(dict.fromkeys(named))
+    def _match(self) -> None:
+        """I fogli in cui c'è la riga di ogni mail: importo e data insieme.
+
+        Ogni riga, presente o scartata perché doppia, vale per una mail. Si
+        assegnano prima quelle che dicono il loro uid, poi quelle con il nome
+        del fornitore, poi le altre; dove le mail sono più delle righe nessuna
+        è trovata."""
+        self._found = {}
+        settled = self.payments.settled if self.payments is not None else {}
+        # le copie della stessa mail sono una mail
+        groups: dict[str, list[tuple[str, str]]] = {}
+        for where, mail in self._listed.items():
+            if where in settled:        # il pagamento di una fattura che c'è non ha una riga sua
+                self._found[where] = [settled[where]]
+                continue
+            item = self.job.get(*where) if self.job is not None else None
+            # chi resta da fare comunque non toglie la riga a un'altra
+            if where in self._docs and (item["state"] == DONE if item is not None
+                                        else self._files_ok(where, mail)):
+                groups.setdefault(self._key(mail), []).append(where)
+        # di un foglio scritto vale com'è adesso, non com'era quando si è letto
+        sheets = {**self._read, **{label: s.rows for label, s in self._sheets.items()}}
+        for label in dict.fromkeys([*sheets, *(x for x, _t in self.refused)]):
+            rows = [*sheets.get(label, []),
+                    *(r for x, text in self.refused if x == label for r in mail_jobs.Sheet(text).rows)]
+            fits = {k: {n for n, r in enumerate(rows) if any(self._mine(w, r) for w in ws)}
+                    for k, ws in groups.items()}
+            fits = {k: ns for k, ns in fits.items() if ns}
+            for key in self._assign(label, rows, fits, groups):
+                for where in groups[key]:
+                    self._found.setdefault(where, []).append(label)
+
+    def _assign(self, label: str, rows: list, fits: dict[str, set[int]], groups: dict) -> list[str]:
+        """Le mail che hanno una riga tutta loro."""
+        # la riga di una fattura pagata con PayPal vale per la fattura e per la ricevuta
+        pay = {k: payments.from_paypal(self._listed[groups[k][0]].get("from")) for k in fits}
+        used: set[tuple[int, bool]] = set()
+
+        def slot(n: int, paypal: bool) -> tuple[int, bool]:
+            return n, paypal and bool(payments.NAME.search(rows[n][3]))
+        # le righe di mail trattate in un'altra esecuzione, che qui non si vedono
+        for key, m in self._mails.items():
+            sigs = set(_texts(m.get("rows")))
+            if key in fits or m["state"] != DONE or not sigs or label not in _texts(m.get("sheets")):
+                continue
+            uids = {str(at[1]) for at in (m.get("at") or {}).values() if isinstance(at, list) and len(at) == 2} \
+                if isinstance(m.get("at"), dict) else set()
+            free = [n for n in sorted(set().union(*fits.values()))
+                    if (s := slot(n, m.get("paypal") is True)) not in used and sigs & self._signs(label, rows[n])
+                    and (not rows[n][0] or rows[n][0] & uids)]
+            if free:
+                used.add(slot(min(free, key=lambda n: not rows[n][0]), m.get("paypal") is True))
+        texts = {k: "\n".join([str(self._listed[w].get(x) or "") for w in groups[k] for x in ("from", "subject")]
+                              + [self._docs[w].text for w in groups[k]]) for k in fits}
+
+        def by_uid(key: str, n: int) -> bool:
+            return bool(rows[n][0])
+
+        def by_name(key: str, n: int) -> bool:
+            return payments.Payments.named(payments.Line(rows[n][3], rows[n][3]), texts[key])
+        done: list[str] = []
+        for test in (by_uid, by_name, lambda _k, _n: True):
+            left = {k: free for k, ns in fits.items() if k not in done
+                    and (free := {s for n in ns if (s := slot(n, pay[k])) not in used and test(k, n)})}
+            for key, free in left.items():
+                if sum(bool(free & x) for x in left.values()) <= len(free):
+                    done.append(key)
+            for key in done:
+                if key in left and (free := sorted(left[key] - used)):
+                    used.add(free[0])
+        return done
+
+    def _signs(self, label: str, row, doc: _Doc | None = None) -> set[str]:
+        """Impronte di importo e data di una riga (quelli che stanno anche in `doc`)."""
+        return {hashlib.sha256(f"{self.task_id}\n{label}\n{c}\n{d}".encode()).hexdigest()[:16]
+                for c in row[1] if doc is None or doc.has_amount(c / 100)
+                for d in row[2] if doc is None or doc.has_date({d})}
 
     def _mine(self, where: tuple[str, str], row) -> bool:
         """La riga ha importo e data di questa mail, e non dice di essere di un'altra."""
@@ -276,7 +350,7 @@ class Ledger:
     def _outcome(self, where: tuple[str, str], mail: dict, clean: bool) -> tuple[str, str, list, list]:
         """(stato o "", motivo, file, fogli) di una mail vista."""
         item = self.job.get(*where) if self.job is not None else None
-        files, sheets = self._files.get(where, {}), self._rows(where)
+        files, sheets = self._files.get(where, {}), self._found.get(where, [])
         wants_rows = self.wants_rows or bool(self._sheets)
         if item is not None:
             if item["state"] == SKIPPED:
@@ -286,17 +360,7 @@ class Ledger:
             no_row = item["marked"] and not item["data"].get("amount")
             ok = item["state"] == DONE and (bool(sheets) or no_row or (clean and not wants_rows))
             return DONE if ok else "", "", saved, sheets
-        need = mail_jobs.documents(mail)
-        if mail_jobs.MESSAGE in files:
-            # ricevuta nel testo e condizioni allegate in HTML (Google Play): il
-            # modello ha salvato la mail in PDF, le condizioni non servono
-            need = [n for n in need if not n.lower().endswith((".html", ".htm"))]
-        files_ok = all(n in files for n in need) or not (self.wants_files or self._files)
-        if not need and (where in self._pdf
-                         or any(mail_jobs.MESSAGE in f for f in self._files.values())):
-            # le mail senza allegato qui si salvano in PDF: senza il suo non è
-            # finita, anche se la riga c'è (salvataggio fallito, 2026-12-31)
-            files_ok = bool(files)
+        files_ok = self._files_ok(where, mail)
         rows_ok = bool(sheets) or (clean and not wants_rows)
         # anche in un'esecuzione prima, rimasta a metà: qui non si rifà
         acted = self.has_draft(where) or where in self._events or bool(self._before(where).get("events"))
@@ -307,6 +371,7 @@ class Ledger:
         """Segna le mail trattate. `clean`: l'esecuzione è arrivata in fondo.
         Se no conta solo ciò che è completo di suo. Restituisce i numeri per
         l'esito."""
+        self._match()
         for where, mail in list(self._listed.items()):
             if not str(mail.get("from") or "").strip():
                 continue
@@ -321,6 +386,12 @@ class Ledger:
             if not state and not (where in self._drafts or where in self._events):
                 continue
             state = state or PART
+            if state == DONE and sheets and where in self._docs:
+                have = {**self._read, **{label: s.rows for label, s in self._sheets.items()}}
+                acts["rows"] = sorted({x for label in sheets for r in have.get(label, [])
+                                       if self._mine(where, r) for x in self._signs(label, r, self._docs[where])})[:20]
+                if payments.from_paypal(mail.get("from")):
+                    acts["paypal"] = True
             self._mails.pop(key, None)          # in fondo: le più vecchie escono per prime
             self._mails[key] = {
                 "state": state, "box": self.box, "saved": files, "sheets": sheets, "run": self.run,

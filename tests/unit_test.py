@@ -5511,7 +5511,7 @@ def test_sheet_amounts_are_numbers():
     with tempfile.TemporaryDirectory() as tmp:
         reg = tools.ToolRegistry(write_tools.make_write_tools(
             [file_tools.Shared("doc", Path(tmp), True)], lambda _c: True, write_tools.WriteJournal()))
-        rows = [["Data", "Fornitore", "Importo"], ["2026-12-31", "Vich", "26,95 €"], ["2026-12-22", "Easy", "0,85 €"]]
+        rows = [["Data", "Fornitore", "Importo"], ["2026-12-31", "Negozio", "26,95 €"], ["2026-12-22", "Sosta", "0,85 €"]]
         for ext in (".xlsx", ".ods"):
             out, err = tools.run_call(reg, {"name": "write_spreadsheet", "arguments": {
                 "path": f"doc/a{ext}", "sheets": [{"name": "A", "rows": rows}]}})
@@ -5569,6 +5569,15 @@ def test_sheet_amounts_second_review():
         r = sheet_edit.edit(data, [{"Fornitore": "PayPal", "Data": day, "Importo": "1.284 €"}], [],
                             payments=payments.Payments())
         assert len(r.paid) == paid, (other, r.paid, r.pay_doubts, r.doubles)
+    # terza revisione, 2: anche i doppioni si leggono come il resto della colonna
+    for first, new, added in (("1.789,00 €", "1,789 €", 1), ("1789", "1,789 €", 1), ("1.789 €", "1789,00 €", 0),
+                              ("1,789 €", "1,789 €", 0)):
+        data = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+            ["Fornitore", "Data", "Importo", "Note"], ["Delta", day, first, ""], ["B", "2026-12-21", "59,31 €", ""]]}])
+        for name in ("PayPal", "Altro"):
+            r = sheet_edit.edit(data, [{"Fornitore": name, "Data": day, "Importo": new}], [],
+                                payments=payments.Payments() if added else None)
+            assert (r.added, len(r.doubles), len(r.paid)) == (added, 1 - added, 0), (first, new, r.doubles, r.paid)
     # 4: stesso UID, data e cifra, ma dollari
     def pay():
         p = payments.Payments()
@@ -7752,7 +7761,8 @@ def test_save_mail_as_pdf():
             led.reading(lambda _a: "Pago\t2026-12-22\t59.31")({"path": "Ricevute/spese.xlsx"})
             where = next(w for w, m in led._listed.items() if m["subject"] == "Ricevuta uno")
             led.saw(*where, "2026-12-22 totale 59,31 €")
-            assert led._rows(where) and led._outcome(where, led._listed[where], True)[0] == "done"
+            led._match()
+            assert led._found[where] and led._outcome(where, led._listed[where], True)[0] == "done"
             out, err = save("uno", "Ricevute/uno.txt", reg=registry(rules.ask, task=rules))
             assert err and led._outcome(where, led._listed[where], True)[0] == "", out
             out, err = save("uno", "Ricevute/uno.pdf", reg=registry(rules.ask, task=rules))
@@ -12408,10 +12418,12 @@ def test_task_mails():
         led.listed("INBOX", {"uid": "9", "from": "Gas", "msgid": "g", "attachments": ["b.txt"]})
         led.saw("INBOX", 9, "In allegato la bolletta")
         led.reading(lambda _a: office.office_text(f, 9999)[0])({"path": "doc/spese.xlsx"})
-        assert not led._rows(("INBOX", "9"))
+        led._match()
+        assert ("INBOX", "9") not in led._found
         led.saved("INBOX", 9, "b.txt", "doc/../fuori.txt")       # un file che non c'è non ferma niente
         led.saved("INBOX", 9, "b.txt", "doc/bolletta.txt")
-        assert led._rows(("INBOX", "9")) == ["doc/spese.xlsx"]
+        led._match()
+        assert led._found["INBOX", "9"] == ["doc/spese.xlsx"]
         # annullando l'esecuzione prima, che aveva scritto quelle righe, tornano da fare
         task_mails.undone(tid, 7.0, {"doc/spese.xlsx"})
         assert task_mails.counts(tid) == (2, 0)
@@ -12536,15 +12548,15 @@ def test_paypal_payments():
         # mail della fattura (prova dell'utente del 2026-12-31): foglio nuovo o righe aggiunte
         shop = "Natura Prodotti GmbH"
         cols = ["Data", "Fornitore", "Importo (EUR)", "Note"]
-        ticket = ["2026-12-22", "Natura Prodotti", 59.31, "Ricevuta 14000087166 (fattura INV/2026/7859276)"]
+        ticket = ["2026-12-22", "Natura Prodotti", 59.31, "Ricevuta 90000011122 (fattura INV/2026/1000123)"]
         for day in ("2026-12-23", "2026-12-22"):         # data della mail o della fattura
-            bill = [day, shop, 59.31, "Fattura INV/2026/7859276"]
+            bill = [day, shop, 59.31, "Fattura INV/2026/1000123"]
             for order in ((bill, ticket), (ticket, bill)):
                 for new_sheet in (True, False):
                     rules, pays, add = make(titles=cols)
                     mail(pays, "82", "2026-12-22", "Hai autorizzato un pagamento di 59,31 € EUR a Natura "
-                         "Prod...\nCodice ordine\n14000087166\nCodice transazione: 8LB097897B188684U")
-                    mail(pays, "12", "2026-12-23", "Fattura INV/2026/7859276 14000087166 del 2026-12-22\n"
+                         "Prod...\nCodice ordine\n90000011122\nCodice transazione: 0AB000000C000000D")
+                    mail(pays, "12", "2026-12-23", "Fattura INV/2026/1000123 90000011122 del 2026-12-22\n"
                          "Totale 59,31 €", sender=f"{shop} <service@natura.example>", subject="Fattura")
                     if new_sheet:
                         f.unlink()
@@ -12556,12 +12568,12 @@ def test_paypal_payments():
                     assert rules.result()["paid"] == 1 and pays.settled == {("INBOX", "82"): "doc/spese.xlsx"}
         # due mail del negozio e due righe: possono essere due acquisti, si segnala
         rules, pays, add = make(titles=cols)
-        mail(pays, "82", "2026-12-22", "Hai pagato 59,31 € EUR a Natura Prodotti. Codice ordine 14000087166")
+        mail(pays, "82", "2026-12-22", "Hai pagato 59,31 € EUR a Natura Prodotti. Codice ordine 90000011122")
         for uid in ("12", "13"):
             mail(pays, uid, "2026-12-22", f"Ordine 9900{uid}77 del 2026-12-22, totale 59,31 €", sender="a@natura.example")
         f.unlink()
         add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [
-            cols, ["2026-12-22", shop, 59.31, "Ordine 99001277"], ["2026-12-22", shop, 59.31, "Ordine 14000087166"]]}])
+            cols, ["2026-12-22", shop, 59.31, "Ordine 99000001"], ["2026-12-22", shop, 59.31, "Ordine 90000011122"]]}])
         assert rules.result()["pay_doubts"] == 1 and "paid" not in rules.result(), rules.result()
         # il codice dell'ordine basta
         rules, pays, add = make(["Motostorm", "2026-12-20", "Ordine 879468", 80, ""])
@@ -12599,9 +12611,9 @@ def test_paypal_payments():
         add(("GIACA", "2026-10-21", "Fattura 5", 753.62))
         assert len(rows()) == 1 and "753.62" in rows()[0] and "Fattura 5" in rows()[0], rows()
         # rimborso: riga sua, segnato
-        rules, pays, add = make(["Sunday", "2026-12-20", "", 82.42, ""])
-        mail(pays, "9", "2026-12-20", "Rimborso di 82,42 € da Sunday", subject="Rimborso ricevuto")
-        add(("PayPal", "2026-12-20", "Sunday", -82.42))
+        rules, pays, add = make(["Bottega", "2026-12-20", "", 82.42, ""])
+        mail(pays, "9", "2026-12-20", "Rimborso di 82,42 € da Bottega", subject="Rimborso ricevuto")
+        add(("PayPal", "2026-12-20", "Bottega", -82.42))
         assert len(rows()) == 2 and any("rimborso" in r and "-82.42" in r for r in rows()), rows()
         # valuta estera: non si confronta con gli euro
         rules, pays, add = make(["Acme Tools", "2026-12-20", "", 50, ""])
@@ -12685,6 +12697,38 @@ def test_paypal_payments():
             else:
                 add(*three)
             assert len(rows()) == 3 and "paid" not in rules.result(), (whole, rows())
+        # prova dell'utente del 2026-12-31: due righe con il nome del negozio, e «pagamento
+        # PayPal» scritto dal modello anche nella nota della fattura
+        code = "ordine 90000011122"
+        bill = ["Bottega", "2026-12-22", "", 59.31, f"Fattura INV/1000123 ({code}); pagamento PayPal"]
+        paid = ["Bottega", "2026-12-22", "", 59.31, f"Ricevuta pagamento PayPal ({code})"]
+        for order in ([bill, paid], [paid, bill]):
+            rules, pays, add = make()
+            f.unlink()
+            mail(pays, "1", "2026-12-22", f"Fattura INV/1000123, {code}, totale 59,31 €", sender="a@bottega.example")
+            mail(pays, "2", "2026-12-22", f"Hai pagato 59,31 € a Bottega, {code}")
+            add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [head, *map(list, order)]}])
+            assert len(rows()) == 1 and "INV/1000123" in rows()[0] and rules.result()["paid"] == 1, rows()
+            assert pays.settled == {("INBOX", "2"): "doc/spese.xlsx"}
+        # due acquisti uguali, ognuno con la sua fattura e il suo pagamento: restano due righe
+        rules, pays, add = make()
+        f.unlink()
+        for n in "12":
+            mail(pays, n, "2026-12-22", f"Fattura INV/100012{n}, ordine 9000001112{n}, 59,31 €", sender="a@bottega.example")
+            mail(pays, n + "0", "2026-12-22", f"Hai pagato 59,31 € a Bottega, ordine 9000001112{n}")
+        add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [head, *(
+            ["Bottega", "2026-12-22", "", 59.31, f"Fattura INV/100012{n} (ordine 9000001112{n}); pagamento PayPal"]
+            for n in "12")]}])
+        assert len(rows()) == 2 and "paid" not in rules.result() and "pay_doubts" not in rules.result(), rows()
+        # la nota con l'UID di un'altra ricevuta: quella fattura è già pagata
+        rules, pays, add = make()
+        f.unlink()
+        mail(pays, "1", "2026-12-22", "Fattura A 59,31 €", sender="a@bottega.example")
+        mail(pays, "2", "2026-12-22", "Hai pagato 59,31 € a Bottega")
+        add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [
+            head, ["Bottega", "2026-12-22", "", 59.31, "PayPal, 2026-12-22, 59,31 €, UID 99"],
+            ["Bottega", "2026-12-22", "", 59.31, "Pagamento PayPal"]]}])
+        assert len(rows()) == 2, rows()
         # P8: decide che cosa dicono le righe, non l'ordine alfabetico
         for text in ("Servizio", "Bolletta"):
             rules, pays, add = make(["Luce", "2026-12-20", text, 64.2, ""])
@@ -12702,6 +12746,8 @@ def test_paypal_payments():
         led = task_mails.Ledger("abcdef012346", 1.0, "aggiungi una riga nel foglio")
         led.payments = pays
         pays.record([("INBOX", "77")], "doc/spese.xlsx")
+        led.listed("INBOX", {"uid": "77", "from": "x"})
+        led._match()
         assert led._outcome(("INBOX", "77"), {}, False)[0] == task_mails.DONE
         assert led._outcome(("INBOX", "78"), {}, False)[0] == ""
 
@@ -12776,6 +12822,54 @@ def test_task_mails_review():
     for uids, n in ((("1", "2"), 2), (("1", "2", "3"), 1)):
         run(uids=uids, sheet=row + "1\n", refused=[("doc/spese.xlsx", head + row)], **three)
         assert task_mails.counts(tid) == (n, 0), uids
+    # terza revisione, 1: una riga vale per una mail sola, anche senza colonna UID
+    bare, line = "Fornitore\tData\tImporto\n", "Luce\t2026-12-20\t25\n"
+
+    def many(sheet, uids=("1", "2", "3"), prompt="aggiungi righe in spese.xlsx", saved=(), refused=(), who=None,
+             fresh=True, read=False):
+        if fresh:
+            task_mails.clear(tid)
+        led = task_mails.Ledger(tid, 1.0, prompt)
+        led.box = "a@x"
+        for w in uids:
+            folder, uid = w if isinstance(w, tuple) else ("INBOX", w)
+            shop = (who or {}).get(uid, "Luce <a@luce.example>")
+            mail = {"uid": uid, "from": shop, "date": "2026-12-20 10:00", "subject": "Fattura",
+                    "msgid": f"<{folder}{uid}>"}
+            if led.known(folder, "9", mail):
+                continue
+            led.listed(folder, mail, "9")
+            led.saw(folder, uid, f"{shop}: fattura del 2026-12-20, totale 25,00 €")
+        for uid in saved:
+            led.saved("INBOX", uid, "message", f"doc/{uid}.pdf")
+        if read:
+            for _n in range(2):         # riletto, il foglio ha sempre le stesse righe
+                led.reading(lambda _a: sheet)({"path": "doc/spese.xlsx"})
+        else:
+            led.sheet("doc/spese.xlsx", sheet)
+        led.refused = [("doc/spese.xlsx", x) for x in refused]
+        led.commit(False)
+        return sorted(m["at"][f][1] for m in led._mails.values() for f in m["at"])
+    assert many(bare + line) == [] and many(bare + line, ["1"]) == ["1"]
+    assert many(bare + line * 3) == ["1", "2", "3"] == many(bare + line, refused=[bare + line] * 2)
+    assert many(bare + line, read=True) == [] and many(bare + line * 3, read=True) == ["1", "2", "3"]
+    # come l'attività dell'utente: tre PDF e una riga; chi non ha il suo PDF non toglie la riga
+    want = "salva le ricevute e aggiorna riepilogo.xlsx"
+    assert many(bare + line, prompt=want, saved="123") == [] and many(bare + line, prompt=want, saved="1") == ["1"]
+    # il fornitore dice di chi è la riga; la mail dell'altro resta da fare
+    who = {"2": "Gas <a@gasdotti.example>"}
+    assert many(bare + "Gasdotti\t2026-12-20\t25\n", ["1", "2"], who=who) == ["2"]
+    # lo stesso UID in due cartelle: due mail
+    two = [("INBOX", "1"), ("INBOX", "2"), ("Archivio", "2")]
+    assert many(head + line.strip() + "\t1\n", two, refused=[head + line.strip() + "\t2"]) == ["1"]
+    # la fattura e la sua ricevuta PayPal stanno in una riga; due ricevute no
+    pay = {"2": "PayPal <service@paypal.it>", "3": "PayPal <service@paypal.it>"}
+    note = "Fornitore\tData\tImporto\tNote\n" + line.strip() + "\tPayPal, 2026-12-20, 25,00 €\n"
+    assert many(note, ["1", "2"], who=pay) == ["1", "2"] and many(note, who=pay) == ["1"]
+    # una mail uguale arrivata dopo non si prende la riga di quella già trattata
+    assert many(bare + line, ["1"]) == ["1"]
+    assert many(bare + line, ["1", "2"], fresh=False, read=True) == ["1"]
+    assert many(bare + line, ["1", "2"], fresh=False, refused=[bare + line]) == ["1", "2"]
     # C7: due avvisi dello stesso minuto senza Message-ID
     run(uids=("1", "2"), sheet=row + "1\n", mails={"1": {"snippet": "rata A"}, "2": {"snippet": "rata B"}})
     assert task_mails.counts(tid) == (1, 0)

@@ -835,7 +835,7 @@ msgstr "Sources"
 
 #: olladesk/export.py:125
 #: olladesk/mail_tools.py:1082
-#: olladesk/write_tools.py:1590
+#: olladesk/write_tools.py:1592
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Date: {date}"
@@ -1022,7 +1022,7 @@ msgid "saltata"
 msgstr "skipped"
 
 #: olladesk/mail_jobs.py:827
-#: olladesk/payments.py:137
+#: olladesk/payments.py:142
 #: olladesk/sheet_edit.py:665
 #: olladesk/sheet_edit.py:634
 #: olladesk/sheet_edit.py:905
@@ -1047,7 +1047,7 @@ msgid "non presente nel testo: {fields}"
 msgstr "not found in the text: {fields}"
 
 #: olladesk/mail_tools.py:1082
-#: olladesk/write_tools.py:1588
+#: olladesk/write_tools.py:1590
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "From: {sender}"
@@ -1098,7 +1098,7 @@ msgid "Cc: {cc}"
 msgstr "Cc: {cc}"
 
 #: olladesk/mail_tools.py:653
-#: olladesk/write_tools.py:1589
+#: olladesk/write_tools.py:1591
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Subject: {subject}"
@@ -1600,21 +1600,21 @@ msgstr "Model not found on the server: download it from «Models» (Ctrl+M) or c
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "download interrupted: the server closed the connection"
 
-#: olladesk/payments.py:135
+#: olladesk/payments.py:140
 #, python-brace-format
 msgid "importo diverso, stesso fornitore e data di: {row}"
 msgstr "different amount, same supplier and date as: {row}"
 
-#: olladesk/payments.py:136
+#: olladesk/payments.py:141
 #, python-brace-format
 msgid "forse stesso acquisto di: {row}"
 msgstr "maybe the same purchase as: {row}"
 
-#: olladesk/payments.py:242
+#: olladesk/payments.py:258
 msgid "rimborso"
 msgstr "refund"
 
-#: olladesk/payments.py:288
+#: olladesk/payments.py:304
 #, python-brace-format
 msgid "rata, il totale è {amount}"
 msgstr "instalment, the total is {amount}"
@@ -5902,17 +5902,17 @@ msgstr "(OllaDesk first saves a copy in «{folder}»)"
 msgid "(il file esistente viene sostituito per intero)"
 msgstr "(the whole existing file is replaced)"
 
-#: olladesk/write_tools.py:1586
+#: olladesk/write_tools.py:1588
 #, python-brace-format
 msgid "Mail salvata in PDF ({size}), senza immagini"
 msgstr "Message saved as PDF ({size}), without images"
 
-#: olladesk/write_tools.py:1587
+#: olladesk/write_tools.py:1589
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Attachment: {name} ({size})"
 
-#: olladesk/write_tools.py:1591
+#: olladesk/write_tools.py:1593
 #, python-brace-format
 msgid "⚠ C'è già una copia identica: {path}"
 msgstr "⚠ An identical copy already exists: {path}"

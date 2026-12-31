@@ -779,7 +779,7 @@ def _money(amount: int, currency: str) -> str:
 
 
 def _places(folders: list) -> str:
-    """«LDLC (2), Sunday.it (1)»: senza la cartella condivisa se è una sola."""
+    """«Negozio (2), Bottega (1)»: senza la cartella condivisa se è una sola."""
     pairs = [(str(f), int(n)) for f, n in folders]
     one_root = len({f.partition("/")[0] for f, _n in pairs}) == 1
     names = [f"{(f.partition('/')[2] if one_root else '') or f} ({n})"
