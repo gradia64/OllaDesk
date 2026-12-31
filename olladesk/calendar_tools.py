@@ -34,7 +34,7 @@ from .calendar_dav import (MAX_DAYS, UTC, Account, AlreadyThere, Calendar, Calen
                            Calendars, Event, Uncertain, local_zone, new_event, note_text)
 from .i18n import _, language
 from .mail import clean
-from .tools import MAX_RESULT_CHARS, Tool, ToolError
+from .tools import MAX_RESULT_CHARS, Tool, ToolError, calls_spent
 
 MAX_CALLS = 12
 DEFAULT_DAYS = 7
@@ -313,7 +313,7 @@ def _reminder(args: dict, start, zone: dt.tzinfo) -> int | None:
 def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None = None,
                confirm=None, zone: dt.tzinfo | None = None, now=None,
                mail_source=None, missing: list[tuple[str, bool]] = (),
-               task=None, box=None) -> list[Tool]:
+               task=None, box=None, max_calls: int = 0) -> list[Tool]:
     """I tool del calendario. `accounts`: (nome, account), il predefinito per
     primo. `missing`: gli account senza password, (nome, è il predefinito):
     il modello deve sapere che non li ha letti. `confirm` (write_tools.ApprovalGate.ask) aggiunge `add_event` e
@@ -348,9 +348,9 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
 
     def guard():
         used[0] += 1
-        if used[0] > MAX_CALLS:
-            raise ToolError(f"calendar tool limit reached ({MAX_CALLS} calls in this answer): "
-                            "answer now with what you found.")
+        limit = max_calls or MAX_CALLS
+        if used[0] > limit:
+            raise ToolError(calls_spent("calendar", limit))
 
     def stop():
         for _name, c in clients:

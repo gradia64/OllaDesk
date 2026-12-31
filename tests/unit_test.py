@@ -12202,7 +12202,9 @@ def test_paypal_payments():
 
         def make(*rows, task=True, titles=head, **k):
             f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": [
-                titles, ["Altro", "2025-01-01", "", 1, ""][:len(titles)], *rows]}]))
+                titles, ["2025-01-01", "Altro", 1, ""] if titles[0] == "Data"
+                else ["Altro", "2025-01-01", "", 1, ""][:len(titles)],
+                *rows]}]))
             rules = TaskWrites(unsure="off", **k) if task else None
             pays = payments.Payments()
             reg = tools.ToolRegistry(write_tools.make_write_tools(
@@ -12247,6 +12249,37 @@ def test_paypal_payments():
         add(("PayPal", "2026-12-22", "XYZ Ltd", 54.74))
         assert len(rows()) == 2 and "da controllare, forse stesso acquisto di: Gigatrade" in rows()[1] + rows()[0]
         assert rules.result()["pay_doubts"] == 1 and "paid" not in rules.result()
+        # il modello scrive il negozio al posto di PayPal e la cifra sta anche nella
+        # mail della fattura (prova dell'utente del 2026-12-31): foglio nuovo o righe aggiunte
+        shop = "Natura Prodotti GmbH"
+        cols = ["Data", "Fornitore", "Importo (EUR)", "Note"]
+        ticket = ["2026-12-22", "Natura Prodotti", 59.31, "Ricevuta 14000087166 (fattura INV/2026/7859276)"]
+        for day in ("2026-12-23", "2026-12-22"):         # data della mail o della fattura
+            bill = [day, shop, 59.31, "Fattura INV/2026/7859276"]
+            for order in ((bill, ticket), (ticket, bill)):
+                for new_sheet in (True, False):
+                    rules, pays, add = make(titles=cols)
+                    mail(pays, "82", "2026-12-22", "Hai autorizzato un pagamento di 59,31 € EUR a Natura "
+                         "Prod...\nCodice ordine\n14000087166\nCodice transazione: 8LB097897B188684U")
+                    mail(pays, "12", "2026-12-23", "Fattura INV/2026/7859276 14000087166 del 2026-12-22\n"
+                         "Totale 59,31 €", sender=f"{shop} <service@natura.example>", subject="Fattura")
+                    if new_sheet:
+                        f.unlink()
+                        add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [cols, *map(list, order)]}])
+                    else:
+                        add(**{"add": [dict(zip(cols, r, strict=True)) for r in order]})
+                    text = "\n".join(r for r in office.office_text(f, 9999)[0].splitlines() if "59" in r)
+                    assert text.count("Natura") == 1 and shop in text and "UID 82" in text, (day, new_sheet, order, text)
+                    assert rules.result()["paid"] == 1 and pays.settled == {("INBOX", "82"): "doc/spese.xlsx"}
+        # due mail del negozio e due righe: possono essere due acquisti, si segnala
+        rules, pays, add = make(titles=cols)
+        mail(pays, "82", "2026-12-22", "Hai pagato 59,31 € EUR a Natura Prodotti. Codice ordine 14000087166")
+        for uid in ("12", "13"):
+            mail(pays, uid, "2026-12-22", f"Ordine 9900{uid}77 del 2026-12-22, totale 59,31 €", sender="a@natura.example")
+        f.unlink()
+        add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [
+            cols, ["2026-12-22", shop, 59.31, "Ordine 99001277"], ["2026-12-22", shop, 59.31, "Ordine 14000087166"]]}])
+        assert rules.result()["pay_doubts"] == 1 and "paid" not in rules.result(), rules.result()
         # il codice dell'ordine basta
         rules, pays, add = make(["Motostorm", "2026-12-20", "Ordine 879468", 80, ""])
         mail(pays, "8", "2026-12-23", "Hai pagato 80,00 € a MTS Srl. Codice ordine: 879468")

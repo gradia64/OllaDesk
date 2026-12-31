@@ -338,7 +338,8 @@ class TaskRunner(QObject):
         if result["outcome"] == "done" and not str(last.get("content") or "").strip():
             result.update(outcome="failed", reason="empty")
         if result["outcome"] == "done" and cur["run"].get("cut"):
-            result["cut"] = True          # finita, ma senza spazio per fare tutto
+            # finita, ma senza spazio (True) o senza giri ("rounds") per fare tutto
+            result["cut"] = cur["run"]["cut"]
         if last.get("notice"):
             result["notice"] = last["notice"]
         failed = [c for r in last.get("tool_rounds") or [] for c in r["calls"] if c.get("error")]

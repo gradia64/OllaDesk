@@ -755,30 +755,30 @@ msgstr "Adjuntos"
 msgid "impossibile preparare la richiesta: {error}"
 msgstr "no se puede preparar la solicitud: {error}"
 
-#: olladesk/engine.py:2129
+#: olladesk/engine.py:2131
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr "El modelo intentó llamar a una herramienta no disponible en lugar de responder: la llamada se ha quitado de la respuesta."
 
-#: olladesk/engine.py:2154
+#: olladesk/engine.py:2156
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr "La respuesta se detuvo en el límite de {n} tokens: el modelo quizá se estaba repitiendo. Si necesitas una respuesta más larga, sube «num_predict» en Ajustes → Parámetros de modelos."
 
-#: olladesk/engine.py:2310
+#: olladesk/engine.py:2312
 msgid "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova chat o con una richiesta più ristretta."
 msgstr "No queda espacio en el contexto para usar más herramientas: el modelo responde con lo que ha leído y el trabajo puede estar incompleto. Continúa en un chat nuevo o con una solicitud más concreta."
 
-#: olladesk/engine.py:2341
+#: olladesk/engine.py:2345
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr "La búsqueda web no responde ({count} intentos fallidos seguidos): el modelo continúa sin ella."
 
-#: olladesk/engine.py:2494
+#: olladesk/engine.py:2500
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr "Los cambios en los archivos no se podrán deshacer: {error}"
 
-#: olladesk/engine.py:2721
+#: olladesk/engine.py:2727
 msgid "I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat."
 msgstr "Los resultados más antiguos de las herramientas se han acortado para dejar espacio a la respuesta. Para un trabajo nuevo conviene empezar un chat nuevo."
 
@@ -941,7 +941,7 @@ msgid "non riuscite: {n}"
 msgstr "fallidos: {n}"
 
 #: olladesk/mail_jobs.py:794
-#: olladesk/task_text.py:166
+#: olladesk/task_text.py:167
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr "omitidos: {n}"
@@ -996,7 +996,7 @@ msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr "Escribe «continúa» para seguir con los correos que faltan."
 
 #: olladesk/mail_jobs.py:820
-#: olladesk/task_text.py:65
+#: olladesk/task_text.py:66
 msgid "non riuscita"
 msgstr "fallido"
 
@@ -1012,7 +1012,7 @@ msgstr "omitido"
 #: olladesk/payments.py:127
 #: olladesk/sheet_edit.py:585
 #: olladesk/sheet_edit.py:556
-#: olladesk/sheet_edit.py:791
+#: olladesk/sheet_edit.py:792
 msgid "da controllare"
 msgstr "por revisar"
 
@@ -1596,11 +1596,11 @@ msgstr "importe distinto, mismo proveedor y fecha que: {row}"
 msgid "forse stesso acquisto di: {row}"
 msgstr "quizá la misma compra que: {row}"
 
-#: olladesk/payments.py:180
+#: olladesk/payments.py:218
 msgid "rimborso"
 msgstr "reembolso"
 
-#: olladesk/payments.py:219
+#: olladesk/payments.py:257
 #, python-brace-format
 msgid "rata, il totale è {amount}"
 msgstr "cuota, el total es {amount}"
@@ -1629,7 +1629,7 @@ msgstr "carpeta que no existe: «{name}»"
 msgid "righe: {before} → {after}"
 msgstr "filas: {before} → {after}"
 
-#: olladesk/sheet_edit.py:650
+#: olladesk/sheet_edit.py:651
 #, python-brace-format
 msgid "pagamento segnato nelle note di: {row}"
 msgstr "pago anotado en las notas de: {row}"
@@ -1740,133 +1740,128 @@ msgstr "Lecturas o búsquedas fallidas: {n}"
 msgid "Attività prevista per {when}, eseguita in ritardo."
 msgstr "Tarea prevista para {when}, ejecutada con retraso."
 
-#: olladesk/task_runner.py:361
+#: olladesk/task_runner.py:362
 #, python-brace-format
 msgid "Mail già trattate in un'altra esecuzione, non riprese: {n}. Per rifarle usa «Ricomincia da capo» in Attività."
 msgstr "Correos ya tratados en otra ejecución, omitidos: {n}. Para repetirlos usa «Empezar de cero» en Tareas."
 
-#: olladesk/task_text.py:112
+#: olladesk/task_text.py:113
 #, python-brace-format
 msgid "in {n} secondi"
 msgstr "en {n} segundos"
 
-#: olladesk/task_text.py:113
+#: olladesk/task_text.py:114
 #, python-brace-format
 msgid "in {n} minuti"
 msgstr "en {n} minutos"
 
-#: olladesk/task_text.py:121
+#: olladesk/task_text.py:122
 #, python-brace-format
 msgid "file cambiati: {n}"
 msgstr "archivos cambiados: {n}"
 
-#: olladesk/task_text.py:121
+#: olladesk/task_text.py:122
 #, python-brace-format
 msgid "file creati: {n}"
 msgstr "archivos creados: {n}"
 
-#: olladesk/task_text.py:122
+#: olladesk/task_text.py:123
 #, python-brace-format
 msgid "allegati salvati: {n}"
 msgstr "adjuntos guardados: {n}"
 
-#: olladesk/task_text.py:123
+#: olladesk/task_text.py:124
 #, python-brace-format
 msgid "cartelle create: {n}"
 msgstr "carpetas creadas: {n}"
 
-#: olladesk/task_text.py:123
+#: olladesk/task_text.py:124
 #, python-brace-format
 msgid "mail salvate in PDF: {n}"
 msgstr "correos guardados en PDF: {n}"
 
-#: olladesk/task_text.py:124
+#: olladesk/task_text.py:125
 #, python-brace-format
 msgid "bozze preparate: {n}"
 msgstr "borradores preparados: {n}"
 
-#: olladesk/task_text.py:124
+#: olladesk/task_text.py:125
 #, python-brace-format
 msgid "spostati o rinominati: {n}"
 msgstr "movidos o renombrados: {n}"
 
-#: olladesk/task_text.py:125
+#: olladesk/task_text.py:126
 #, python-brace-format
 msgid "eventi aggiunti: {n}"
 msgstr "eventos añadidos: {n}"
 
-#: olladesk/task_text.py:126
+#: olladesk/task_text.py:127
 #, python-brace-format
 msgid "copie fatte prima: {n}"
 msgstr "copias hechas antes: {n}"
 
-#: olladesk/task_text.py:128
+#: olladesk/task_text.py:129
 #, python-brace-format
 msgid "Scritto: {what}."
 msgstr "Escrito: {what}."
 
-#: olladesk/task_text.py:130
+#: olladesk/task_text.py:131
 #, python-brace-format
 msgid "File non cambiati perché sarebbero sparite delle righe: {n}."
 msgstr "Archivos no cambiados porque habrían desaparecido filas: {n}."
 
-#: olladesk/task_text.py:131
+#: olladesk/task_text.py:132
 #, python-brace-format
 msgid "File non cambiati perché il contenuto non si può confrontare: {n}."
 msgstr "Archivos no cambiados porque el contenido no se puede comparar: {n}."
 
-#: olladesk/task_text.py:132
+#: olladesk/task_text.py:133
 #, python-brace-format
 msgid "File non cambiati perché aperti in LibreOffice: {n}."
 msgstr "Archivos no cambiados porque están abiertos en LibreOffice: {n}."
 
-#: olladesk/task_text.py:133
+#: olladesk/task_text.py:134
 #, python-brace-format
 msgid "File non scritti perché importi o date non sono nei testi letti: {n}."
 msgstr "Archivos no escritos porque los importes o las fechas no están en los textos leídos: {n}."
 
-#: olladesk/task_text.py:134
+#: olladesk/task_text.py:135
 #, python-brace-format
 msgid "Azioni non permesse in questa attività: {n}."
 msgstr "Acciones no permitidas en esta tarea: {n}."
 
-#: olladesk/task_text.py:136
+#: olladesk/task_text.py:137
 #, python-brace-format
 msgid "Righe da controllare, con importi o date non trovati nei testi letti: {n}."
 msgstr "Filas por revisar, con importes o fechas que no están en los textos leídos: {n}."
 
-#: olladesk/task_text.py:139
+#: olladesk/task_text.py:140
 #, python-brace-format
 msgid "Pagamenti PayPal di una fattura del foglio, non contati come altre spese: {n}."
 msgstr "Pagos de PayPal de una factura de la hoja, no contados como otros gastos: {n}."
 
-#: olladesk/task_text.py:142
+#: olladesk/task_text.py:143
 #, python-brace-format
 msgid "Pagamenti PayPal da controllare, aggiunti con una nota: {n}."
 msgstr "Pagos de PayPal por revisar, añadidos con una nota: {n}."
 
-#: olladesk/task_text.py:145
+#: olladesk/task_text.py:146
 #, python-brace-format
 msgid "Righe probabilmente doppie, aggiunte con una nota: {n}."
 msgstr "Filas probablemente duplicadas, añadidas con una nota: {n}."
 
-#: olladesk/task_text.py:147
+#: olladesk/task_text.py:148
 #, python-brace-format
 msgid "Righe probabilmente doppie, non aggiunte: {n}."
 msgstr "Filas probablemente duplicadas, no añadidas: {n}."
 
-#: olladesk/task_text.py:155
+#: olladesk/task_text.py:156
 msgid "OllaDesk si è chiusa prima della fine: non si ripete da sola."
 msgstr "OllaDesk se cerró antes del final: no se repite por sí sola."
 
-#: olladesk/task_text.py:157
+#: olladesk/task_text.py:158
 msgid "Errore non riconosciuto."
 msgstr "Error no reconocido."
-
-#: olladesk/task_text.py:159
-#, python-brace-format
-msgid "Nuovo tentativo: {when}."
-msgstr "Nuevo intento: {when}."
 
 #: olladesk/task_text.py:16
 msgid "giovedì"
@@ -1888,20 +1883,20 @@ msgstr "miércoles"
 msgid "venerdì"
 msgstr "viernes"
 
-#: olladesk/task_text.py:161
+#: olladesk/task_text.py:160
+#, python-brace-format
+msgid "Nuovo tentativo: {when}."
+msgstr "Nuevo intento: {when}."
+
+#: olladesk/task_text.py:162
 #, python-brace-format
 msgid "Periodo: {dates}."
 msgstr "Periodo: {dates}."
 
-#: olladesk/task_text.py:164
+#: olladesk/task_text.py:165
 #, python-brace-format
 msgid "Mail già trattate, non riprese: {n}"
 msgstr "Correos ya tratados, omitidos: {n}"
-
-#: olladesk/task_text.py:169
-#, python-brace-format
-msgid "Non trovati: {names}."
-msgstr "No encontrados: {names}."
 
 #: olladesk/task_text.py:17
 msgid "domenica"
@@ -1911,25 +1906,34 @@ msgstr "domingo"
 msgid "sabato"
 msgstr "sábado"
 
-#: olladesk/task_text.py:171
+#: olladesk/task_text.py:170
+#, python-brace-format
+msgid "Non trovati: {names}."
+msgstr "No encontrados: {names}."
+
+#: olladesk/task_text.py:172
 #, python-brace-format
 msgid "Ricerche web fermate perché ripetevano testi letti: {n}."
 msgstr "Búsquedas web detenidas porque repetían textos leídos: {n}."
 
-#: olladesk/task_text.py:174
+#: olladesk/task_text.py:175
 #, python-brace-format
 msgid "Altre chiamate agli strumenti non riuscite: {n}. Le trovi nella chat."
 msgstr "Otras llamadas a herramientas fallidas: {n}. Las encuentras en el chat."
 
-#: olladesk/task_text.py:177
+#: olladesk/task_text.py:178
+msgid "Il modello ha usato tutti i giri di strumenti prima di finire. Guarda nella chat che cosa manca, oppure dividi la richiesta in più attività."
+msgstr "El modelo ha usado todas las rondas de herramientas antes de terminar. Mira en el chat qué falta, o divide la petición en varias tareas."
+
+#: olladesk/task_text.py:181
 msgid "Il modello non aveva più spazio per lavorare. Prova con un periodo più corto, senza ragionamento o con «num_ctx» più alto in Impostazioni → Parametri modelli."
 msgstr "El modelo ya no tenía espacio para trabajar. Prueba con un periodo más corto, sin razonamiento o con un «num_ctx» más alto en Ajustes → Parámetros de modelos."
 
-#: olladesk/task_text.py:183
+#: olladesk/task_text.py:187
 msgid "Avviso mandato su Telegram."
 msgstr "Aviso enviado a Telegram."
 
-#: olladesk/task_text.py:185
+#: olladesk/task_text.py:189
 msgid "Avviso su Telegram non mandato."
 msgstr "Aviso de Telegram no enviado."
 
@@ -1999,66 +2003,70 @@ msgid "dal {since} al {last} compresi"
 msgstr "del {since} al {last}, ambos incluidos"
 
 #: olladesk/task_text.py:61
+msgid "finita a metà, limite di strumenti raggiunto"
+msgstr "terminada a medias, límite de herramientas alcanzado"
+
+#: olladesk/task_text.py:62
 msgid "finita a metà, contesto pieno"
 msgstr "terminada a medias, contexto lleno"
 
-#: olladesk/task_text.py:63
+#: olladesk/task_text.py:64
 msgid "in corso…"
 msgstr "en curso…"
 
-#: olladesk/task_text.py:64
+#: olladesk/task_text.py:65
 msgid "riuscita"
 msgstr "completada"
 
-#: olladesk/task_text.py:66
+#: olladesk/task_text.py:67
 msgid "fermata"
 msgstr "detenida"
 
-#: olladesk/task_text.py:67
+#: olladesk/task_text.py:68
 msgid "interrotta"
 msgstr "interrumpida"
 
-#: olladesk/task_text.py:73
+#: olladesk/task_text.py:74
 msgid "Il server dei modelli non risponde."
 msgstr "El servidor de modelos no responde."
 
-#: olladesk/task_text.py:74
+#: olladesk/task_text.py:75
 msgid "Il modello scelto non c'è su questo server, o non è adatto alla chat. OllaDesk non ne usa un altro al suo posto."
 msgstr "El modelo elegido no está en este servidor o no sirve para chatear. OllaDesk no usa otro en su lugar."
 
-#: olladesk/task_text.py:76
+#: olladesk/task_text.py:77
 msgid "Il modello scelto non usa gli strumenti: non può leggere posta e calendario né scrivere file."
 msgstr "El modelo elegido no usa herramientas: no puede leer el correo ni el calendario, ni escribir archivos."
 
-#: olladesk/task_text.py:78
+#: olladesk/task_text.py:79
 msgid "La casella scelta non è disponibile: controlla l'account e la password in Impostazioni → Posta."
 msgstr "El buzón elegido no está disponible: revisa la cuenta y la contraseña en Ajustes → Correo."
 
-#: olladesk/task_text.py:80
+#: olladesk/task_text.py:81
 msgid "Il calendario non è disponibile: controlla l'account e la password in Impostazioni → Calendario."
 msgstr "El calendario no está disponible: revisa la cuenta y la contraseña en Ajustes → Calendario."
 
-#: olladesk/task_text.py:82
+#: olladesk/task_text.py:83
 msgid "Il portachiavi di sistema è chiuso o non risponde: la password di posta o calendario non si può leggere. Sbloccalo e riprova."
 msgstr "El llavero del sistema está bloqueado o no responde: no se puede leer la contraseña del correo o del calendario. Desbloquéalo y vuelve a intentarlo."
 
-#: olladesk/task_text.py:84
+#: olladesk/task_text.py:85
 msgid "Nessuna delle cartelle e dei file scelti si trova più."
 msgstr "Ya no se encuentra ninguna de las carpetas y archivos elegidos."
 
-#: olladesk/task_text.py:85
+#: olladesk/task_text.py:86
 msgid "Il modello ha finito senza scrivere una risposta."
 msgstr "El modelo terminó sin escribir una respuesta."
 
-#: olladesk/task_text.py:86
+#: olladesk/task_text.py:87
 msgid "L'attività non si può salvare sul disco, quindi non è partita."
 msgstr "La tarea no se puede guardar en el disco, así que no se inició."
 
-#: olladesk/task_text.py:93
+#: olladesk/task_text.py:94
 msgid "Mai eseguita."
 msgstr "Nunca ejecutada."
 
-#: olladesk/task_text.py:94
+#: olladesk/task_text.py:95
 #, python-brace-format
 msgid "Ultima esecuzione: {when}"
 msgstr "Última ejecución: {when}"
@@ -2202,153 +2210,153 @@ msgstr "El token del bot no se puede leer del llavero."
 msgid "Su Telegram escono il nome dell'attività, l'esito e un breve resoconto scritto dal modello. OllaDesk copre importi, indirizzi email, IBAN, numeri lunghi, link e nomi di file, ma non riconosce i nomi di persone e aziende. Le chat con i bot non sono cifrate end-to-end."
 msgstr "A Telegram salen el nombre de la tarea, el resultado y un breve informe escrito por el modelo. OllaDesk tapa importes, correos, IBAN, números largos, enlaces y nombres de archivo, pero no reconoce los nombres de personas y empresas. Los chats con bots no están cifrados de extremo a extremo."
 
-#: olladesk/tools.py:200
+#: olladesk/tools.py:207
 msgid "ricerca web"
 msgstr "búsqueda web"
 
-#: olladesk/tools.py:201
+#: olladesk/tools.py:208
 msgid "lettura pagina"
 msgstr "lectura de página"
 
-#: olladesk/tools.py:202
+#: olladesk/tools.py:209
 msgid "elenco cartella"
 msgstr "lista de la carpeta"
 
-#: olladesk/tools.py:203
+#: olladesk/tools.py:210
 msgid "lettura file"
 msgstr "lectura de archivo"
 
-#: olladesk/tools.py:204
+#: olladesk/tools.py:211
 msgid "ricerca nei file"
 msgstr "búsqueda en archivos"
 
-#: olladesk/tools.py:205
+#: olladesk/tools.py:212
 msgid "foglio di calcolo"
 msgstr "hoja de cálculo"
 
-#: olladesk/tools.py:205
+#: olladesk/tools.py:212
 msgid "scrittura file"
 msgstr "escritura de archivo"
 
-#: olladesk/tools.py:206
+#: olladesk/tools.py:213
 msgid "righe del foglio di calcolo"
 msgstr "filas de la hoja de cálculo"
 
-#: olladesk/tools.py:207
+#: olladesk/tools.py:214
 msgid "documento"
 msgstr "documento"
 
-#: olladesk/tools.py:208
+#: olladesk/tools.py:215
 msgid "modifica file"
 msgstr "edición de archivo"
 
-#: olladesk/tools.py:209
+#: olladesk/tools.py:216
 msgid "creazione cartella"
 msgstr "creación de carpeta"
 
-#: olladesk/tools.py:210
+#: olladesk/tools.py:217
 msgid "spostamento file"
 msgstr "movimiento de archivo"
 
-#: olladesk/tools.py:211
+#: olladesk/tools.py:218
 msgid "eliminazione file"
 msgstr "eliminación de archivo"
 
-#: olladesk/tools.py:212
+#: olladesk/tools.py:219
 msgid "ricerca nella posta"
 msgstr "búsqueda en el correo"
 
-#: olladesk/tools.py:213
+#: olladesk/tools.py:220
 msgid "lettura email"
 msgstr "lectura de correo"
 
-#: olladesk/tools.py:214
+#: olladesk/tools.py:221
 msgid "allegato email"
 msgstr "adjunto de correo"
 
-#: olladesk/tools.py:215
+#: olladesk/tools.py:222
 msgid "salvataggio allegato"
 msgstr "guardado de adjunto"
 
-#: olladesk/tools.py:216
+#: olladesk/tools.py:223
 msgid "email segnata come letta"
 msgstr "correo marcado como leído"
 
-#: olladesk/tools.py:217
+#: olladesk/tools.py:224
 msgid "bozza email"
 msgstr "borrador de correo"
 
-#: olladesk/tools.py:218
+#: olladesk/tools.py:225
 msgid "lavoro su più email"
 msgstr "trabajo con varios correos"
 
-#: olladesk/tools.py:219
+#: olladesk/tools.py:226
 msgid "ripresa del lavoro sulle email"
 msgstr "reanudación del trabajo de correos"
 
-#: olladesk/tools.py:220
+#: olladesk/tools.py:227
 msgid "email completate"
 msgstr "correos completados"
 
-#: olladesk/tools.py:221
+#: olladesk/tools.py:228
 msgid "cartelle della posta"
 msgstr "carpetas del correo"
 
-#: olladesk/tools.py:222
+#: olladesk/tools.py:229
 msgid "lettura calendario"
 msgstr "lectura del calendario"
 
-#: olladesk/tools.py:223
+#: olladesk/tools.py:230
 msgid "nuovo evento"
 msgstr "evento nuevo"
 
-#: olladesk/tools.py:224
+#: olladesk/tools.py:231
 msgid "cancellazione evento"
 msgstr "eliminación de evento"
 
-#: olladesk/tools.py:225
+#: olladesk/tools.py:232
 msgid "comando"
 msgstr "comando"
 
-#: olladesk/tools.py:251
+#: olladesk/tools.py:258
 #, python-brace-format
 msgid "Raggiunto il limite di {count} giri di strumenti: il modello risponde con quello che ha raccolto."
 msgstr "Se alcanzó el límite de {count} rondas de herramientas: el modelo responde con lo que ha reunido."
 
-#: olladesk/tools.py:255
+#: olladesk/tools.py:262
 #, python-brace-format
 msgid "Il modello ha usato lo strumento {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "El modelo usó la herramienta {tools} hasta el límite de {count} rondas: responde con lo que ha reunido."
 
-#: olladesk/tools.py:258
+#: olladesk/tools.py:265
 #, python-brace-format
 msgid "{items} e {last}"
 msgstr "{items} y {last}"
 
-#: olladesk/tools.py:259
+#: olladesk/tools.py:266
 #, python-brace-format
 msgid "Il modello ha usato gli strumenti {tools} fino al limite di {count} giri: risponde con quello che ha raccolto."
 msgstr "El modelo usó las herramientas {tools} hasta el límite de {count} rondas: responde con lo que ha reunido."
 
-#: olladesk/tools.py:464
+#: olladesk/tools.py:471
 msgid "Il modello dice di aver creato o modificato un file, ma in questa risposta non ha usato nessuno strumento di scrittura: nessun file è stato creato o cambiato."
 msgstr "El modelo dice que ha creado o modificado un archivo, pero no ha usado ninguna herramienta de escritura en esta respuesta: no se ha creado ni modificado ningún archivo."
 
-#: olladesk/tools.py:468
+#: olladesk/tools.py:475
 msgid "Il modello dice di aver eseguito del codice, ma non può eseguire comandi: non è stato eseguito nulla."
 msgstr "El modelo dice que ha ejecutado código, pero no puede ejecutar comandos: no se ha ejecutado nada."
 
-#: olladesk/tools.py:657
+#: olladesk/tools.py:664
 #: olladesk/web/app.js:326
 msgid "annullata"
 msgstr "deshecha"
 
-#: olladesk/tools.py:657
+#: olladesk/tools.py:664
 #: olladesk/web/app.js:325
 msgid "rifiutata"
 msgstr "rechazada"
 
-#: olladesk/tools.py:658
+#: olladesk/tools.py:665
 #: olladesk/web/app.js:327
 msgid "fermato"
 msgstr "detenido"

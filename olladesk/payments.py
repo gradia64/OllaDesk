@@ -144,17 +144,53 @@ class Payments:
 
     # -- confronto
 
-    def receipt(self, p: Line) -> Receipt | None | bool:
-        """La ricevuta PayPal da cui viene la riga; True se è un pagamento ma la
-        mail non si è vista, None se non è un pagamento."""
+    def _hits(self, p: Line) -> list[Receipt]:
+        """Le mail che contengono importo e data della riga."""
         cents = {abs(c) for c in p.amounts}
-        hits = [m for m in self._mails.values() if cents and cents <= set(m.doc.amounts())
+        return [m for m in self._mails.values() if cents and cents <= set(m.doc.amounts())
                 and (not p.days or m.doc.has_date(p.days))]
+
+    def _claim(self, p: Line, others: list[Line]) -> tuple[Line, bool] | None:
+        """La riga può venire dalla ricevuta PayPal o dalla mail del negozio, e
+        il modello ci ha scritto il nome del negozio (prova dell'utente del
+        2026-12-31). Conta l'altra riga dello stesso acquisto: se `p` è quella
+        che somiglia di più al pagamento restituisce l'altra e se è sicuro,
+        cioè se le righe sono più delle mail del negozio."""
+        hits = self._hits(p)
+        shops = [m for m in hits if not m.paypal]
+        ours = " ".join(m.doc.text for m in hits if m.paypal)
+        if not ours or not shops:
+            return None
+        twins = [x for x in others if x.amounts & p.amounts and not NAME.search(x.who)
+                 and not NAME.search(x.note) and (d := _distance(p, x)) is not None and d <= WINDOW
+                 and (d == 0 or self._named(p, x.text) or self._named(x, p.text))]
+        if not twins:
+            return None
+        theirs = " ".join(m.doc.text for m in shops)
+
+        def score(x: Line) -> tuple:
+            codes = set(re.findall(r"\d{6,}", x.text))
+            pay, shop = {c for c in codes if c in ours}, {c for c in codes if c in theirs}
+            return (any(m.paypal for m in self._hits(x)), len(pay - shop) - len(shop - pay),
+                    len(pay), x.text)
+        if any(score(x) > score(p) for x in twins):
+            return None
+        return min(twins, key=lambda x: _distance(p, x)), len(twins) + 1 > len(shops)
+
+    def receipt(self, p: Line, others: list[Line] = ()) -> Receipt | None | bool:
+        """La ricevuta PayPal da cui viene la riga; True se è un pagamento ma la
+        mail non si è vista, None se non è un pagamento. `others`: le altre
+        righe, per quando la stessa cifra sta anche nella mail del negozio."""
+        hits = self._hits(p)
         ours = [m for m in hits if m.paypal]
         if NAME.search(p.who):
             named = [m for m in ours if self._named(Line(m.subject, ""), p.text)]
             return (named or ours or [True])[0]
-        return ours[0] if ours and len(ours) == len(hits) else None
+        if ours and len(ours) < len(hits):
+            claim = self._claim(p, others)
+            if claim is None or not claim[1]:
+                return None
+        return ours[0] if ours else None
 
     @staticmethod
     def _named(line: Line, text: str) -> bool:
@@ -169,7 +205,9 @@ class Payments:
 
     def settle(self, p: Line, lines: list[Line]) -> Verdict | None:
         """Che cosa fare della riga nuova `p`; None se non è un pagamento."""
-        got = self.receipt(p)
+        got = self.receipt(p, lines)
+        if got is None and (claim := self._claim(p, lines)):
+            return Verdict("doubt", claim[0])
         if got is None or not p.amounts:
             return None
         mail = got if isinstance(got, Receipt) else None
@@ -227,7 +265,7 @@ class Payments:
 
     def late(self, invoice: Line, lines: list[Line]) -> Verdict | None:
         """La fattura arriva dopo il suo pagamento: la riga «PayPal» da completare."""
-        if self.receipt(invoice) is not None or not invoice.amounts or min(invoice.amounts) < 0:
+        if self.receipt(invoice, lines) is not None or not invoice.amounts or min(invoice.amounts) < 0:
             return None
         if any(not NAME.search(x.who) and x.amounts & invoice.amounts and x.days & invoice.days
                for x in lines):

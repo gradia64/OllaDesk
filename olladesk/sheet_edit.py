@@ -621,7 +621,8 @@ def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str
     new = [(r, t.line(r)) for r in added]
 
     def rank(x) -> int:
-        return 0 if payments.receipt(x[1]) is None else 2 if payments.names_itself(x[1]) else 1
+        others = [y for _r, y in have + new if y is not x[1]]
+        return 0 if payments.receipt(x[1], others) is None else 2 if payments.names_itself(x[1]) else 1
     for row, line in sorted(new, key=rank):
         key = (name, tuple(sorted((c, str(v)) for c, v in row.new.items())))
         if key in known:                 # l'utente la vuole lo stesso
@@ -697,7 +698,7 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
         rows = [(r, x) for r, x in rows if x.amounts and x.days]
         gone = []
         for row, x in rows:
-            if payments.receipt(x) is None or known([c / 100 for c in x.amounts], [x.days]):
+            if known([c / 100 for c in x.amounts], [x.days]):
                 continue
             v = payments.settle(x, [line(r) for r, _y in rows if r is not row and not any(r is g for g in gone)])
             if v is None or not v.line:

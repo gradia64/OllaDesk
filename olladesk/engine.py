@@ -690,7 +690,8 @@ class ChatEngine(QObject):
                 account, read_log, confirm=permit("draft"), task=rules,
                 box_name=(self._turn_mail or {}).get("name", ""), other_uids=other_uids,
                 known=mail_tools.known_addresses(chat["messages"]), earlier=earlier,
-                moved=self._mail_moved, pending=self._mail_pending)
+                moved=self._mail_moved, pending=self._mail_pending,
+                max_calls=tools.MAX_TASK_CALLS if run is not None else 0)
             if run is not None and run.get("period"):
                 self._mail_box.window = tuple(
                     datetime.date.fromisoformat(run["period"][k]) if run["period"][k] else None
@@ -702,7 +703,7 @@ class ChatEngine(QObject):
         if calendars:
             extra += calendar_tools.make_tools(
                 calendars, read_log, confirm=permit("event"), missing=no_password,
-                task=rules, box=self._mail_box,
+                task=rules, box=self._mail_box, max_calls=tools.MAX_TASK_CALLS if run is not None else 0,
                 mail_source=self._mail_box.source if self._mail_box is not None else None)
         if writable:
             self._journal.close()
@@ -1961,6 +1962,8 @@ class ChatEngine(QObject):
                 options["num_predict"] = TOOLS_MAX_TOKENS
             if self._tools_level in tools.WRITE_LEVELS:
                 self._max_rounds = tools.MAX_WRITE_ROUNDS
+            if self._run is not None:
+                self._max_rounds = tools.MAX_TASK_ROUNDS
             mail_tool = self._turn_tools.get("search_mail") is not None
             calendar_tool = self._turn_tools.get("list_events") is not None
             if self._turn_tools.get("web_search") is not None or mail_tool or calendar_tool:
@@ -2323,7 +2326,9 @@ class ChatEngine(QObject):
             if c["name"] == "web_search" and not c.get("error"):
                 self._page_urls.update(web_search.page_url_key(src["url"])
                                        for src in web_search.web_sources(c["result"]))
-        if len(self._rounds) - self._round_base >= self._max_rounds and self._job_active():
+        # un gruppo di mail fermo si chiude al limite di sempre, anche in un'attività
+        if (len(self._rounds) - self._round_base >= min(self._max_rounds, tools.MAX_WRITE_ROUNDS)
+                and self._job_active()):
             self._mail_box.job.stall()
             self._rebuild_job()
         if ("tools" in self._payload and len(self._rounds) - self._round_base < self._max_rounds
@@ -2347,6 +2352,8 @@ class ChatEngine(QObject):
             del self._payload["tools"]
             self._payload["messages"].append(
                 {"role": "user", "content": tools.FINAL_ANSWER_REQUEST})
+            if self._run is not None:
+                self._run["cut"] = "rounds"
             self.notice.emit(self._active_id,
                              tools.limit_notice(self._rounds, self._max_rounds))
         self._launch_chat()

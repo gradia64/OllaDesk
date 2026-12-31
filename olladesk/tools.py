@@ -34,6 +34,12 @@ MAX_ROUNDS = 8
 # con la scrittura servono più giri: leggere, modificare, rileggere, e un
 # compito su due file con un modello piccolo arrivava al tetto di 8
 MAX_WRITE_ROUNDS = 12
+# in un'attività la richiesta ha spesso più compiti e nessuno può scrivere
+# «continua»: con 12 giri le bozze e gli eventi restavano da fare (prova
+# dell'utente del 2026-12-31)
+MAX_TASK_ROUNDS = 30
+# chiamate a posta e calendario in un'attività: in chat sono 12 ciascuno
+MAX_TASK_CALLS = 40
 # chiamate eseguite al massimo in un giro: il tetto dei giri non ferma un
 # modello che ne chiede cinquanta insieme
 MAX_CALLS_PER_ROUND = 8
@@ -188,6 +194,9 @@ def round_note(done: int, limit: int = MAX_ROUNDS) -> str:
     if left <= 0:
         return (f"[tool round {done} of {limit}: no tool rounds left. "
                 "Answer now with what you have.]")
+    if limit == MAX_TASK_ROUNDS and left <= 6:
+        return (f"[tool round {done} of {limit}: only {left} left. Stop searching and use them for "
+                "the parts of the request that are still not done.]")
     if left <= 2:
         return (f"[tool round {done} of {limit}: only {left} left. "
                 "Answer with what you have unless another call is really needed.]")
@@ -238,6 +247,14 @@ def tools_used(rounds) -> list[tuple[str, int]]:
     for c in calls_view(rounds):
         counts[c["name"]] = counts.get(c["name"], 0) + 1
     return list(counts.items())
+
+
+def calls_spent(tool: str, limit: int) -> str:
+    """Errore per il modello che ha finito le chiamate di uno strumento. In
+    un'attività il resto della richiesta va fatto lo stesso."""
+    then = ("do not call it again, go on with the parts of the request that are still not done."
+            if limit == MAX_TASK_CALLS else "answer now with what you found.")
+    return f"{tool} tool limit reached ({limit} calls in this answer): {then}"
 
 
 def limit_notice(rounds, limit: int) -> str:

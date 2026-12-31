@@ -32,7 +32,7 @@ from email.utils import getaddresses, parseaddr
 
 from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, address_list,
                    build_draft, quoted, reply_fields)
-from .tools import MAX_RESULT_CHARS, Tool, ToolError, shorten
+from .tools import MAX_RESULT_CHARS, Tool, ToolError, calls_spent, shorten
 
 MAX_CALLS = 12
 # allegati salvati in una risposta: contati a parte, perché il risultato è una
@@ -722,7 +722,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                known: set[str] = frozenset(),
                earlier: dict[str, list[str]] | None = None,
                moved: bool = False,
-               pending: mail_jobs.MailJob | None = None, task=None) -> tuple[list[Tool], Mailbox]:
+               pending: mail_jobs.MailJob | None = None, task=None,
+               max_calls: int = 0) -> tuple[list[Tool], Mailbox]:
     """I tool della posta e la casella da chiudere a fine risposta.
 
     `confirm` (write_tools.ApprovalGate.ask) aggiunge le due scritture, sempre
@@ -759,11 +760,11 @@ def make_tools(account: Account, read_log: list[str] | None = None,
 
     def guard():
         used[0] += 1
-        if used[0] > MAX_CALLS:
+        limit = max_calls or MAX_CALLS
+        if used[0] > limit:
             more = "" if job.items else (f" If messages are left to work on, call "
                                          f"{mail_jobs.START}: it has no such limit.")
-            raise ToolError(f"mail tool limit reached ({MAX_CALLS} calls in this answer): "
-                            "answer now with what you found." + more)
+            raise ToolError(calls_spent("mail", limit) + more)
 
     def filters(args: dict) -> tuple[str, dict]:
         """La query e i filtri: gli stessi per una ricerca e per un lavoro."""

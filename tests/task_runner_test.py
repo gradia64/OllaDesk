@@ -25,7 +25,7 @@ from fake_ollama import FakeOllama  # noqa: E402
 from olladesk import (calendar_account, companion, config, mail_account, schedule,  # noqa: E402
                       task_runner, tools, web_search)
 from olladesk.engine import ChatEngine  # noqa: E402
-from olladesk import secrets_store, task_text  # noqa: E402
+from olladesk import secrets_store, task_text, tools  # noqa: E402
 from olladesk.ollama_client import shutdown_workers  # noqa: E402
 from olladesk.task_runner import TaskRunner  # noqa: E402
 
@@ -211,6 +211,16 @@ assert runner.run_now(tid) and idle()
 assert windows[-1] == (datetime.datetime.fromtimestamp(ok).date(), None), windows
 assert "The last successful run was on" in fake.payloads[-1]["messages"][0]["content"]
 assert runner.task(tid)["last_ok"] == clock[0]
+# più ricerche che in chat (prova dell'utente del 2026-12-31: 12 non bastavano)
+seen, n, ctx = len(windows), tools.MAX_TASK_CALLS + 2, dict(engine._ctx_seen)
+engine._ctx_seen["finto"] = 10 ** 6
+found = [{"name": "search_mail", "arguments": {"query": f"parola{i}"}} for i in range(n)]
+fake.script = [found[i:i + 6] for i in range(0, n, 6)]
+assert runner.run_now(tid) and idle()
+assert len(windows) - seen == tools.MAX_TASK_CALLS and last_result(tid)["errors"] == 2, last_result(tid)
+assert "go on with the parts of the request" in fake.payloads[-1]["messages"][-1]["content"]
+engine._ctx_seen.clear()
+engine._ctx_seen.update(ctx)
 # se poi scrive l'utente nella stessa chat, il limite non c'è
 fake.script = [list(r) for r in SEARCH]
 engine.send(cid, "cerca ancora", "finto", mail=True)
@@ -511,6 +521,20 @@ engine._ctx_seen.clear()
 engine._ctx_seen.update(ctx)
 assert runner.run_now(tid) and idle()
 assert "cut" not in last_result(tid) and runner.task(tid)["last_ok"] == clock[0], last_result(tid)
+# giri finiti: più che in chat, e l'esito non dice «riuscita»
+ok = runner.task(tid)["last_ok"]
+clock[0] += HOUR
+start = len(fake.payloads)
+engine._ctx_seen["finto"] = 10 ** 6
+fake.script = [write(f"Documenti/giro{i}.md", "x\n") for i in range(tools.MAX_TASK_ROUNDS + 3)]
+assert runner.run_now(tid) and idle()
+fake.script = []
+r = last_result(tid)
+assert r["cut"] == "rounds" and r["wrote"]["created"] == tools.MAX_TASK_ROUNDS > tools.MAX_WRITE_ROUNDS, r
+assert runner.task(tid)["last_ok"] == ok and "limite di strumenti" in task_text.outcome(r)
+assert "spazio" not in task_text.details(r, clock[0]) and "giri di strumenti" in task_text.details(r, clock[0])
+notes = [p["messages"][-1]["content"] for p in fake.payloads[start + 1:]]
+assert "Stop searching" not in notes[10] and "only 6 left. Stop searching" in notes[tools.MAX_TASK_ROUNDS - 7]
 (mail_account.account_from_entry, mail_account.configured,
  calendar_account.configured, calendar_account.usable) = real
 print("7b. scrittura nelle cartelle scelte OK")
