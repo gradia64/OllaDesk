@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__, app_update, config, icons, mail_account, secrets_store, theme
+from .. import __version__, app_update, autostart, config, icons, mail_account, secrets_store, theme
 from .. import i18n
 from ..i18n import _
 from ..ollama_client import shutdown_workers
@@ -275,9 +275,36 @@ class SettingsDialog(QDialog):
         self.tray_chk.toggled.connect(self.close_tray_chk.setEnabled)
         self.close_tray_chk.setEnabled(self.tray_chk.isChecked())
 
+        self._autostart = autostart.state()
+        self.autostart_chk = QCheckBox(_("Avvia OllaDesk quando accedi al PC"), w)
+        self.autostart_chk.setChecked(self._autostart[0])
+        self.autostart_chk.setToolTip(
+            _("Le attività programmate partono solo con OllaDesk aperta.\nComando: {command}").format(
+                command=" ".join(autostart.command())))
+        form.addRow(_("Avvio:"), self.autostart_chk)
+        self.autostart_tray_chk = QCheckBox(_("Parte ridotta nella tray, senza finestra"), w)
+        self.autostart_tray_chk.setChecked(self._autostart[1] or not self._autostart[0])
+        self.autostart_tray_chk.setToolTip(
+            _("Se il desktop non ha una tray, la finestra compare lo stesso."))
+        form.addRow("", self.autostart_tray_chk)
+        for chk in (self.autostart_chk, self.tray_chk):
+            chk.toggled.connect(self._sync_autostart)
+        self._sync_autostart()
+
         lay.addLayout(form)
         lay.addStretch(1)
         return page
+
+    def _sync_autostart(self) -> None:
+        self.autostart_tray_chk.setEnabled(
+            self.autostart_chk.isChecked() and self.tray_chk.isChecked())
+
+    def _save_autostart(self) -> bool:
+        """Il file si riscrive solo se la scelta è cambiata: l'utente può averlo
+        modificato dalle impostazioni del desktop."""
+        on = self.autostart_chk.isChecked()
+        new = (on, on and self.autostart_tray_chk.isChecked())
+        return new == self._autostart or autostart.set_state(*new)
 
     def _build_look_page(self, s: dict) -> QWidget:
         page, lay = self._page(_("Aspetto"), _("Tema, dimensione del carattere e orario dei messaggi."))
@@ -959,6 +986,11 @@ class SettingsDialog(QDialog):
                 self, _("Portachiavi non disponibile"),
                 _("Non è stato possibile aggiornare il token di Telegram nel portachiavi."),
             )
+        if not self._save_autostart():
+            QMessageBox.warning(
+                self, _("Impostazioni"),
+                _("Non è stato possibile cambiare l'avvio con la sessione in {path}.").format(
+                    path=autostart.path()))
         settings = self.collect_settings()
         if not config.save_settings(settings):
             QMessageBox.warning(

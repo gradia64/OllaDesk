@@ -161,7 +161,8 @@ HELP_SECTIONS = (
         "«Attività» nella barra laterale (Ctrl+T) fa partire una richiesta da sola: una volta, "
         "ogni giorno, in certi giorni della settimana o del mese, ogni tot ore. Per esempio: "
         "«Riassumi le mail arrivate da ieri e gli impegni di oggi», ogni giorno alle 8.\n"
-        "• OllaDesk deve essere aperta, anche solo nella tray. Un orario saltato si recupera una "
+        "• OllaDesk deve essere aperta, anche solo nella tray: in Impostazioni → Generale puoi farla "
+        "partire da sola quando accedi al PC. Un orario saltato si recupera una "
         "volta sola, se lo vuoi.\n"
         "• Per ogni attività scegli modello, cartelle, casella, calendario e ricerca web. Se non "
         "le dai altri permessi legge soltanto.\n"
@@ -190,7 +191,7 @@ HELP_SECTIONS = (
         "imposti in Impostazioni → Telegram. Importi, email, IBAN e percorsi si coprono; i nomi di "
         "persone e aziende no. Il testo mandato resta nella chat.\n"
         "• Se manca qualcosa, come il modello o la casella, non parte e l'elenco dice perché. Se "
-        "Ollama non risponde riprova dopo 10 minuti.\n"
+        "Ollama non risponde o il portachiavi è chiuso riprova dopo 10 minuti.\n"
         "• «Esegui ora» la prova subito, anche se è sospesa.")),
     (N_("Ragionamento"), N_(
         "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano "

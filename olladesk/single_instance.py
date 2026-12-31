@@ -154,9 +154,12 @@ def _ask_to_show() -> bool:
         return False
 
 
-def start(instance: SingleInstance, wait: float = WAIT) -> str:
+def start(instance: SingleInstance, wait: float = WAIT, show: bool = True) -> str:
     """"first": parti; "shown": la copia aperta ha mostrato la finestra, esci;
-    "stuck": c'è un'altra copia ma non risponde."""
+    "stuck": c'è un'altra copia ma non risponde. Senza `show` (avvio con la
+    sessione) la copia aperta resta com'è: "running"."""
+    if not show:
+        return "first" if instance.acquire() else "running"
     deadline = time.monotonic() + wait
     while True:
         if instance.acquire():

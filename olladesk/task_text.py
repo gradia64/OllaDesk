@@ -11,7 +11,7 @@ from . import telegram
 from .i18n import N_, _
 
 MAX_NOTIFICATION = 300
-NOT_STARTED = ("offline", "model", "tools", "mail", "calendar", "paths", "save")
+NOT_STARTED = ("offline", "model", "tools", "mail", "calendar", "locked", "paths", "save")
 
 WEEKDAYS = (N_("lunedì"), N_("martedì"), N_("mercoledì"), N_("giovedì"), N_("venerdì"),
             N_("sabato"), N_("domenica"))
@@ -79,6 +79,8 @@ def reason(result: dict) -> str:
                   "Impostazioni → Posta."),
         "calendar": _("Il calendario non è disponibile: controlla l'account e la password in "
                       "Impostazioni → Calendario."),
+        "locked": _("Il portachiavi di sistema è chiuso o non risponde: la password di posta o "
+                    "calendario non si può leggere. Sbloccalo e riprova."),
         "paths": _("Nessuna delle cartelle e dei file scelti si trova più."),
         "empty": _("Il modello ha finito senza scrivere una risposta."),
         "save": _("L'attività non si può salvare sul disco, quindi non è partita."),

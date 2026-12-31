@@ -257,6 +257,8 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   with a click on the icon (menu: Show/hide, Quit); optionally closing (X)
   minimizes to the tray instead of quitting, so the web companion and ongoing
   generations stay active. Starting OllaDesk a second time shows the window that is already open.
+  In Settings → General you can have OllaDesk start when you log in, minimized to the tray: it is off
+  at first and creates a file in `~/.config/autostart`.
 - **Model choice**: at startup and for every new conversation the selector shows "Select a model" and no model is chosen; sending without choosing one shows a notice. Reopening a saved conversation restores the model it was started with. The selector, on the phone too, lists only models that can chat: embedding, decision and speech models stay in the model manager.
 - **Model capabilities**: next to the selector, badges show whether the chosen model accepts images, reasons, or uses tools.
 - **Model management** ("Models" button in the sidebar, Ctrl+M): list of
@@ -724,6 +726,7 @@ olladesk/
   mail_jobs.py              jobs on many messages: list, groups, counts and sums
   mail_tools.py             search_mail, read_mail, read_mail_attachment, list_mail_folders, mark_mail_read and save_mail_draft tools
   calendar_dav.py           CalDAV calendar: reading, creating and deleting events (standard library only)
+  autostart.py              start at login: file in ~/.config/autostart
   calendar_account.py       calendar accounts: presets, password in the keyring, explained errors
   calendar_tools.py         list_events, add_event and delete_event tools (each addition and deletion confirmed by the user)
   mail_account.py           account from the settings, presets, errors explained

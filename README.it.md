@@ -271,7 +271,9 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   ripristina con un clic sull'icona (menu: Mostra/nascondi, Esci);
   facoltativamente la chiusura (X) riduce nella tray invece di uscire,
   così la companion web e le generazioni in corso restano attive. Avviando OllaDesk
-  una seconda volta compare la finestra già aperta.
+  una seconda volta compare la finestra già aperta. In Impostazioni → Generale si può far partire
+  OllaDesk quando accedi al PC, ridotta nella tray: è spento all'inizio e crea un file in
+  `~/.config/autostart`.
 - **Scelta del modello**: all'avvio e a ogni nuova conversazione il selettore mostra «Seleziona il modello» e nessun modello è scelto; inviando senza sceglierne uno compare un avviso. Riaprire una conversazione salvata ripristina il modello con cui era nata. Il selettore, anche sul telefono, elenca solo i modelli che sanno chattare: quelli di embedding, decisionali o vocali restano nel gestore dei modelli.
 - **Capacità del modello**: accanto al selettore, dei badge mostrano se il modello scelto accetta immagini, ragiona o usa strumenti.
 - **Gestione modelli** (pulsante «Modelli» nella sidebar, Ctrl+M): elenco dei
@@ -748,6 +750,7 @@ olladesk/
   mail_jobs.py              lavori su molte mail: elenco, gruppi, conteggi e somme
   mail_tools.py             tool search_mail, read_mail, read_mail_attachment, list_mail_folders, mark_mail_read e save_mail_draft
   calendar_dav.py           calendario CalDAV: lettura, creazione e cancellazione di eventi (solo libreria standard)
+  autostart.py              avvio con la sessione: file in ~/.config/autostart
   calendar_account.py       account del calendario: modelli pronti, password nel portachiavi, errori spiegati
   calendar_tools.py         tool list_events, add_event e delete_event (ogni aggiunta e cancellazione confermata dall'utente)
   mail_account.py           account dalle impostazioni, modelli pronti, errori spiegati

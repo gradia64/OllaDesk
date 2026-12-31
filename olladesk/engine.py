@@ -410,6 +410,7 @@ class ChatEngine(QObject):
     def recheck_accounts(self) -> None:
         """Rilegge il portachiavi al prossimo uso: all'accesso può essere
         ancora chiuso, e «senza password» restava fino al riavvio."""
+        secrets_store.rescan()
         self._mail_ready = self._calendar_ready = None
 
     # ---------------------------------------------------------------- lettura

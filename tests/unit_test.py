@@ -4001,6 +4001,177 @@ def test_single_instance():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
+def test_autostart_file():
+    """P6: file in autostart, scelte fatte dal desktop, percorsi difficili, AppImage nuova."""
+    import shutil
+    import subprocess
+    from olladesk import app_update, autostart, config
+    old = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "APPIMAGE")}
+    method = app_update.install_method
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["XDG_CONFIG_HOME"] = tmp
+        try:
+            f = Path(tmp) / "autostart" / "io.github.gradia64.OllaDesk.desktop"
+            assert autostart.path() == f and autostart.state() == (False, False) and not f.exists()
+            assert autostart.set_state(False, True) and not f.parent.exists()   # niente da togliere
+            app_update.install_method = lambda *_a: "source"
+            assert autostart.set_state(True, True) and autostart.state() == (True, True)
+            assert "main.py" in f.read_text() and autostart.set_state(True, False)
+            assert autostart.state() == (True, False) and os.listdir(f.parent) == [f.name]
+            # spento dalle impostazioni del desktop: vale quello
+            text = f.read_text()
+            f.write_text(text + "Hidden=true\n")
+            assert autostart.state() == (False, False)
+            f.write_text(text.replace("enabled=true", "enabled=false"))
+            assert autostart.state() == (False, False)
+            autostart.refresh()
+            assert "enabled=false" in f.read_text()
+
+            # AppImage in una cartella con spazi e virgolette (con % e \\ systemd rifiuta
+            # il file anche se è scritto secondo lo standard)
+            app_update.install_method = lambda *_a: "appimage"
+            home = Path(tmp) / 'App "uno" due'
+            home.mkdir()
+            first, second = home / "OllaDesk-1.AppImage", home / "OllaDesk-2.AppImage"
+            for p in (first, second):
+                p.write_text("#!/bin/sh\n")
+                p.chmod(0o755)
+            os.environ["APPIMAGE"] = str(first)
+            assert autostart.set_state(True, True)
+            gen = "/usr/lib/systemd/user-generators/systemd-xdg-autostart-generator"
+            if os.path.exists(gen):         # chi legge davvero il file su Plasma e GNOME
+                out = Path(tmp) / "out"
+                out.mkdir()
+                subprocess.run([gen, out, out, out], check=True, capture_output=True,
+                               env={"XDG_CONFIG_HOME": tmp, "XDG_CONFIG_DIRS": tmp + "/no", "HOME": tmp,
+                                    "PATH": "/usr/bin:/bin"})
+                units = [u.read_text() for u in out.glob("app-*OllaDesk@autostart.service")]
+                assert len(units) == 1 and "--tray" in units[0], units
+            autostart.refresh()
+            assert "OllaDesk-1" in f.read_text()
+            os.environ["APPIMAGE"] = str(second)        # versione nuova, la vecchia c'è ancora
+            autostart.refresh()
+            assert "OllaDesk-2" in f.read_text() and autostart.state() == (True, True)
+            # dai sorgenti: il programma installato resta, finché esiste
+            app_update.install_method = lambda *_a: "source"
+            autostart.refresh()
+            assert "OllaDesk-2" in f.read_text()
+            second.unlink()
+            autostart.refresh()
+            assert "main.py" in f.read_text() and autostart.state() == (True, True)
+            shutil.rmtree(f.parent)
+            f.parent.write_text("non è una cartella")
+            assert autostart.set_state(True, True) is False
+        finally:
+            app_update.install_method = method
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def test_autostart_settings():
+    """P6: le caselle partono dal file e lo riscrivono solo se cambiano."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from olladesk import autostart, config
+    from olladesk.widgets.settings_dialog import SettingsDialog
+    old = os.environ.get("XDG_CONFIG_HOME")
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["XDG_CONFIG_HOME"] = tmp
+        try:
+            def dialog():
+                return SettingsDialog(config.load_settings(), lambda: [], "dark")
+            d = dialog()
+            assert not d.autostart_chk.isChecked() and not d.autostart_tray_chk.isEnabled()
+            assert d._save_autostart() and not autostart.path().exists()
+            d.autostart_chk.setChecked(True)
+            assert d.autostart_tray_chk.isEnabled() and d.autostart_tray_chk.isChecked()
+            d.tray_chk.setChecked(False)
+            assert not d.autostart_tray_chk.isEnabled()
+            assert d._save_autostart() and autostart.state() == (True, True)
+            assert not any("autostart" in k for k in d.collect_settings())
+            d.done(0)
+            autostart.path().write_text(autostart.path().read_text() + "# mio\n")
+            d = dialog()
+            assert d.autostart_chk.isChecked() and d._save_autostart()
+            assert "# mio" in autostart.path().read_text()
+            d.autostart_chk.setChecked(False)
+            assert d._save_autostart() and not autostart.path().exists()
+            d.done(0)
+        finally:
+            os.environ.pop("XDG_CONFIG_HOME") if old is None else os.environ.__setitem__("XDG_CONFIG_HOME", old)
+
+
+def test_start_in_tray():
+    """P6: nella tray senza finestra; se la tray non arriva la finestra si mostra."""
+    import time
+    from PySide6.QtWidgets import QApplication
+    from olladesk import main_window
+    with _isolated_config():
+        app, wait = QApplication.instance() or QApplication([]), main_window.TRAY_WAIT
+        sync = main_window.MainWindow._sync_tray
+
+        def run(win, until, seconds=6.0):
+            end = time.monotonic() + seconds
+            while not until() and time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.01)
+            return until()
+        try:
+            main_window.TRAY_WAIT = 2
+            main_window.MainWindow._sync_tray = lambda self: None      # nessuna tray
+            for hidden, wanted, now in ((False, True, True), (True, False, True), (True, True, False)):
+                win = _make_window()
+                win.settings["tray_icon"] = wanted
+                win.start(hidden)
+                assert win.isVisible() == now, (hidden, wanted)
+                assert run(win, win.isVisible)
+                win._really_quit = True
+                win.close()
+            # la tray compare dopo: la finestra resta nascosta finché non la si apre
+            win = _make_window()
+            win._sync_tray = lambda: setattr(win, "tray", object())
+            checks = []
+            win.engine.recheck_accounts = lambda: checks.append(1)
+            win.start(True)
+            assert run(win, lambda: win.tray is not None) and not win.isVisible()
+            win.tray = None
+            win.show_from_outside()
+            win.show_from_outside()
+            assert win.isVisible() and checks == [1]        # il portachiavi si rilegge una volta
+            win._really_quit = True
+            win.close()
+        finally:
+            main_window.TRAY_WAIT = wait
+            main_window.MainWindow._sync_tray = sync
+
+
+def test_keyring_locked_or_late():
+    """P6: portachiavi chiuso o partito tardi, diverso da «senza password»."""
+    from olladesk import secrets_store as ss
+    orig, answer = ss._keyring, [RuntimeError("locked")]
+
+    class KR:
+        def get_password(self, *_a):
+            if isinstance(answer[0], Exception):
+                raise answer[0]
+            return answer[0]
+    try:
+        ss._keyring = KR
+        assert ss.load_mail_password("a@b.example") == "" and ss.refused()
+        answer[0] = None
+        assert ss.load_mail_password("a@b.example") == "" and not ss.refused()
+        ss._keyring = lambda: None
+        assert ss.load_calendar_password("x") == "" and ss.refused()
+        ss.rescan()
+        assert not ss.refused()
+        ss._keyring, answer[0] = KR, "pw"
+        assert ss.load_mail_password("a@b.example") == "pw" and not ss.refused() and not ss._missed
+    finally:
+        ss._keyring = orig
+        ss._refused = ss._missed = False
+
+
 def test_single_instance_processes():
     """Due avvii veri; dopo un kill -9 il terzo parte senza pulire niente a mano."""
     import signal
@@ -4017,8 +4188,8 @@ def test_single_instance_processes():
         env = {**os.environ, "XDG_CONFIG_HOME": tmp, "XDG_RUNTIME_DIR": tmp, "OLLADESK_TEST": "1",
                "OLLADESK_LANG": "it", "QT_QPA_PLATFORM": "offscreen"}
 
-        def launch():
-            return subprocess.Popen([sys.executable, str(root / "main.py")], env=env,
+        def launch(*args):
+            return subprocess.Popen([sys.executable, str(root / "main.py"), *args], env=env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
         def ready(p):
@@ -4033,14 +4204,18 @@ def test_single_instance_processes():
             _o, err = procs[1].communicate(timeout=30)
             assert procs[1].returncode == 0 and "già aperto" in err, err
             assert procs[0].poll() is None
+            # avvio con la sessione e copia già aperta: esce senza chiamarla
+            procs.append(launch("--tray"))
+            _o, err = procs[2].communicate(timeout=30)
+            assert procs[2].returncode == 0 and "già aperto" not in err, err
             procs[0].send_signal(signal.SIGKILL)
             procs[0].wait(10)
             assert list(Path(tmp).glob("olladesk-*.sock"))      # rimasto lì
-            procs.append(launch())
+            procs.append(launch("--tray"))     # mai mostrata: SIGTERM la chiude lo stesso
             time.sleep(1.5)
-            assert procs[2].poll() is None
-            procs[2].send_signal(signal.SIGTERM)
-            assert procs[2].wait(20) == 0
+            assert procs[3].poll() is None
+            procs[3].send_signal(signal.SIGTERM)
+            assert procs[3].wait(20) == 0
             assert not list(Path(tmp).glob("olladesk-*.sock")) and (conf / "olladesk.lock").exists()
         finally:
             for p in procs:

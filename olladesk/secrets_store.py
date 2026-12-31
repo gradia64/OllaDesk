@@ -22,6 +22,30 @@ def _keyring():
         return None
 
 
+# l'ultima lettura di una password non è riuscita: portachiavi chiuso, sblocco
+# annullato o servizio assente. Diverso da «la password non c'è»
+_refused = False
+_missed = False         # l'ultima lettura non ha dato niente, per qualunque motivo
+
+
+def refused() -> bool:
+    return _refused
+
+
+def rescan() -> None:
+    """Dopo una lettura a vuoto cerca di nuovo i portachiavi: `keyring` lo fa
+    una volta sola, e all'accesso KWallet può partire dopo OllaDesk."""
+    global _refused, _missed
+    if _missed:
+        try:
+            from keyring import backend, core
+            backend.get_all_keyring.reset()
+            core.init_backend()
+        except Exception:
+            pass            # versione diversa di keyring: resta l'elenco di prima
+    _refused = _missed = False
+
+
 def available() -> bool:
     return _keyring() is not None
 
@@ -74,13 +98,18 @@ def _save_password(name: str, password: str) -> bool:
 
 
 def _load_password(name: str) -> str:
-    kr = _keyring()
-    if kr is None or not name:
+    global _refused, _missed
+    if not name:
         return ""
+    kr, password = _keyring(), ""
     try:
-        return kr.get_password(_SERVICE, name) or ""
+        if kr is not None:
+            password = kr.get_password(_SERVICE, name) or ""
+        _refused = kr is None
     except Exception:
-        return ""
+        _refused = True
+    _missed = not password
+    return password
 
 
 def _name(kind: str, key: str) -> str:

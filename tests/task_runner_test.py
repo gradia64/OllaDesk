@@ -25,6 +25,7 @@ from fake_ollama import FakeOllama  # noqa: E402
 from olladesk import (calendar_account, companion, config, mail_account, schedule,  # noqa: E402
                       task_runner, tools, web_search)
 from olladesk.engine import ChatEngine  # noqa: E402
+from olladesk import secrets_store, task_text  # noqa: E402
 from olladesk.ollama_client import shutdown_workers  # noqa: E402
 from olladesk.task_runner import TaskRunner  # noqa: E402
 
@@ -311,6 +312,23 @@ calendar_account.configured = lambda _s: False
 tid = add(calendar=True)
 runner.run_now(tid)
 assert last_result(tid)["reason"] == "calendar"
+# portachiavi chiuso: a mano lo dice, all'orario riprova una volta
+clear()
+secrets_store._refused, real_rescan = True, secrets_store.rescan
+secrets_store.rescan = lambda: None
+tid = add(calendar=True)
+runner.run_now(tid)
+assert last_result(tid)["reason"] == "locked" and not last_result(tid)["retry"]
+assert "portachiavi" in task_text.reason(last_result(tid))
+runner._queue[tid] = {"planned": clock[0], "manual": False, "since": clock[0], "not_before": 0,
+                      "attempt": 1, "refreshed": False}
+runner.tick()
+assert last_result(tid)["retry"] and runner.waiting(tid) and not engine.busy()
+clock[0] = last_result(tid)["retry"] + 1
+runner.tick()
+assert last_result(tid)["reason"] == "locked" and not last_result(tid)["retry"]
+secrets_store._refused, secrets_store.rescan = False, real_rescan
+clear()
 fake.model_caps["finto-due"] = ["completion"]
 engine._caps.clear()
 engine.refresh_models()

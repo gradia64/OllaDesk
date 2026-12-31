@@ -35,7 +35,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import mail_account, schedule, task_mails, web_search
+from . import mail_account, schedule, secrets_store, task_mails, web_search
 from .engine import attachments_for
 from .i18n import _
 from .ollama_client import server_replied
@@ -43,7 +43,8 @@ from .ollama_client import server_replied
 CHECK_MS = 30_000
 RETRY_SECONDS = 600.0
 READY_SECONDS = 300.0       # attesa di elenco e capacità dei modelli
-REASONS = ("offline", "model", "tools", "mail", "calendar", "paths", "empty", "save", "error")
+REASONS = ("offline", "model", "tools", "mail", "calendar", "locked", "paths", "empty",
+           "save", "error")
 
 _WAIT = "wait"              # non si sa ancora: si riguarda al prossimo controllo
 
@@ -223,9 +224,9 @@ class TaskRunner(QObject):
             box = (mail_account.entry(e.settings, t["mail_account"]) if t["mail_account"]
                    else mail_account.default_entry(e.settings))
             if not e.mail_available() or mail_account.account_from_entry(box) is None:
-                return "mail"
+                return "locked" if secrets_store.refused() else "mail"
         if t["calendar"] and not e.calendar_available():
-            return "calendar"
+            return "locked" if secrets_store.refused() else "calendar"
         if t["paths"] and not attachments_for(t["paths"])[0]:
             return "paths"
         return ""
@@ -236,10 +237,11 @@ class TaskRunner(QObject):
         return {"planned": entry["planned"], "manual": entry["manual"], "retry": 0.0, **fields}
 
     def _refuse(self, t: dict, entry: dict, reason: str) -> None:
-        """Non è partita: si riprova solo se il server non risponde."""
+        """Non è partita: si riprova se il server non risponde o se il
+        portachiavi è chiuso, come può succedere subito dopo l'accesso."""
         now = self._clock()
         result = self._result(entry, outcome="failed", reason=reason, started=now, ended=now)
-        if reason == "offline" and self._retry(t["id"], entry):
+        if reason in ("offline", "locked") and self._retry(t["id"], entry):
             result["retry"] = self._queue[t["id"]]["not_before"]
             new = {**t, "result": result}       # non segnata: non ha fatto niente
         else:

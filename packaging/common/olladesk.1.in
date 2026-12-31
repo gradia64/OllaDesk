@@ -3,6 +3,12 @@
 olladesk \- client desktop per Ollama in stile ChatGPT
 .SH SINTASSI
 .B olladesk
+.RB [ \-\-tray ]
+.SH OPZIONI
+.TP
+.B \-\-tray
+Parte senza finestra, con la sola icona nella tray. La usa l'avvio con la
+sessione, che si accende in Impostazioni \(-> Generale.
 .SH DESCRIZIONE
 .B OllaDesk
 è un'interfaccia grafica (PySide6/Qt) per chattare con i modelli LLM locali

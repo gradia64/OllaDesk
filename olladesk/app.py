@@ -8,7 +8,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from olladesk import app_update, i18n, single_instance, theme
+from olladesk import app_update, autostart, i18n, single_instance, theme
 from olladesk.config import load_settings
 from olladesk.i18n import _
 from olladesk.main_window import MainWindow
@@ -65,7 +65,10 @@ def main() -> int:
 
     # prima della finestra: il motore legge le chat e pulisce i file temporanei
     instance = single_instance.SingleInstance()
-    state = single_instance.start(instance)
+    hidden = autostart.TRAY_ARG in sys.argv[1:]
+    state = single_instance.start(instance, show=not hidden)
+    if state == "running":
+        return 0        # riaperta dalla sessione precedente: niente finestra in primo piano
     if state == "shown":
         print(_("OllaDesk è già aperto: mostro la sua finestra."), file=sys.stderr)
         return 0
@@ -75,6 +78,7 @@ def main() -> int:
             "vede, termina il processo dal monitor di sistema."))
         return 1
 
+    autostart.refresh()
     win = MainWindow()
     instance.listen(win.show_from_outside)
 
@@ -104,7 +108,7 @@ def main() -> int:
     wake.start(250)
     wake.timeout.connect(lambda: None)
 
-    win.show()
+    win.start(hidden)
     ret = app.exec()
     # rete di sicurezza: un thread di rete ancora bloccato su un socket al
     # timeout farebbe abortire l'interprete alla pulizia di Qt; lo stato è

@@ -49,6 +49,8 @@ from .widgets.sidebar import ChatSidebar
 from .widgets.task_dialog import TaskDialog, TasksDialog
 from .workers import WorkerRegistry
 
+TRAY_WAIT = 30          # secondi: all'accesso il pannello può arrivare dopo
+
 
 class _ClickableFrame(QFrame):
     """Riquadro che si comporta come un pulsante (indicatore di stato)."""
@@ -104,6 +106,7 @@ class MainWindow(QMainWindow):
         self._really_quit = False      # True solo da «Esci» nel menu della tray
         self._closing = False          # chiusura vera cominciata: non si torna indietro
         self._tray_hint_shown = False
+        self._recheck_on_show = False
         self._companion = companion.CompanionServer(self.engine, self)
         self._companion.state_changed.connect(self._on_companion_state)
 
@@ -1482,6 +1485,31 @@ class MainWindow(QMainWindow):
             self.tray.deleteLater()
             self.tray = None
 
+    def start(self, hidden: bool = False) -> None:
+        """Primo disegno. `hidden`: resta solo l'icona nella tray. All'accesso
+        il pannello può comparire dopo OllaDesk: la tray si aspetta, e se non
+        arriva si mostra la finestra, altrimenti l'app sarebbe irraggiungibile."""
+        wanted = self.settings.get("tray_icon", True)
+        self._recheck_on_show = hidden
+        if not hidden or not wanted:
+            self.show_from_outside() if hidden else self.show()
+        if not wanted or self.tray is not None:
+            return
+        timer, left = QTimer(self), [TRAY_WAIT]
+
+        def check() -> None:
+            left[0] -= 1
+            if not self._closing:
+                self._sync_tray()
+                if self.tray is None and left[0] > 0 and self.settings.get("tray_icon", True):
+                    return
+                if self.tray is None and hidden and not self.isVisible():
+                    self.show_from_outside()
+            timer.stop()
+            timer.deleteLater()
+        timer.timeout.connect(check)
+        timer.start(1000)
+
     def _build_tray(self) -> None:
         icon_path = Path(__file__).resolve().parent / "assets" / "olladesk.svg"
         self.tray = QSystemTrayIcon(QIcon(str(icon_path)), self)
@@ -1522,6 +1550,11 @@ class MainWindow(QMainWindow):
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.raise_()
         self.activateWindow()
+        if self._recheck_on_show:
+            # partita con la sessione: il portachiavi poteva essere ancora chiuso
+            self._recheck_on_show = False
+            self.engine.recheck_accounts()
+            QTimer.singleShot(0, self, self._show_model_caps)
         return True
 
     def _quit_from_tray(self) -> None:
