@@ -357,11 +357,13 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   penalità di ripetizione/presenza/frequenza, seed, sequenze di stop, mirostat,
   num_gpu, num_thread…). Solo i parametri spuntati vengono inviati a Ollama:
   gli altri restano ai valori predefiniti del server. Ogni profilo può essere
-  **salvato** e **ripristinato ai predefiniti** con un clic. Senza num_ctx la
-  finestra di contesto è quella del server (per esempio `OLLAMA_CONTEXT_LENGTH`):
-  OllaDesk la legge da Ollama dopo la prima risposta e la usa per avvisare
-  quando una richiesta è troppo lunga, contando anche le definizioni dei tool;
-  fino ad allora l'avviso dice che la finestra non è ancora nota. Quando Ollama
+  **salvato** e **ripristinato ai predefiniti** con un clic. La
+  finestra di contesto usata per avvisare quando una richiesta è troppo lunga è
+  sempre un valore reale: num_ctx di questo profilo, quello del Modelfile, o la
+  finestra con cui il server ha caricato il modello (per esempio
+  `OLLAMA_CONTEXT_LENGTH`), che OllaDesk legge dopo la prima risposta e ricorda.
+  L'avviso dice da dove viene il limite e conta anche le definizioni dei tool; se la
+  finestra non è nota non compare. Quando Ollama
   rifiuta una richiesta che supera la finestra, il messaggio lo dice e consiglia
   di alzare num_ctx; una risposta che finisce senza testo ha un avviso invece
   di una bolla vuota.

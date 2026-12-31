@@ -269,6 +269,8 @@ class ChatEngine(QObject):
         self._sent_cost = 0                   # token stimati dell'ultima richiesta
         # quanto la stima era sotto il conto di Ollama, per modello
         self._cost_scales: dict[str, float] = {}
+        # lo stesso per la stima dell'avviso (`context.prompt_tokens`)
+        self._token_scales: dict[str, float] = {}
         self._end_note = ""                   # perché la risposta è finita senza testo o a metà
         self._held = ""                       # chiamata scritta come testo, non mostrata
         self._tail = ""                       # fine di un frammento che può iniziare un marcatore
@@ -293,6 +295,10 @@ class ChatEngine(QObject):
         # risposta, o dall'errore «exceeds the available context size»): senza
         # num_ctx nei Parametri modelli vale il predefinito del server
         self._ctx_seen: dict[str, int] = {}
+        # le stesse viste prima di riaprire, per il server in uso (None = da leggere)
+        self._ctx_saved: dict[str, dict] | None = None
+        # finestra del Modelfile e massima, dallo stesso /api/show delle capacità
+        self._contexts: dict[str, dict] = {}
         self._ps_worker: ApiWorker | None = None
         self._caps_again = False              # elenco ricaricato mentre si chiedevano
         # scarica/elimina avviato dal telefono (una sola operazione alla volta):
@@ -372,7 +378,10 @@ class ChatEngine(QObject):
         self._caps.clear()
         self._thinking.clear()
         self._ctx_seen.clear()
+        self._ctx_saved = None
+        self._contexts.clear()
         self._cost_scales.clear()
+        self._token_scales.clear()
         self._caps_warm.clear()
         self._online, self._version = None, "?"
         self._caps_again = False
@@ -531,17 +540,55 @@ class ChatEngine(QObject):
         return True
 
     def context_window(self, model: str, options: dict | None = None) -> int | None:
-        """Finestra di contesto del modello: `num_ctx` dei Parametri modelli
-        se impostato e il server ne tiene conto, altrimenti quella vista dal
-        server; None se non è nota."""
-        if self.fixed_context():
-            return self._ctx_seen.get(model)
-        if options and options.get("num_ctx"):
+        """Finestra di contesto del modello, None se non è nota."""
+        return self.context_limit(model, options)[0]
+
+    def context_limit(self, model: str, options: dict | None = None) -> tuple[int | None, str]:
+        """Finestra di contesto del modello e da dove viene (`context.CONTEXT_SOURCES`).
+
+        Nell'ordine: `num_ctx` dei Parametri modelli, che si manda con la
+        richiesta; quella vista in questa sessione con il modello caricato;
+        quella del Modelfile; l'ultima vista su questo server prima di
+        riaprire. Mai oltre il massimo del modello, a cui Ollama la riduce.
+        `OLLAMA_CONTEXT_LENGTH` si può solo vedere così: le API non lo dicono.
+        """
+        declared = self._contexts.get(model) or {}
+        value, source = None, "server"
+        if options and options.get("num_ctx") and not self.fixed_context():
             try:
-                return int(options["num_ctx"])
+                value, source = int(options["num_ctx"]), "params"
             except (TypeError, ValueError):
                 pass
-        return self._ctx_seen.get(model)
+        if not value:
+            value = self._ctx_seen.get(model)
+        if not value and declared.get("num_ctx") and not self.fixed_context():
+            value, source = declared["num_ctx"], "modelfile"
+        if not value:
+            saved = self._saved_contexts().get(model)
+            if saved and saved["digest"] == self._digest(model):
+                value = saved["ctx"]
+        if value and declared.get("max") and value > declared["max"]:
+            value, source = declared["max"], "max"
+        return value or None, source if value else ""
+
+    def _digest(self, model: str) -> str:
+        return next((m["digest"] for m in self._models if m["name"] == model), "")
+
+    def _saved_contexts(self) -> dict[str, dict]:
+        if self._ctx_saved is None:
+            self._ctx_saved = config.load_contexts(self.host)
+        return self._ctx_saved
+
+    def _saw_context(self, model: str, n: int) -> None:
+        """Finestra vera di `model`, detta dal server: vale anche riaprendo."""
+        self._ctx_seen[model] = n
+        entry = {"digest": self._digest(model), "ctx": n}
+        saved = self._saved_contexts()
+        if entry["digest"] and saved.get(model) != entry:
+            # restano solo i modelli installati
+            names = {m["name"] for m in self._models}
+            self._ctx_saved = {k: v for k, v in saved.items() if k in names} | {model: entry}
+            config.save_contexts(self.host, self._ctx_saved)
 
     def _learn_context(self, model: str) -> None:
         """Chiede a /api/ps la finestra con cui Ollama ha caricato `model`."""
@@ -563,7 +610,7 @@ class ChatEngine(QObject):
                 continue
             n = m.get("context_length")
             if isinstance(n, int) and not isinstance(n, bool) and n > 0:
-                self._ctx_seen[model] = n
+                self._saw_context(model, n)
             if self.fixed_context() and model not in self._caps_warm:
                 self._caps_warm.add(model)
                 self._fetch_caps(again=model)
@@ -716,7 +763,7 @@ class ChatEngine(QObject):
         self._models.sort(key=lambda m: m["name"].lower())
         # un modello tolto e rimesso si richiede da capo
         installed = {m["name"] for m in self._models}
-        for known in (self._caps, self._thinking):
+        for known in (self._caps, self._thinking, self._contexts):
             for name in known.keys() - installed:
                 del known[name]
         self.models_changed.emit(self.chat_model_names())
@@ -739,8 +786,8 @@ class ChatEngine(QObject):
         if not want:
             return
         w = CapsWorker(self.host, list(want), self)
-        w.ready.connect(lambda caps, thinking, want=want, w=w:
-                        self._caps_worker is w and self._on_caps(want, caps, thinking))
+        w.ready.connect(lambda caps, thinking, contexts, want=want, w=w:
+                        self._caps_worker is w and self._on_caps(want, caps, thinking, contexts))
         w.finished.connect(w.deleteLater)
         w.finished.connect(self._workers.clear_ref(self, "_caps_worker", w))
         w.finished.connect(self._after_caps)
@@ -748,12 +795,14 @@ class ChatEngine(QObject):
         self._workers.track(w)
         w.start()
 
-    def _on_caps(self, want: dict, caps: dict, thinking: dict | None = None) -> None:
+    def _on_caps(self, want: dict, caps: dict, thinking: dict | None = None,
+                 contexts: dict | None = None) -> None:
         before = self.chat_model_names()
         for name, c in caps.items():
             if name in want:
                 self._caps[name] = (want[name], c)
                 self._thinking[name] = (thinking or {}).get(name)
+                self._contexts[name] = (contexts or {}).get(name) or {}
         after = self.chat_model_names()
         if after != before:
             self.models_changed.emit(after)
@@ -1828,13 +1877,26 @@ class ChatEngine(QObject):
             self._cut_told = True
             warnings.append(_cut_note())
         # stima dopo i tool: anche le loro definizioni occupano il contesto
-        note = context.context_overflow_note(messages, self.context_window(model, options),
-                                             payload.get("tools"), fixed=self.fixed_context())
+        limit, source = self.context_limit(model, options)
+        note = context.context_overflow_note(
+            messages, limit, payload.get("tools"), fixed=self.fixed_context(), source=source,
+            scale=self._token_scales.get(model, 1.0))
         if note:
             warnings.append(note)
         if warnings:
             self.notice.emit(chat_id, "⚠ " + "\n⚠ ".join(warnings))
         return payload
+
+    def _learn_scale(self, count: object) -> None:
+        """Quanto la stima dell'avviso era sotto i token contati dal server."""
+        messages = self._payload["messages"]
+        estimate = context.prompt_tokens(messages, self._payload.get("tools"))
+        # sotto pesa troppo il testo fisso del template; le immagini hanno
+        # token che la stima non vede. Solo per alzarla, come `_cost_scales`
+        if type(count) is int and estimate >= 500 and not any(m.get("images") for m in messages):
+            model = self._payload.get("model") or ""
+            self._token_scales[model] = max(self._token_scales.get(model, 1.0),
+                                            min(2.0, count / estimate))
 
     def _launch_chat(self) -> None:
         """Avvia (o riprende, dopo un giro di tool) la richiesta del turno."""
@@ -1928,6 +1990,7 @@ class ChatEngine(QObject):
         # inventa senza tool ha comunque finito di rispondere
         calls = tools.parse_calls(done.get("tool_calls")) if "tools" in self._payload else []
         held = self._release_held()
+        self._learn_scale(done.get("prompt_eval_count"))
         if calls:
             count = done.get("prompt_eval_count")
             if isinstance(count, int) and self._sent_cost:
@@ -2324,8 +2387,10 @@ class ChatEngine(QObject):
         self._mark_activity()
         self._release_held()
         n = context_size_from_error(err)
-        if n and self._payload and self._payload.get("model"):
-            self._ctx_seen[self._payload["model"]] = n
+        if n and self._payload and self._payload.get("model") and (
+                self.fixed_context() or not (self._payload.get("options") or {}).get("num_ctx")):
+            # con «num_ctx» nella richiesta è quello, non la finestra del server
+            self._saw_context(self._payload["model"], n)
         self.generation_finished.emit(self._active_id, "failed", "", err)
         # se il modello aveva già prodotto testo, conservalo nella conversazione
         self._save_assistant(None)

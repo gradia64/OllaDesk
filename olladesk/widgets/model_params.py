@@ -46,6 +46,7 @@ PARAM_DEFS: list[dict[str, Any]] = [
          desc=N_("Scarta i token con probabilità inferiore a min_p × probabilità del token migliore.")),
     dict(key="num_ctx", label=N_("Finestra di contesto (num_ctx)"), type="int",
          lo=128, hi=262144, step=128, default=2048,
+         default_display=N_("dal modello o dal server"),
          desc=N_("Numero massimo di token di contesto (prompt + risposta) tenuti in memoria.")),
     dict(key="num_predict", label=N_("Token massimi (num_predict)"), type="int",
          lo=-2, hi=32768, step=1, default=-1, default_display=N_("-1 (illimitato)"),

@@ -914,12 +914,18 @@ def test_context_overflow_note():
     small = [{"role": "user", "content": "ciao"}]
     big = [{"role": "user", "content": "x" * 40_000}]
     assert context_overflow_note(small, None) is None
-    # finestra non nota: si confronta con 4096 e l'avviso dice che è una stima
-    unknown = context_overflow_note(big, None)
-    assert unknown and "non conosce ancora" in unknown and "4096" in unknown
+    # finestra non nota: nessun avviso (prima si presumevano 4096 token)
+    assert context_overflow_note(big, None) is None
     assert context_overflow_note(big, 32768) is None
     known = context_overflow_note(big, 8192)
-    assert known and "(8192 token)" in known and "rifiutare la richiesta" in known
+    assert known and "10000 dei 8192 token" in known and "rifiutare la richiesta" in known
+    # da dove viene il limite, e niente «num_ctx» se è già il massimo
+    assert "(dal Modelfile)" in context_overflow_note(big, 8192, source="modelfile")
+    top = context_overflow_note(big, 8192, source="max")
+    assert "(il massimo del modello)" in top and "num_ctx" not in top
+    # la stima corretta con i token contati dal server
+    assert context_overflow_note(big, 12_000) is None
+    assert "13000 dei 12000" in context_overflow_note(big, 12_000, scale=1.3)
     # le definizioni dei tool e le chiamate contano: appena sotto senza, sopra con
     near = [{"role": "user", "content": "x" * 14_000}]       # ~3500 token
     schemas = [{"type": "function", "function": {"name": "t", "description": "d" * 4_000}}]
@@ -928,6 +934,65 @@ def test_context_overflow_note():
     calls = [{"role": "assistant", "content": "",
               "tool_calls": [{"function": {"name": "t", "arguments": {"a": "y" * 4_000}}}]}]
     assert context_overflow_note(near + calls, 4096)
+
+
+def test_context_info():
+    """num_ctx del Modelfile e massimo del modello, come li scrive /api/show."""
+    from olladesk.ollama_client import context_info
+    none = {"num_ctx": None, "max": None}
+    show = {"parameters": 'stop    "num_ctx 5"\nnum_ctx                        65536\ntop_k 20',
+            "model_info": {"general.architecture": "qwen", "qwen.context_length": 262144,
+                           "clip.context_length": 77}}
+    assert context_info(show) == {"num_ctx": 65536, "max": 262144}
+    for odd in (None, [], {}, {"parameters": 3, "model_info": []},
+                {"parameters": "num_ctx\nnum_ctx x\nnum_ctx -1",
+                 "model_info": {"general.architecture": None, "None.context_length": True}}):
+        assert context_info(odd) == none, odd
+
+
+def test_context_limit_order():
+    """Parametri, visto ora, Modelfile, visto prima di riaprire; mai oltre il massimo."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import config
+    from olladesk.engine import ChatEngine
+
+    _app = QApplication.instance() or QApplication([])
+    settings = {**config.DEFAULT_SETTINGS, "host": "http://127.0.0.1:9"}
+
+    def new():
+        e = ChatEngine(dict(settings))
+        e._models = [{"name": n, "digest": d, "details": {}, "size": 0}
+                     for n, d in (("file", "1"), ("nudo", "2"))]
+        e._contexts = {"file": {"num_ctx": 65536, "max": 131072}, "nudo": {"num_ctx": None, "max": 32768}}
+        return e
+
+    e = new()
+    try:
+        assert e.context_limit("nudo") == (None, "") and e.context_limit("altro") == (None, "")
+        assert e.context_limit("file") == (65536, "modelfile")
+        assert e.context_limit("file", {"num_ctx": 8192}) == (8192, "params")
+        assert e.context_limit("file", {"num_ctx": 262144}) == (131072, "max")
+        e._saw_context("nudo", 16384)
+        e._saw_context("file", 40960)
+        assert e.context_limit("nudo") == (16384, "server") and e.context_window("file") == 40960
+    finally:
+        e.shutdown()
+    e = new()          # riaperta: si ricorda, ma il Modelfile torna a contare
+    try:
+        assert e.context_limit("nudo") == (16384, "server")
+        assert e.context_limit("file") == (65536, "modelfile")
+        e._models[1]["digest"] = "nuovo"          # modello aggiornato: non vale più
+        assert e.context_limit("nudo") == (None, "")
+        e._forget_models()
+        e.settings["host"] = "http://127.0.0.1:10"      # e nemmeno su un altro server
+        assert e.context_limit("nudo") == (None, "")
+    finally:
+        e.shutdown()
+    assert config.load_contexts(settings["host"])["nudo"] == {"digest": "2", "ctx": 16384}
+    config._contexts_path().write_text('{"http://127.0.0.1:9": {"a": 3, "b": {"digest": "x", "ctx": "9"}}}')
+    assert config.load_contexts(settings["host"]) == {}
+    config._contexts_path().unlink()
 
 
 def test_failure_hint():

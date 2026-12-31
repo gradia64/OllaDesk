@@ -458,6 +458,30 @@ def chat_capable(caps: list[str] | None) -> bool:
     return not caps or "completion" in caps
 
 
+def context_info(data: object) -> dict:
+    """Finestra di contesto dichiarata da /api/show: {"num_ctx": quella del
+    Modelfile, "max": quella massima del modello}, None dove non c'è.
+
+    `parameters` è testo, un parametro per riga («num_ctx    65536»); il
+    massimo sta in `model_info` sotto il nome dell'architettura.
+    """
+    out: dict[str, int | None] = {"num_ctx": None, "max": None}
+    if not isinstance(data, dict):
+        return out
+    params = data.get("parameters")
+    for line in params.splitlines() if isinstance(params, str) else ():
+        key, _sep, value = line.strip().partition(" ")
+        value = value.strip().strip('"')
+        if key == "num_ctx" and value.isascii() and value.isdigit() and int(value) > 0:
+            out["num_ctx"] = int(value)
+    info = data.get("model_info")
+    if isinstance(info, dict):
+        n = info.get(f"{info.get('general.architecture')}.context_length")
+        if type(n) is int and n > 0:
+            out["max"] = n
+    return out
+
+
 def thinking_info(data: object) -> dict | None:
     """Livelli di ragionamento dichiarati da /api/show nel campo `thinking`.
 
@@ -487,12 +511,12 @@ def thinking_info(data: object) -> dict | None:
 class CapsWorker(QThread):
     """POST /api/show per ogni modello, uno dopo l'altro: le loro capacità.
 
-    `ready` porta {nome: [capacità]} e {nome: thinking_info} con le sole
+    `ready` porta {nome: [capacità]}, {nome: thinking_info} e {nome: context_info} con le sole
     risposte riuscite; un modello che fallisce si richiede al prossimo
     ricaricamento dell'elenco.
     """
 
-    ready = Signal(object, object)
+    ready = Signal(object, object, object)
 
     def __init__(self, host: str, names: list[str], parent=None):
         super().__init__(parent)
@@ -508,6 +532,7 @@ class CapsWorker(QThread):
     def run(self) -> None:
         out: dict[str, list[str]] = {}
         thinking: dict[str, dict | None] = {}
+        contexts: dict[str, dict] = {}
         for name in self._names:
             if self._stopped:
                 return
@@ -526,8 +551,9 @@ class CapsWorker(QThread):
             caps = data.get("capabilities") if isinstance(data, dict) else None
             out[name] = [c for c in caps if isinstance(c, str)] if isinstance(caps, list) else []
             thinking[name] = thinking_info(data)
+            contexts[name] = context_info(data)
         if not self._stopped:
-            self.ready.emit(out, thinking)
+            self.ready.emit(out, thinking, contexts)
 
 
 def _loaded(host: str) -> list[dict]:

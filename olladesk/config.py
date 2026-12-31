@@ -362,6 +362,27 @@ def save_model_params(params: dict) -> bool:
     return _write_json(config_dir() / "model_params.json", params)
 
 
+def _contexts_path() -> Path:
+    return config_dir() / "contexts.json"
+
+
+def load_contexts(host: str) -> dict[str, dict]:
+    """Finestre di contesto viste su un server: {modello: {"digest", "ctx"}}.
+    Le voci malformate si saltano."""
+    data = _read_json(_contexts_path(), {})
+    seen = data.get(host) if isinstance(data, dict) else None
+    return {name: e for name, e in (seen.items() if isinstance(seen, dict) else ())
+            if isinstance(e, dict) and isinstance(e.get("digest"), str)
+            and type(e.get("ctx")) is int and e["ctx"] > 0}
+
+
+def save_contexts(host: str, seen: dict[str, dict]) -> bool:
+    data = _read_json(_contexts_path(), {})
+    data = data if isinstance(data, dict) else {}
+    data[host] = seen
+    return _write_json(_contexts_path(), data)
+
+
 # ------------------------------------------------------------ conversazioni
 # Ogni conversazione vive in un proprio file (chats/<id>.json); l'indice con
 # i soli metadati sta in chats/index.json. Salvare un messaggio non riscrive

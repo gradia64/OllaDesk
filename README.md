@@ -337,11 +337,12 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   presence/frequency penalties, seed, stop sequences, mirostat, num_gpu,
   num_thread…). Only checked parameters are sent to Ollama: the others keep
   the server defaults. Each profile can be **saved** and **reset to defaults**
-  with one click. Without num_ctx the context window is the server's
-  (for example `OLLAMA_CONTEXT_LENGTH`): OllaDesk reads it from Ollama after
-  the first answer and uses it to warn when a request is too long, counting
-  the tool definitions too; until then the warning says the window is not
-  known yet. When Ollama refuses a request that exceeds the window, the
+  with one click. The context window used to warn when a request is
+  too long is always a real value: num_ctx from this profile, the one in the
+  Modelfile, or the window the server loaded the model with (for example
+  `OLLAMA_CONTEXT_LENGTH`), which OllaDesk reads after the first answer and
+  remembers. The warning says where the limit comes from and counts the tool
+  definitions too; if the window is not known, it does not appear. When Ollama refuses a request that exceeds the window, the
   message says so and suggests raising num_ctx; an answer that ends without
   text gets a warning instead of an empty bubble.
 - Connection status always visible (green/red) with automatic recheck every

@@ -19,7 +19,7 @@ import re
 import time
 from pathlib import Path
 
-from .i18n import _
+from .i18n import N_, _
 from .office import MAX_SECONDS, OFFICE_EXTS, office_text
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
@@ -131,12 +131,6 @@ def estimate_tokens(text: str) -> int:
     return len(text) // 4
 
 
-# finestra presunta quando non la si conosce: il predefinito di Ollama senza
-# OLLAMA_CONTEXT_LENGTH (con poca memoria video). Solo per una stima prudente:
-# l'avviso dice che il valore vero non è noto
-ASSUMED_NUM_CTX = 4096
-
-
 def prompt_tokens(messages: list[dict], tool_schemas: list[dict] | None = None) -> int:
     """Token stimati della richiesta: testi, chiamate ai tool e definizioni dei tool.
 
@@ -154,40 +148,45 @@ def prompt_tokens(messages: list[dict], tool_schemas: list[dict] | None = None) 
     return used
 
 
+# da dove viene la finestra di contesto (`engine.context_limit`), per l'avviso
+CONTEXT_SOURCES = {
+    "params": N_("dai Parametri modelli"),
+    "modelfile": N_("dal Modelfile"),
+    "server": N_("letto dal server a modello caricato"),
+    "max": N_("il massimo del modello"),
+}
+
+
 def context_overflow_note(messages: list[dict], num_ctx: int | None,
                           tool_schemas: list[dict] | None = None,
-                          fixed: bool = False) -> str | None:
-    """Avviso se il prompt stimato supera la finestra di contesto.
+                          fixed: bool = False, source: str = "", scale: float = 1.0) -> str | None:
+    """Avviso se il prompt stimato riempie la finestra di contesto (oltre il 90%).
 
-    `num_ctx` è la finestra vera (impostata in Parametri modelli o vista da
-    Ollama, `engine.context_window`); None se non è ancora nota: allora si
-    confronta con ASSUMED_NUM_CTX e l'avviso lo dice, invece di dare per
-    certo un numero che sul server può essere diverso (OLLAMA_CONTEXT_LENGTH).
-    Le versioni recenti di Ollama rifiutano la richiesta troppo lunga, le
-    precedenti ne scartano l'inizio senza errore. `fixed`: la finestra la
-    decide il server quando si avvia (Colibrì), alzare «num_ctx» non serve;
-    finché non è nota non si avvisa.
+    `num_ctx` è la finestra vera e `source` dice da dove viene
+    (`engine.context_limit`). None se non è nota: allora non si avvisa. Prima
+    si presumevano 4096 token, il predefinito di Ollama senza configurazione,
+    e l'avviso compariva anche con modelli da 65536 (2026-12-31).
+    `scale` corregge la stima con i token contati dal server. `fixed`: la
+    finestra la decide il server quando si avvia (Colibrì), alzare «num_ctx»
+    non serve.
     """
-    used = prompt_tokens(messages, tool_schemas)
-    if num_ctx:
-        limit = int(num_ctx)
-        if used <= limit * 0.9:
-            return None
-        if fixed:
-            return _('il contesto stimato (~{used} token) supera la finestra del modello '
-                     '({limit} token), che su questo server si decide quando lo si avvia: '
-                     'riduci allegati e cronologia.').format(used=used, limit=limit)
-        return _('il contesto stimato (~{used} token) supera la finestra del modello '
-                 '({limit} token): Ollama può rifiutare la richiesta o scartarne '
-                 "l'inizio. Aumenta «num_ctx» in Impostazioni → Parametri modelli, "
-                 'oppure riduci allegati e cronologia.').format(used=used, limit=limit)
-    if fixed or used <= ASSUMED_NUM_CTX * 0.9:
+    if not num_ctx:
         return None
-    return _('il contesto stimato (~{used} token) potrebbe superare la finestra del '
-             'modello, che OllaDesk non conosce ancora: con le impostazioni predefinite '
-             'di Ollama può essere di soli {limit} token. Se la risposta non arriva o '
-             'ignora gli allegati, imposta «num_ctx» in Impostazioni → Parametri '
-             'modelli.').format(used=used, limit=ASSUMED_NUM_CTX)
+    limit = int(num_ctx)
+    used = round(prompt_tokens(messages, tool_schemas) * scale)
+    if used <= limit * 0.9:
+        return None
+    where = CONTEXT_SOURCES.get(source)
+    text = _('la richiesta occupa circa {used} dei {limit} token di contesto del modello').format(
+        used=used, limit=limit) + (f" ({_(where)})" if where else "") + ". "
+    if fixed:
+        return text + _('Può non restare spazio per la risposta. Su questo server la finestra '
+                        'si decide quando lo si avvia: riduci allegati e cronologia.')
+    if source == "max":
+        return text + _('Può non restare spazio per la risposta: riduci allegati e cronologia.')
+    return text + _("Può non restare spazio per la risposta, oppure Ollama può rifiutare la "
+                    "richiesta o scartarne l'inizio. Aumenta «num_ctx» in Impostazioni → "
+                    "Parametri modelli, oppure riduci allegati e cronologia.")
 
 
 # contenuto decompresso di una pagina oltre il quale non se ne estrae il testo:

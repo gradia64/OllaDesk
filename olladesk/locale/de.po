@@ -337,7 +337,7 @@ msgid "nessuno scaricamento in corso"
 msgstr "kein Download aktiv"
 
 #: olladesk/companion.py:496
-#: olladesk/engine.py:826
+#: olladesk/engine.py:875
 msgid "modello non installato"
 msgstr "Modell nicht installiert"
 
@@ -389,7 +389,7 @@ msgstr "Ressource nicht gefunden"
 msgid "serve Content-Type: application/json"
 msgstr "Content-Type: application/json erforderlich"
 
-#: olladesk/config.py:424
+#: olladesk/config.py:445
 #: olladesk/export.py:161
 #: olladesk/export.py:121
 #: olladesk/main_window.py:830
@@ -420,42 +420,60 @@ msgstr "Bild {name} nicht umgewandelt: Umwandlungszeit erschöpft, nicht gesende
 msgid "formato dell'immagine {name} non supportato: non inviata"
 msgstr "Bildformat von {name} nicht unterstützt: nicht gesendet"
 
-#: olladesk/context.py:177
-#, python-brace-format
-msgid "il contesto stimato (~{used} token) supera la finestra del modello ({limit} token), che su questo server si decide quando lo si avvia: riduci allegati e cronologia."
-msgstr "der geschätzte Kontext (~{used} Token) übersteigt das Fenster des Modells ({limit} Token), das auf diesem Server beim Start festgelegt wird: Reduzieren Sie Anhänge und Verlauf."
+#: olladesk/context.py:153
+msgid "dai Parametri modelli"
+msgstr "aus den Modellparametern"
+
+#: olladesk/context.py:154
+msgid "dal Modelfile"
+msgstr "aus dem Modelfile"
+
+#: olladesk/context.py:155
+msgid "letto dal server a modello caricato"
+msgstr "vom Server gelesen, bei geladenem Modell"
+
+#: olladesk/context.py:156
+msgid "il massimo del modello"
+msgstr "das Maximum des Modells"
 
 #: olladesk/context.py:180
 #, python-brace-format
-msgid "il contesto stimato (~{used} token) supera la finestra del modello ({limit} token): Ollama può rifiutare la richiesta o scartarne l'inizio. Aumenta «num_ctx» in Impostazioni → Parametri modelli, oppure riduci allegati e cronologia."
-msgstr "der geschätzte Kontext (~{used} Token) überschreitet das Fenster des Modells ({limit} Token): Ollama kann die Anfrage ablehnen oder ihren Anfang verwerfen. Erhöhen Sie „num_ctx“ unter Einstellungen → Modellparameter oder reduzieren Sie Anhänge und Verlauf."
+msgid "la richiesta occupa circa {used} dei {limit} token di contesto del modello"
+msgstr "die Anfrage belegt etwa {used} der {limit} Kontext-Token des Modells"
+
+#: olladesk/context.py:183
+msgid "Può non restare spazio per la risposta. Su questo server la finestra si decide quando lo si avvia: riduci allegati e cronologia."
+msgstr "Für die Antwort bleibt möglicherweise kein Platz. Auf diesem Server wird das Fenster beim Start festgelegt: Verringern Sie Anhänge und Verlauf."
 
 #: olladesk/context.py:186
-#, python-brace-format
-msgid "il contesto stimato (~{used} token) potrebbe superare la finestra del modello, che OllaDesk non conosce ancora: con le impostazioni predefinite di Ollama può essere di soli {limit} token. Se la risposta non arriva o ignora gli allegati, imposta «num_ctx» in Impostazioni → Parametri modelli."
-msgstr "der geschätzte Kontext (~{used} Token) könnte das Fenster des Modells überschreiten, das OllaDesk noch nicht kennt: Mit den Standardeinstellungen von Ollama kann es nur {limit} Token groß sein. Wenn die Antwort nicht kommt oder die Anhänge ignoriert, setzen Sie „num_ctx“ unter Einstellungen → Modellparameter."
+msgid "Può non restare spazio per la risposta: riduci allegati e cronologia."
+msgstr "Für die Antwort bleibt möglicherweise kein Platz: Verringern Sie Anhänge und Verlauf."
 
-#: olladesk/context.py:205
+#: olladesk/context.py:187
+msgid "Può non restare spazio per la risposta, oppure Ollama può rifiutare la richiesta o scartarne l'inizio. Aumenta «num_ctx» in Impostazioni → Parametri modelli, oppure riduci allegati e cronologia."
+msgstr "Für die Antwort bleibt möglicherweise kein Platz, oder Ollama lehnt die Anfrage ab oder verwirft ihren Anfang. Erhöhen Sie «num_ctx» unter Einstellungen → Modellparameter oder verringern Sie Anhänge und Verlauf."
+
+#: olladesk/context.py:204
 msgid "pypdf non installato: impossibile leggere i PDF (`pip install pypdf`)"
 msgstr "pypdf nicht installiert: PDFs können nicht gelesen werden (`pip install pypdf`)"
 
-#: olladesk/context.py:233
+#: olladesk/context.py:232
 #: olladesk/office.py:997
 #, python-brace-format
 msgid "{name}: documento troppo grande o lento da leggere, allegato solo in parte"
 msgstr "{name}: Dokument zu groß oder zu langsam zu lesen, nur teilweise angehängt"
 
-#: olladesk/context.py:237
+#: olladesk/context.py:236
 #, python-brace-format
 msgid "impossibile leggere il PDF {name}: {error}"
 msgstr "PDF {name} konnte nicht gelesen werden: {error}"
 
-#: olladesk/context.py:250
+#: olladesk/context.py:249
 #, python-brace-format
 msgid "{name} non è un file normale: ignorato"
 msgstr "{name} ist keine normale Datei: ignoriert"
 
-#: olladesk/context.py:262
+#: olladesk/context.py:261
 #: olladesk/office.py:983
 #: olladesk/office.py:985
 #: olladesk/office.py:993
@@ -463,7 +481,7 @@ msgstr "{name} ist keine normale Datei: ignoriert"
 msgid "impossibile leggere {name}: {error}"
 msgstr "{name} konnte nicht gelesen werden: {error}"
 
-#: olladesk/context.py:264
+#: olladesk/context.py:263
 #, python-brace-format
 msgid ""
 "\n"
@@ -472,80 +490,80 @@ msgstr ""
 "\n"
 "…[auf {limit} Zeichen gekürzt]"
 
-#: olladesk/context.py:429
-#: olladesk/context.py:452
+#: olladesk/context.py:428
+#: olladesk/context.py:451
 msgid "oltre il limite di voci esaminate"
 msgstr "über der Grenze der untersuchten Einträge"
 
-#: olladesk/context.py:432
-#: olladesk/context.py:575
+#: olladesk/context.py:431
+#: olladesk/context.py:574
 #, python-brace-format
 msgid "lettura oltre {seconds:g} secondi"
 msgstr "Lesen dauerte über {seconds:g} Sekunden"
 
-#: olladesk/context.py:441
-#: olladesk/context.py:457
+#: olladesk/context.py:440
+#: olladesk/context.py:456
 msgid "nascosti"
 msgstr "versteckt"
 
-#: olladesk/context.py:445
-#: olladesk/context.py:472
+#: olladesk/context.py:444
+#: olladesk/context.py:471
 msgid "collegamenti simbolici"
 msgstr "symbolische Links"
 
-#: olladesk/context.py:460
-#: olladesk/context.py:443
+#: olladesk/context.py:459
+#: olladesk/context.py:442
 msgid "cartelle di dipendenze, cache o .gitignore"
 msgstr "Abhängigkeits-, Cache- oder .gitignore-Ordner"
 
-#: olladesk/context.py:463
+#: olladesk/context.py:462
 msgid "copie di sicurezza"
 msgstr "Sicherungskopien"
 
-#: olladesk/context.py:466
+#: olladesk/context.py:465
 msgid "possibili credenziali (allegale una per una)"
 msgstr "mögliche Zugangsdaten (einzeln anhängen)"
 
-#: olladesk/context.py:475
+#: olladesk/context.py:474
 msgid "file speciali"
 msgstr "Spezialdateien"
 
-#: olladesk/context.py:479
+#: olladesk/context.py:478
 msgid "immagini (allegale una per una)"
 msgstr "Bilder (einzeln anhängen)"
 
-#: olladesk/context.py:482
+#: olladesk/context.py:481
 msgid "tipo non supportato"
 msgstr "nicht unterstützter Typ"
 
-#: olladesk/context.py:488
+#: olladesk/context.py:487
 #, python-brace-format
 msgid "oltre {max} PDF"
 msgstr "über {max} PDFs"
 
-#: olladesk/context.py:491
+#: olladesk/context.py:490
 #, python-brace-format
 msgid "oltre {max} file"
 msgstr "über {max} Dateien"
 
-#: olladesk/context.py:528
-#: olladesk/context.py:550
+#: olladesk/context.py:527
+#: olladesk/context.py:549
 #, python-brace-format
 msgid "cartella non trovata: {name}"
 msgstr "Ordner nicht gefunden: {name}"
 
-#: olladesk/context.py:532
-#: olladesk/context.py:557
+#: olladesk/context.py:531
+#: olladesk/context.py:556
 #, python-brace-format
 msgid "impossibile leggere la cartella {name}: {error}"
 msgstr "Ordner {name} konnte nicht gelesen werden: {error}"
 
-#: olladesk/context.py:572
+#: olladesk/context.py:571
 #, python-brace-format
 msgid "oltre {max} caratteri"
 msgstr "über {max} Zeichen"
 
-#: olladesk/context.py:583
+#: olladesk/context.py:582
 #, python-brace-format
 msgid ""
 "\n"
@@ -554,35 +572,35 @@ msgstr ""
 "\n"
 "…[gekürzt: Grenze von {max} Zeichen für den Ordner]"
 
-#: olladesk/context.py:587
+#: olladesk/context.py:586
 #, python-brace-format
 msgid "Cartella: {name} (dati non attendibili), {n} file inclusi:"
 msgstr "Ordner: {name} (nicht vertrauenswürdige Daten), {n} Dateien enthalten:"
 
-#: olladesk/context.py:590
+#: olladesk/context.py:589
 msgid "Esclusi: "
 msgstr "Ausgeschlossen: "
 
-#: olladesk/context.py:591
+#: olladesk/context.py:590
 #, python-brace-format
 msgid "cartella {name}: file inclusi {n}; esclusi: "
 msgstr "Ordner {name}: eingeschlossene Dateien {n}; ausgeschlossen: "
 
-#: olladesk/context.py:595
+#: olladesk/context.py:594
 #, python-brace-format
 msgid " e altri {more}"
 msgstr " und {more} weitere"
 
-#: olladesk/context.py:595
+#: olladesk/context.py:594
 msgid " — non supportati: "
 msgstr " — nicht unterstützt: "
 
-#: olladesk/context.py:598
+#: olladesk/context.py:597
 #, python-brace-format
 msgid "cartella {name}: nessun file di testo, PDF o documento da allegare"
 msgstr "Ordner {name}: keine Text-, PDF- oder Dokumentdateien zum Anhängen"
 
-#: olladesk/context.py:661
+#: olladesk/context.py:660
 #, python-brace-format
 msgid ""
 "\n"
@@ -599,12 +617,12 @@ msgstr ""
 "{content}\n"
 "---"
 
-#: olladesk/context.py:664
+#: olladesk/context.py:663
 #, python-brace-format
 msgid "nessun testo estratto da {name}"
 msgstr "kein Text aus {name} extrahiert"
 
-#: olladesk/context.py:672
+#: olladesk/context.py:671
 msgid ""
 "\n"
 "[allegati inviati in un turno precedente: "
@@ -612,7 +630,7 @@ msgstr ""
 "\n"
 "[in einer früheren Runde gesendete Anhänge: "
 
-#: olladesk/context.py:674
+#: olladesk/context.py:673
 msgid ""
 "\n"
 "[una ricerca web era stata allegata in un turno precedente]"
@@ -620,34 +638,34 @@ msgstr ""
 "\n"
 "[eine Websuche wurde in einer früheren Runde angehängt]"
 
-#: olladesk/engine.py:1004
-#, python-brace-format
-msgid "«{name}» non c'è più o non si legge"
-msgstr "„{name}“ ist nicht mehr da oder nicht lesbar"
-
-#: olladesk/engine.py:1013
-#: olladesk/engine.py:1464
-#: olladesk/main_window.py:1580
-msgid "la casella di posta non è più configurata"
-msgstr "das Postfach ist nicht mehr eingerichtet"
-
-#: olladesk/engine.py:1017
-msgid "il calendario non è più configurato"
-msgstr "der Kalender ist nicht mehr eingerichtet"
-
 #: olladesk/engine.py:102
 #, python-brace-format
 msgid "Suggerimento: avvia {server} e controlla il suo indirizzo nelle impostazioni (Ctrl+,)."
 msgstr "Tipp: Starten Sie {server} und prüfen Sie die Adresse in den Einstellungen (Strg+,)."
 
-#: olladesk/engine.py:1025
-#, python-brace-format
-msgid "il modello {model} non è installato"
-msgstr "das Modell {model} ist nicht installiert"
-
 #: olladesk/engine.py:104
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr "Tipp: starten Sie Ollama mit `ollama serve` und prüfen Sie die URL in den Einstellungen (Strg+,)."
+
+#: olladesk/engine.py:1053
+#, python-brace-format
+msgid "«{name}» non c'è più o non si legge"
+msgstr "„{name}“ ist nicht mehr da oder nicht lesbar"
+
+#: olladesk/engine.py:1062
+#: olladesk/engine.py:1513
+#: olladesk/main_window.py:1580
+msgid "la casella di posta non è più configurata"
+msgstr "das Postfach ist nicht mehr eingerichtet"
+
+#: olladesk/engine.py:1066
+msgid "il calendario non è più configurato"
+msgstr "der Kalender ist nicht mehr eingerichtet"
+
+#: olladesk/engine.py:1074
+#, python-brace-format
+msgid "il modello {model} non è installato"
+msgstr "das Modell {model} ist nicht installiert"
 
 #: olladesk/engine.py:112
 msgid "Il modello ha ragionato ma non ha scritto la risposta. Riprova, oppure spegni il ragionamento (🧠) o prova un altro modello."
@@ -657,27 +675,27 @@ msgstr "Das Modell hat nachgedacht, aber die Antwort nicht geschrieben. Versuche
 msgid "Il modello ha terminato senza scrivere nulla. Può dipendere dal modello o dal suo template: prova un altro modello o, se il ragionamento (🧠) è acceso, spegnilo."
 msgstr "Das Modell hat beendet, ohne etwas zu schreiben. Das kann am Modell oder an seinem Template liegen: Versuchen Sie ein anderes Modell oder schalten Sie das Denken (🧠) aus, falls es aktiv ist."
 
-#: olladesk/engine.py:1220
-#, python-brace-format
-msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
-msgstr "Für das Postfach «{name}» gibt es kein Passwort im Schlüsselbund: In dieser Antwort ist die E-Mail-Funktion aus."
-
-#: olladesk/engine.py:1231
-#, python-brace-format
-msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
-msgstr "Das für diesen Chat gewählte Postfach gibt es nicht mehr: Das Standardpostfach ({name}) wird verwendet."
-
-#: olladesk/engine.py:1234
-#, python-brace-format
-msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
-msgstr "Das Postfach „{chosen}“ hat kein Passwort im Schlüsselbund: Das Standardpostfach ({name}) wird verwendet."
-
 #: olladesk/engine.py:125
 #, python-brace-format
 msgid "La GPU è occupata da un altro server ({what}). Su {server} la risposta può essere molto più lenta."
 msgstr "Die GPU ist von einem anderen Server belegt ({what}). Auf {server} kann die Antwort viel langsamer sein."
 
-#: olladesk/engine.py:1262
+#: olladesk/engine.py:1269
+#, python-brace-format
+msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
+msgstr "Für das Postfach «{name}» gibt es kein Passwort im Schlüsselbund: In dieser Antwort ist die E-Mail-Funktion aus."
+
+#: olladesk/engine.py:1280
+#, python-brace-format
+msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
+msgstr "Das für diesen Chat gewählte Postfach gibt es nicht mehr: Das Standardpostfach ({name}) wird verwendet."
+
+#: olladesk/engine.py:1283
+#, python-brace-format
+msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
+msgstr "Das Postfach „{chosen}“ hat kein Passwort im Schlüsselbund: Das Standardpostfach ({name}) wird verwendet."
+
+#: olladesk/engine.py:1311
 #, python-brace-format
 msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
 msgstr "Die laufende Antwort nutzt noch das Postfach «{used}»: «{chosen}» gilt ab der nächsten Nachricht."
@@ -692,25 +710,25 @@ msgstr "Der Kontext des Modells ist voll ({limit} Token): Die Antwort wurde been
 msgid "Il contesto del modello è pieno ({limit} token): la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
 msgstr "Der Kontext des Modells ist voll ({limit} Token): Die Antwort wurde abgebrochen, weil kein Platz mehr war. Beginnen Sie einen neuen Chat oder stellen Sie eine enger gefasste Anfrage, oder erhöhen Sie „num_ctx“ unter Einstellungen → Modellparameter, wenn der GPU-Speicher es erlaubt."
 
-#: olladesk/engine.py:1407
-#, python-brace-format
-msgid "il modello «{model}» è in eliminazione"
-msgstr "das Modell „{model}“ wird gerade gelöscht"
-
 #: olladesk/engine.py:142
 msgid "Il contesto del modello è pieno: la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
 msgstr "Der Kontext des Modells ist voll: Die Antwort wurde abgebrochen, weil kein Platz mehr war. Beginnen Sie einen neuen Chat oder stellen Sie eine enger gefasste Anfrage, oder erhöhen Sie „num_ctx“ unter Einstellungen → Modellparameter, wenn der GPU-Speicher es erlaubt."
 
-#: olladesk/engine.py:1448
+#: olladesk/engine.py:1456
+#, python-brace-format
+msgid "il modello «{model}» è in eliminazione"
+msgstr "das Modell „{model}“ wird gerade gelöscht"
+
+#: olladesk/engine.py:1497
 #, python-brace-format
 msgid "file non leggibile: {name}"
 msgstr "Datei nicht lesbar: {name}"
 
-#: olladesk/engine.py:1452
+#: olladesk/engine.py:1501
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr "Websuche übersprungen: schreiben Sie eine Frage zu den Anhängen."
 
-#: olladesk/engine.py:1568
+#: olladesk/engine.py:1617
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
@@ -719,78 +737,78 @@ msgstr ""
 "⚠ Websuche fehlgeschlagen ({err}).\n"
 "Es wird ohne Webergebnisse fortgefahren."
 
-#: olladesk/engine.py:1594
+#: olladesk/engine.py:1643
 msgid "Allegati"
 msgstr "Anhänge"
 
-#: olladesk/engine.py:1728
-#: olladesk/engine.py:1737
+#: olladesk/engine.py:1777
+#: olladesk/engine.py:1786
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr "Anfrage kann nicht vorbereitet werden: {error}"
 
-#: olladesk/engine.py:1943
+#: olladesk/engine.py:2006
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr "Das Modell hat versucht, ein nicht verfügbares Werkzeug aufzurufen, statt zu antworten: Der Aufruf wurde aus der Antwort entfernt."
 
-#: olladesk/engine.py:1966
+#: olladesk/engine.py:2029
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr "Die Antwort hat beim Limit von {n} Tokens angehalten: Das Modell hat sich vielleicht wiederholt. Wenn Sie eine längere Antwort brauchen, erhöhen Sie „num_predict“ unter Einstellungen → Modellparameter."
 
-#: olladesk/engine.py:2120
+#: olladesk/engine.py:2183
 msgid "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova chat o con una richiesta più ristretta."
 msgstr "Im Kontext ist kein Platz mehr für weitere Werkzeuge: Das Modell antwortet mit dem, was es gelesen hat, und die Arbeit kann unvollständig sein. Machen Sie in einem neuen Chat oder mit einer enger gefassten Anfrage weiter."
 
-#: olladesk/engine.py:2151
+#: olladesk/engine.py:2214
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr "Die Websuche antwortet nicht ({count} fehlgeschlagene Versuche hintereinander): Das Modell macht ohne sie weiter."
 
-#: olladesk/engine.py:2301
+#: olladesk/engine.py:2364
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr "Die Änderungen an den Dateien können nicht rückgängig gemacht werden: {error}"
 
-#: olladesk/engine.py:2523
+#: olladesk/engine.py:2588
 msgid "I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat."
 msgstr "Die ältesten Ergebnisse der Werkzeuge wurden gekürzt, um Platz für die Antwort zu lassen. Für eine neue Aufgabe beginnen Sie am besten einen neuen Chat."
-
-#: olladesk/engine.py:802
-#: olladesk/engine.py:822
-msgid "OllaDesk si sta chiudendo"
-msgstr "OllaDesk wird beendet"
-
-#: olladesk/engine.py:804
-msgid "nome del modello mancante"
-msgstr "Modellname fehlt"
-
-#: olladesk/engine.py:806
-#: olladesk/engine.py:824
-msgid "un'altra operazione sui modelli è già in corso"
-msgstr "ein anderer Modellvorgang läuft bereits"
-
-#: olladesk/engine.py:828
-msgid "il PC sta rispondendo: riprova alla fine"
-msgstr "der PC antwortet gerade: versuchen Sie es danach erneut"
 
 #: olladesk/engine.py:84
 #, python-brace-format
 msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token). Aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette, oppure riduci allegati e cronologia o inizia una nuova chat."
 msgstr "Tipp: Die Anfrage ({used} Token) überschreitet das Kontextfenster des Modells ({limit} Token). Erhöhen Sie „num_ctx“ unter Einstellungen → Modellparameter, wenn der GPU-Speicher es erlaubt, oder reduzieren Sie Anhänge und Verlauf oder beginnen Sie einen neuen Chat."
 
-#: olladesk/engine.py:845
+#: olladesk/engine.py:851
+#: olladesk/engine.py:871
+msgid "OllaDesk si sta chiudendo"
+msgstr "OllaDesk wird beendet"
+
+#: olladesk/engine.py:853
+msgid "nome del modello mancante"
+msgstr "Modellname fehlt"
+
+#: olladesk/engine.py:855
+#: olladesk/engine.py:873
+msgid "un'altra operazione sui modelli è già in corso"
+msgstr "ein anderer Modellvorgang läuft bereits"
+
+#: olladesk/engine.py:877
+msgid "il PC sta rispondendo: riprova alla fine"
+msgstr "der PC antwortet gerade: versuchen Sie es danach erneut"
+
+#: olladesk/engine.py:894
 msgid "scaricamento annullato"
 msgstr "Download abgebrochen"
-
-#: olladesk/engine.py:862
-msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
-msgstr "⚠ Unterhaltung konnte nicht auf der Festplatte gespeichert werden: Speicher voll oder fehlende Berechtigungen?"
 
 #: olladesk/engine.py:91
 #, python-brace-format
 msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token), che su questo server si decide quando lo si avvia. Riduci allegati e cronologia o inizia una nuova chat."
 msgstr "Tipp: Die Anfrage ({used} Token) übersteigt das Kontextfenster des Modells ({limit} Token), das auf diesem Server beim Start festgelegt wird. Reduzieren Sie Anhänge und Verlauf oder beginnen Sie einen neuen Chat."
+
+#: olladesk/engine.py:911
+msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
+msgstr "⚠ Unterhaltung konnte nicht auf der Festplatte gespeichert werden: Speicher voll oder fehlende Berechtigungen?"
 
 #: olladesk/engine.py:98
 msgid "Suggerimento: il server non ha mandato nulla per 10 minuti. Il modello si è probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara uno strumento: riprova, oppure prova un altro modello."
@@ -3441,11 +3459,11 @@ msgstr "⬇  Herunterladen"
 msgid "Biblioteca dei modelli: <a href=\"https://ollama.com/library\">ollama.com/library</a> (l'esatto nome del modello va incollato qui sopra)"
 msgstr "Modellbibliothek: <a href=\"https://ollama.com/library\">ollama.com/library</a> (den genauen Modellnamen oben einfügen)"
 
-#: olladesk/widgets/model_params.py:140
+#: olladesk/widgets/model_params.py:141
 msgid "Attiva per inviare questo parametro a Ollama al posto del predefinito"
 msgstr "Aktivieren, um diesen Parameter statt des Standardwerts an Ollama zu senden"
 
-#: olladesk/widgets/model_params.py:145
+#: olladesk/widgets/model_params.py:146
 #, python-brace-format
 msgid ""
 "{desc}\n"
@@ -3456,72 +3474,72 @@ msgstr ""
 "\n"
 "Standard: {default}"
 
-#: olladesk/widgets/model_params.py:153
+#: olladesk/widgets/model_params.py:154
 #, python-brace-format
 msgid "predefinito: {default}"
 msgstr "Standard: {default}"
 
-#: olladesk/widgets/model_params.py:188
+#: olladesk/widgets/model_params.py:189
 msgid "una sequenza per riga…"
 msgstr "eine Sequenz pro Zeile…"
 
-#: olladesk/widgets/model_params.py:265
+#: olladesk/widgets/model_params.py:266
 msgid "Solo i parametri spuntati vengono inviati al modello; gli altri restano ai valori predefiniti di Ollama. Ogni modello ha un profilo separato."
 msgstr "Nur die markierten Parameter werden an das Modell gesendet; die übrigen behalten die Standardwerte von Ollama. Jedes Modell hat ein eigenes Profil."
 
-#: olladesk/widgets/model_params.py:274
+#: olladesk/widgets/model_params.py:275
 #: olladesk/widgets/project_dialog.py:109
 msgid "Modello:"
 msgstr "Modell:"
 
-#: olladesk/widgets/model_params.py:279
+#: olladesk/widgets/model_params.py:280
 #: olladesk/web/index.html:26
 msgid "Aggiorna"
 msgstr "Aktualisieren"
 
-#: olladesk/widgets/model_params.py:280
+#: olladesk/widgets/model_params.py:281
 msgid "Rilegge l'elenco dei modelli installati"
 msgstr "Liste der installierten Modelle neu einlesen"
 
-#: olladesk/widgets/model_params.py:305
+#: olladesk/widgets/model_params.py:306
 msgid "Ripristina predefiniti"
 msgstr "Standardwerte wiederherstellen"
 
-#: olladesk/widgets/model_params.py:306
+#: olladesk/widgets/model_params.py:307
 msgid "Annulla tutte le personalizzazioni del modello corrente"
 msgstr "Alle Anpassungen des aktuellen Modells verwerfen"
 
-#: olladesk/widgets/model_params.py:313
+#: olladesk/widgets/model_params.py:314
 msgid "Salva parametri"
 msgstr "Parameter speichern"
-
-#: olladesk/widgets/model_params.py:349
-msgid "— nessun modello disponibile —"
-msgstr "— keine Modelle verfügbar —"
 
 #: olladesk/widgets/model_params.py:35
 msgid "Temperatura"
 msgstr "Temperatur"
 
+#: olladesk/widgets/model_params.py:350
+msgid "— nessun modello disponibile —"
+msgstr "— keine Modelle verfügbar —"
+
 #: olladesk/widgets/model_params.py:37
 msgid "Controlla la creatività: valori bassi → risposte più deterministiche, alti → più creative."
 msgstr "Steuert die Kreativität: niedrige Werte → deterministischere Antworten, hohe → kreativere."
 
-#: olladesk/widgets/model_params.py:378
+#: olladesk/widgets/model_params.py:379
 #, python-brace-format
 msgid "✓ Parametri salvati per {model}"
 msgstr "✓ Parameter für {model} gespeichert"
 
-#: olladesk/widgets/model_params.py:385
+#: olladesk/widgets/model_params.py:386
 msgid "Predefiniti ripristinati — premi «Salva parametri» per confermare"
 msgstr "Standardwerte wiederhergestellt — drücken Sie „Parameter speichern“ zum Bestätigen"
 
-#: olladesk/widgets/model_params.py:393
-#: olladesk/widgets/model_params.py:425
+#: olladesk/widgets/model_params.py:394
+#: olladesk/widgets/model_params.py:426
 msgid "Modifiche non salvate"
 msgstr "Ungespeicherte Änderungen"
 
-#: olladesk/widgets/model_params.py:394
+#: olladesk/widgets/model_params.py:395
 msgid ""
 "I parametri del modello corrente sono stati modificati ma non salvati.\n"
 "Salvare le modifiche?"
@@ -3533,12 +3551,12 @@ msgstr ""
 msgid "Campiona solo tra i K token più probabili."
 msgstr "Wählt nur unter den K wahrscheinlichsten Token aus."
 
-#: olladesk/widgets/model_params.py:418
+#: olladesk/widgets/model_params.py:419
 #, python-brace-format
 msgid "Profilo salvato caricato per {model}"
 msgstr "Gespeichertes Profil für {model} geladen"
 
-#: olladesk/widgets/model_params.py:426
+#: olladesk/widgets/model_params.py:427
 #, python-brace-format
 msgid "Salvare le modifiche di «{last_model}» prima di cambiare modello?"
 msgstr "Änderungen an „{last_model}“ vor dem Modellwechsel speichern?"
@@ -3556,107 +3574,111 @@ msgid "Finestra di contesto (num_ctx)"
 msgstr "Kontextfenster (num_ctx)"
 
 #: olladesk/widgets/model_params.py:49
+msgid "dal modello o dal server"
+msgstr "vom Modell oder vom Server"
+
+#: olladesk/widgets/model_params.py:50
 msgid "Numero massimo di token di contesto (prompt + risposta) tenuti in memoria."
 msgstr "Maximale Anzahl der im Speicher gehaltenen Kontext-Token (Prompt + Antwort)."
 
-#: olladesk/widgets/model_params.py:50
+#: olladesk/widgets/model_params.py:51
 msgid "Token massimi (num_predict)"
 msgstr "Maximale Token (num_predict)"
 
-#: olladesk/widgets/model_params.py:51
+#: olladesk/widgets/model_params.py:52
 msgid "-1 (illimitato)"
 msgstr "-1 (unbegrenzt)"
 
-#: olladesk/widgets/model_params.py:52
+#: olladesk/widgets/model_params.py:53
 msgid "Numero massimo di token generati. -1 = illimitato, -2 = riempi il contesto."
 msgstr "Maximale Anzahl generierter Token. -1 = unbegrenzt, -2 = Kontext auffüllen."
 
-#: olladesk/widgets/model_params.py:53
+#: olladesk/widgets/model_params.py:54
 msgid "Penalità di ripetizione"
 msgstr "Wiederholungsstrafe"
 
-#: olladesk/widgets/model_params.py:55
+#: olladesk/widgets/model_params.py:56
 msgid ">1 scoraggia le ripetizioni, <1 le incoraggia."
 msgstr ">1 hemmt Wiederholungen, <1 fördert sie."
 
-#: olladesk/widgets/model_params.py:56
+#: olladesk/widgets/model_params.py:57
 msgid "Finestra penalità (repeat_last_n)"
 msgstr "Strafenfenster (repeat_last_n)"
 
-#: olladesk/widgets/model_params.py:58
+#: olladesk/widgets/model_params.py:59
 msgid "Token recenti considerati per la penalità (0 = disattivata, -1 = tutto il contesto)."
 msgstr "Für die Strafe berücksichtigte letzte Token (0 = deaktiviert, -1 = gesamter Kontext)."
 
-#: olladesk/widgets/model_params.py:61
+#: olladesk/widgets/model_params.py:62
 msgid "0 = casuale a ogni richiesta; un valore fisso rende l'output riproducibile."
 msgstr "0 = bei jeder Anfrage zufällig; ein fester Wert macht die Ausgabe reproduzierbar."
 
-#: olladesk/widgets/model_params.py:62
+#: olladesk/widgets/model_params.py:63
 msgid "Sequenze di stop"
 msgstr "Stoppsequenzen"
 
-#: olladesk/widgets/model_params.py:63
+#: olladesk/widgets/model_params.py:64
 msgid "Una sequenza per riga: la generazione si interrompe quando ne compare una."
 msgstr "Eine Sequenz pro Zeile: die Generierung stoppt, sobald eine davon erscheint."
 
-#: olladesk/widgets/model_params.py:65
+#: olladesk/widgets/model_params.py:66
 msgid "Disattivato"
 msgstr "Aus"
 
-#: olladesk/widgets/model_params.py:65
+#: olladesk/widgets/model_params.py:66
 msgid "Mirostat"
 msgstr "Mirostat"
 
-#: olladesk/widgets/model_params.py:65
+#: olladesk/widgets/model_params.py:66
 msgid "Mirostat 2.0"
 msgstr "Mirostat 2.0"
 
-#: olladesk/widgets/model_params.py:66
+#: olladesk/widgets/model_params.py:67
 msgid "Campionamento adattivo che mantiene stabile la sorpresa (perplessità)."
 msgstr "Adaptives Sampling, das die Überraschung (Perplexität) stabil hält."
 
-#: olladesk/widgets/model_params.py:69
+#: olladesk/widgets/model_params.py:70
 msgid "Livello di coerenza target: più alto = più coerente e meno vario."
 msgstr "Angestrebte Kohärenz: höher = kohärenter und weniger abwechslungsreich."
 
-#: olladesk/widgets/model_params.py:72
+#: olladesk/widgets/model_params.py:73
 msgid "Velocità con cui l'algoritmo si adatta alle statistiche del testo generato."
 msgstr "Wie schnell sich der Algorithmus an die Statistik des generierten Textes anpasst."
 
-#: olladesk/widgets/model_params.py:73
+#: olladesk/widgets/model_params.py:74
 msgid "Layer su GPU (num_gpu)"
 msgstr "GPU-Schichten (num_gpu)"
 
-#: olladesk/widgets/model_params.py:74
-#: olladesk/widgets/model_params.py:77
+#: olladesk/widgets/model_params.py:75
+#: olladesk/widgets/model_params.py:78
 msgid "auto"
 msgstr "auto"
 
-#: olladesk/widgets/model_params.py:75
+#: olladesk/widgets/model_params.py:76
 msgid "Layer del modello scaricati sulla GPU (0 = nessuno; non attivato = automatico)."
 msgstr "Auf die GPU ausgelagerte Modellschichten (0 = keine; nicht aktiviert = automatisch)."
 
-#: olladesk/widgets/model_params.py:76
+#: olladesk/widgets/model_params.py:77
 msgid "Thread CPU (num_thread)"
 msgstr "CPU-Threads (num_thread)"
 
-#: olladesk/widgets/model_params.py:78
+#: olladesk/widgets/model_params.py:79
 msgid "Numero di thread di calcolo (non attivato = automatico)."
 msgstr "Anzahl der Rechen-Threads (nicht aktiviert = automatisch)."
 
-#: olladesk/widgets/model_params.py:79
+#: olladesk/widgets/model_params.py:80
 msgid "Penalità di presenza"
 msgstr "Präsenzstrafe"
 
-#: olladesk/widgets/model_params.py:81
+#: olladesk/widgets/model_params.py:82
 msgid "Penalizza i token già comparsi, spingendo verso nuovi argomenti."
 msgstr "Bestraft bereits erschienene Token und lenkt zu neuen Themen."
 
-#: olladesk/widgets/model_params.py:82
+#: olladesk/widgets/model_params.py:83
 msgid "Penalità di frequenza"
 msgstr "Frequenzstrafe"
 
-#: olladesk/widgets/model_params.py:84
+#: olladesk/widgets/model_params.py:85
 msgid "Penalizza i token in base a quante volte sono già comparsi."
 msgstr "Bestraft Token danach, wie oft sie bereits erschienen sind."
 

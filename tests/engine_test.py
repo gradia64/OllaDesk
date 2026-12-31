@@ -1349,8 +1349,18 @@ print("9j. ricerca guasta: tool web tolti OK")
 # dall'errore di Ollama; suggerimento giusto e avviso per le risposte vuote
 from olladesk.engine import context_size_from_error, failure_hint  # noqa: E402
 
+# non nota: nessun avviso, anche con una richiesta lunga
 engine._ctx_seen.clear()
+engine._ctx_saved = {}
 assert engine.context_window("finto") is None
+events.clear()
+fake.ps_ctx = 0
+cu = engine.send(None, "x" * 40_000, "finto")
+assert wait_until(lambda: not engine.busy() and engine._ps_worker is None)
+assert not [e for e in events if e[0] == "notice"], events
+engine.delete_chat(cu)
+fake.ps_ctx = 8192
+engine._token_scales.clear()
 ck = engine.send(None, "ciao", "finto")
 assert wait_until(lambda: not engine.busy())
 assert wait_until(lambda: engine.context_window("finto") == 8192), engine._ctx_seen
@@ -1359,7 +1369,7 @@ events.clear()
 engine.send(ck, "x" * 40_000, "finto")
 assert wait_until(lambda: not engine.busy())
 notes = [e[2] for e in events if e[0] == "notice" and e[1] == ck]
-assert any("finestra del modello (8192 token)" in n for n in notes), notes
+assert any("dei 8192 token" in n and "letto dal server" in n for n in notes), notes
 events.clear()
 engine.send(ck, "troppolunga", "finto")
 assert wait_until(lambda: not engine.busy())

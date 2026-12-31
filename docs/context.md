@@ -57,10 +57,11 @@ Stima grossolana: `len(text) // 4`, cioè circa 4 caratteri per token. Basta per
 ### `prompt_tokens(messages: list[dict], tool_schemas: list[dict] | None = None) -> int`
 Stima dei token della richiesta: il `content` di ogni messaggio, gli argomenti delle `tool_calls` e, se date, le definizioni dei tool (in JSON). Le definizioni e le chiamate occupano il prompt come il testo: senza contarle una richiesta appena oltre la finestra passava senza avviso.
 
-### `context_overflow_note(messages: list[dict], num_ctx: int | None, tool_schemas: list[dict] | None = None) -> str | None`
+### `context_overflow_note(messages, num_ctx, tool_schemas=None, fixed=False, source="", scale=1.0) -> str | None`
 Confronta `prompt_tokens` con la finestra di contesto.
-- **Finestra usata:** `num_ctx` è la finestra vera, quella dei Parametri modelli o quella che il motore ha visto da Ollama (`engine.context_window`: `context_length` di `/api/ps` dopo una risposta, o il numero dell'errore «exceeds the available context size»).
-- **Finestra non nota** (`None`): si confronta con `ASSUMED_NUM_CTX` (4096, il predefinito di Ollama senza `OLLAMA_CONTEXT_LENGTH` con poca memoria video) e il messaggio dice che la finestra non è ancora nota, invece di darla per certa.
+- **Finestra usata:** `num_ctx` è la finestra vera e `source` la sua origine (`engine.context_limit`): i Parametri modelli, la finestra vista in questa sessione (`context_length` di `/api/ps` dopo una risposta, o il numero dell'errore «exceeds the available context size»), il `num_ctx` del Modelfile (`/api/show`), l'ultima vista su quel server prima di riaprire (`contexts.json`, valida finché il digest del modello è lo stesso). Mai oltre il massimo del modello.
+- **Finestra non nota** (`None`): nessun avviso.
+- **Stima:** `scale` la corregge con i token contati dal server nelle risposte precedenti, solo verso l'alto.
 - **Soglia:** l'avviso scatta oltre il 90% della finestra.
 - **Messaggio:** Ollama può rifiutare la richiesta (le versioni recenti rispondono con un errore 400) o scartarne l'inizio (le precedenti, senza errore). Suggerisce di aumentare «num_ctx» in Impostazioni → Parametri modelli oppure di ridurre allegati e cronologia.
 
