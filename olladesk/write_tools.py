@@ -1120,6 +1120,20 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         # letto solo in parte, direbbe che mancano righe che ci sono
         return "" if note or len(text) >= MAX_CHECKED_CHARS else sheet_written(label, text)
 
+    def noted() -> bool:
+        return task is not None and task.rows is not None and task.rows.note
+
+    def tell_unsure(rows: list[str]) -> str:
+        """Annota le celle non trovate nei testi letti; il testo per il modello."""
+        if not rows:
+            return ""
+        task.unsure += [r for r in rows if r not in task.unsure]
+        how = ("were written with a note" if noted() else
+               "were NOT written: those cells are empty, or as they were")
+        return (f" These values are not in the messages and files you read, so they {how}: "
+                + "; ".join(rows) + ". Do not write them again: list them in the answer as to be "
+                "checked by the user.")
+
     def write_spreadsheet(args: dict) -> str:
         raw = args.get("path")
         s, rel, real = targets.resolve(raw)
@@ -1137,6 +1151,11 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 except ValueError:
                     pass
             sheets = spreadsheet.normalize(raw_sheets)
+            unsure = []
+            if task is not None and task.rows is not None and args.get("header") is not False:
+                unsure = sheet_edit.check_sheets(
+                    sheets, task.known_rows(existing_binary(real, label), ext),
+                    lambda rows: task.verify(label, rows), noted())
             data = spreadsheet.build(ext, sheets, args.get("header") is not False)
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
@@ -1151,6 +1170,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         note = apply_data(s, raw, real, label, old, data,
                           "replace" if old is not None else "create",
                           _diff(label, before, view), backup=True)
+        note += tell_unsure(unsure)
         rows = sum(len(sh["rows"]) for sh in sheets)
         verb = "Replaced" if old is not None else "Created"
         return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
@@ -1241,7 +1261,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         try:
             r = sheet_edit.edit(old, *lists, str(args.get("sheet") or ""), told,
                                 folder_test(real) if s.is_dir else None,
-                                add_doubles=task is not None and task.add_doubles)
+                                add_doubles=task is not None and task.add_doubles,
+                                verify=(lambda rows: task.verify(label, rows)) if task else None,
+                                note_unsure=noted())
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
         if r.data:
@@ -1267,6 +1289,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 task.doubles += [d for d in rows if d not in task.doubles]
         if not r.data:
             tell_doubles()
+            doubles += tell_unsure(r.unsure)
             told.update(r.double_keys)
             return f"{label} was not changed.{doubles}{after_sheet(real, label)}"
         lines = (r.preview + backup_line()).splitlines()
@@ -1276,6 +1299,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         note = apply_data(s, raw, real, label, old, r.data, "edit", "\n".join(lines) + "\n",
                           backup=True, rows_kept=True)
         tell_doubles()
+        doubles += tell_unsure(r.unsure)
         told.update(r.double_keys)
         formulas = (" The formulas were not extended to new rows: tell the user to check them."
                     if r.formulas and r.added else "")

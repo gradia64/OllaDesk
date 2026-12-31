@@ -10886,7 +10886,7 @@ def test_task_dialog():
         full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
                     web=True, check_queries=False, notify=False, telegram=True,
-                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add")
+                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add", unsure="note")
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -11462,6 +11462,131 @@ def test_task_writes_rules():
         assert call("write_file", path="doc/tardi.md", content="x")[1] and not (root / "tardi.md").exists()
 
 
+def test_task_row_check():
+    """F3b: importi e date delle righe nuove cercati nei testi letti."""
+    import dataclasses
+    import datetime
+    import shutil
+
+    from olladesk import file_tools, office, spreadsheet, tools, write_tools
+    from olladesk.task_writes import TaskWrites
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        shared = [file_tools.Shared("doc", root, True)]
+        f = root / "indice.xlsx"
+        head = ["Fornitore", "Data", "Importo", "Note"]
+        first = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+            head, ["Acme", "2026-05-10", 30.5, ""], ["Beta", "2026-06-01", 4, "ok"]]}])
+
+        def make(mail=True, **k):
+            f.write_bytes(first)
+            shutil.rmtree(root / "Copie di sicurezza", ignore_errors=True)
+            rules = TaskWrites(**k)
+            reads = [t for t in file_tools.make_tools(shared) if t.name == "read_file"]
+            reg = tools.ToolRegistry([
+                *[dataclasses.replace(t, run=rules.rows.reading(t.run)) if rules.rows else t
+                  for t in reads],
+                *write_tools.make_write_tools(shared, rules.ask, write_tools.WriteJournal(),
+                                              task=rules, full=True)])
+            if mail and rules.rows:
+                rules.rows.saw_mail("INBOX", 7, "Fattura Gamma del 9 dicembre 2026\nImponibile "
+                                    "236,39 €\nTotale 288,40 €")
+                rules.rows.saw_mail("INBOX", 8, "Delta 22/12/2026 totale 59.31 EUR")
+            return rules, lambda name, **a: tools.run_call(reg, {"name": name, "arguments": a})
+
+        def sheet():
+            return office.office_text(f, 9999)[0]
+
+        def add(call, *rows):
+            return call("edit_spreadsheet", path="doc/indice.xlsx",
+                        add=[dict(zip(head, r, strict=False)) for r in rows])
+        good = ("Gamma", "2026-12-09", "288,40")
+        rules, call = make()
+        out, err = add(call, good, ("Delta", "2026-12-22", 59.31))
+        assert not err and "288.4" in sheet() and "unsure" not in rules.result(), out
+        # sbagliato: prima l'errore con i dati veri, senza scrivere; poi la cella vuota
+        rules, call = make()
+        wrong = ("Gamma", "2026-12-09", "289,40")
+        out, err = add(call, wrong, ("Delta", "2026-12-22", 59.31))
+        assert err and "uid 7" in out and "288.40" in out and "row 1" in out and "row 2" not in out, out
+        assert f.read_bytes() == first and rules.result()["held"] == {"values": 1}
+        out, err = add(call, wrong, ("Delta", "2026-12-22", 59.31))
+        assert not err and "NOT written" in out and "289" not in sheet() and "59.31" in sheet(), out
+        assert rules.result()["unsure"] == 1 and "held" not in rules.result(), rules.result()
+        assert "Importo: 289.4" in rules.note() and "lasciati fuori" in rules.note(), rules.note()
+        # non torna una seconda volta, anche se con la cella vuota non è un doppione
+        n = sheet().count("Gamma")
+        out, err = add(call, wrong)
+        assert not err and "not changed" in out and sheet().count("Gamma") == n, out
+        # un numero qualunque, come in un link, non vale: il documento ha dei prezzi
+        rules, call = make()
+        rules.rows.saw_mail("INBOX", 8, "https://example.org/a-f15Aw59u_Cz1h ordine 60")
+        assert add(call, ("Delta", "2026-12-22", 59))[1]
+        rules, call = make()
+        rules.rows.saw_mail("INBOX", 9, "Quota del 2026-11-20: totale 120")
+        assert not add(call, ("Quota", "2026-11-20", 120))[1]
+        # corretto dopo l'errore
+        rules, call = make()
+        assert add(call, wrong)[1] and not add(call, good)[1]
+        assert "unsure" not in rules.result() and "held" not in rules.result()
+        # importo e data di due documenti diversi: resta l'importo
+        rules, call = make()
+        mixed = ("Gamma", "2026-12-22", "288,40")
+        assert add(call, mixed)[1]
+        out, err = add(call, mixed)
+        assert not err and "288.4" in sheet() and "2026-12-22" not in sheet(), out
+        # la scelta dell'utente: con la nota, o nessun controllo
+        rules, call = make(unsure="note")
+        assert add(call, wrong)[1] and not add(call, wrong)[1]
+        assert "289.4" in sheet() and "da controllare" in sheet() and "con una nota" in rules.note()
+        rules, call = make(unsure="off")
+        assert not add(call, wrong)[1] and "289.4" in sheet() and not rules.result().get("unsure")
+        # senza mail lette non si controlla; un importo può stare nella richiesta
+        rules, call = make(mail=False)
+        assert not add(call, wrong)[1]
+        rules, call = make()
+        rules.rows.saw_prompt("aggiungi 50 € di affitto in data 2026-12-31")
+        assert not add(call, ("Affitto", "2026-12-31", 50))[1]
+        # un file letto vale, il foglio stesso e ciò che ha scritto il modello no
+        (root / "fattura.txt").write_text("Omega 2026-11-02 totale 77,10 €\n")
+        rules, call = make()
+        call("write_file", path="doc/appunti.txt", content="Zeta 2026-11-03 totale 12,34 €\n")
+        for name in ("fattura.txt", "appunti.txt", "indice.xlsx"):
+            assert not call("read_file", path=f"doc/{name}")[1]
+        assert not add(call, ("Omega", "2026-11-02", "77,10"))[1]
+        assert add(call, ("Zeta", "2026-11-03", "12,34"))[1]
+        assert add(call, ("Copia", "2026-05-10", "4"))[1]
+        # correzione: la riga resta com'era, l'altra cella cambia
+        rules, call = make()
+        fix = {"where": {"Fornitore": "Beta"}, "set": {"Importo": "9,99", "Note": "vista"}}
+        assert call("edit_spreadsheet", path="doc/indice.xlsx", change=[fix])[1]
+        out, err = call("edit_spreadsheet", path="doc/indice.xlsx", change=[fix])
+        assert not err and "vista" in sheet() and "9.99" not in sheet() and "4" in sheet(), out
+        rules, call = make()
+        fix["set"] = {"Importo": "9,99"}
+        assert call("edit_spreadsheet", path="doc/indice.xlsx", change=[fix])[1]
+        out, err = call("edit_spreadsheet", path="doc/indice.xlsx", change=[fix])
+        assert not err and "was not changed" in out and f.read_bytes() == first, out
+        # foglio scritto per intero: le righe che c'erano e i totali non si toccano
+        rules, call = make()
+        rows = [head, ["Acme", "2026-05-10", 30.5, ""], ["Beta", "2026-06-01", 4, "ok"],
+                ["Gamma", "2026-12-09", 289.4, ""], ["Totale", "", 323.9, ""]]
+        sheets = [{"name": "A", "rows": rows}]
+        out, err = call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheets)
+        assert err and "row 1: Importo 289.40" in out and f.read_bytes() == first, out
+        out, err = call("write_spreadsheet", path="doc/indice.xlsx", sheets=sheets)
+        assert not err and "289.4" not in sheet() and "323.9" in sheet() and "30.5" in sheet(), out
+        assert rules.result()["unsure"] == 1
+        # la data di oggi accanto a quella del documento è «registrata il»
+        today = datetime.date.today().isoformat()
+        two = ["Fornitore", "Data", "Importo", "Registrata"]
+        rules, call = make()
+        out, err = call("write_spreadsheet", path="doc/nuovo.xlsx", sheets=[
+            {"name": "A", "rows": [two, ["Gamma", "2026-12-09", 288.4, today]]}])
+        assert not err and "unsure" not in rules.result(), out
+
+
 def test_task_write_fields():
     from PySide6.QtWidgets import QApplication
 
@@ -11471,10 +11596,12 @@ def test_task_write_fields():
     when = {"kind": "daily", "time": "08:00"}
     # un'attività di prima, o senza cartelle, legge soltanto
     old = schedule.new_task("a", "b", when, 1.0, model="m")
-    for k in ("write", "keep_rows", "doubles"):
+    for k in ("write", "keep_rows", "doubles", "unsure"):
         old.pop(k)
     t = schedule.clean_task(old)
-    assert (t["write"], t["keep_rows"], t["doubles"]) == (False, True, "report")
+    assert (t["write"], t["keep_rows"], t["doubles"], t["unsure"]) == (False, True, "report", "blank")
+    assert schedule.clean_task({**old, "unsure": "note"})["unsure"] == "note"
+    assert schedule.clean_task({**old, "unsure": 3})["unsure"] == "blank"
     assert schedule.clean_task({**old, "write": True})["write"] is False
     with tempfile.TemporaryDirectory() as tmp:
         assert schedule.clean_task({**old, "write": True, "paths": [tmp]})["write"] is True
@@ -11483,12 +11610,18 @@ def test_task_write_fields():
         assert not d.write_check.isChecked() and d.rows_check.isHidden() and d.doubles.isHidden()
         d.write_check.setChecked(True)
         assert d.fields()["write"] and d.fields()["keep_rows"] and d.fields()["doubles"] == "report"
+        assert d.unsure.isHidden() and d.fields()["unsure"] == "blank"      # senza posta non serve
         assert not d.rows_check.isHidden() and "Nessuno conferma" in d.hint.text()
     d = TaskDialog({"name": "a", "prompt": "b", "model": "m", "write": True}, ["m"], [], False)
     assert not d.write_check.isEnabled() and d.fields()["write"] is False
     text = task_text.notification({"outcome": "done", "started": 1.0, "ended": 1.0, "doubles": 2,
-                                   "wrote": {"created": 1, "copies": 0}, "held": {"open": 1}}, 1.0)
+                                   "unsure": 3, "wrote": {"created": 1, "copies": 0}, "held": {"open": 1}}, 1.0)
     assert "Scritto: file creati: 1." in text and "LibreOffice: 1." in text and "non aggiunte: 2" in text
+    assert "Righe da controllare" in text and ": 3." in text
+    # contesto finito prima del lavoro: non è «riuscita»
+    text = task_text.notification({"outcome": "done", "cut": True, "notice": "NOTA", "started": 1.0,
+                                   "ended": 9.0}, 9.0)
+    assert "finita a metà" in text and "riuscita" not in text and "NOTA" not in text, text
 
 
 def test_attachment_name_with_slashes():

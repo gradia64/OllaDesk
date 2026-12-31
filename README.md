@@ -102,7 +102,8 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   folders, mailbox, calendar and web search chosen for it. It only reads, unless you
   allow it to write in the chosen folders: then it creates and changes files without asking, keeps a
   copy of each file before changing it, stops if rows would disappear and lists what it wrote in
-  the chat. If you choose a period (previous month, last days, since the last successful run) OllaDesk computes the dates, and
+  the chat. In spreadsheets it looks for the amounts and dates of new rows in the messages and files
+  it read: if they are not there it leaves the cell empty and reports the row. If you choose a period (previous month, last days, since the last successful run) OllaDesk computes the dates, and
   mail searches do not go beyond them. The answers are collected in its own chat. OllaDesk must be open, even just in the tray; a missed run
   is made up for only once. At the end a notification says how it went, without the model's
   answer, and clicking it opens the chat. If you choose so, a Telegram bot of yours also

@@ -729,6 +729,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     found: dict[str, list[str]] = {}   # uid → cartelle, l'ultima ricerca in fondo
 
     job = box.job = mail_jobs.MailJob()
+    box.saw = lambda _folder, _uid, _text: None     # un'attività ci mette `RowCheck.saw_mail`
 
     def guard():
         used[0] += 1
@@ -780,6 +781,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             log.extend((r.get("from", ""), r.get("subject", ""), r.get("snippet", ""),
                         ", ".join(r.get("attachments") or [])))
         for r in results:
+            box.saw(folder, r["uid"], "\n".join(str(r.get(k) or "") for k in (
+                "date", "from", "subject", "snippet")))
             known.update(_addresses(r.get("from", "")))
             seen = found.setdefault(str(r["uid"]), [])
             if folder in seen:
@@ -844,6 +847,9 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                             "to continue.")
         for i in pending.items.values():
             remember(i["folder"], [i["mail"]])
+            # i dati già trovati nel testo, che non si rilegge
+            box.saw(i["folder"], i["uid"], "\n".join(
+                i["data"][k] for k in ("amount", "date") if i["data"].get(k) and k not in i["check"]))
         job.take(pending)
         return job_board(job)
 
@@ -964,6 +970,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             seen.append(m["folder"])
         known.update(_addresses(m["from"], m["to"], m["cc"], m["reply_to"]))
         job.add_text(m["folder"], str(m["uid"]), m["text"])
+        box.saw(m["folder"], m["uid"], "\n".join((m["date"], m["from"], m["subject"], m["text"])))
         out = format_message(m)
         if confirm is not None and m.get("unread"):
             # Inkling 2 Mini, alla richiesta «leggimi la mail…», non lo faceva
@@ -1001,6 +1008,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         a = get_attachment(args, box.attachment)
         log.append(a["text"])
         job.add_text(a["folder"], str(a["uid"]), a["text"] or "")
+        box.saw(a["folder"], a["uid"], a["text"] or "")
         head = (f"Attachment: {a['name']} ({a['size'] // 1024 + 1} KB) · message uid {a['uid']} "
                 f"in {a['folder']}")
         if a["note"]:

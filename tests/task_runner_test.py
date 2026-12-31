@@ -459,6 +459,18 @@ assert idle() and last_result(tid)["outcome"] == "done", last_result(tid)
 system = fake.payloads[-1]["messages"][0]["content"]
 assert "SECOND ATTEMPT" in system and "Documenti/nuovo.md" in system
 assert "wrote" not in last_result(tid)
+# contesto finito prima del lavoro: non vale come riuscita, il periodo si riprende
+ok, ctx = runner.task(tid)["last_ok"], dict(engine._ctx_seen)
+clock[0] += HOUR
+engine._ctx_seen["finto"] = 2048
+fake.script = [write("Documenti/meta.md", "x\n")]
+assert runner.run_now(tid) and idle()
+r = last_result(tid)
+assert r["outcome"] == "done" and r["cut"] and runner.task(tid)["last_ok"] == ok, r
+engine._ctx_seen.clear()
+engine._ctx_seen.update(ctx)
+assert runner.run_now(tid) and idle()
+assert "cut" not in last_result(tid) and runner.task(tid)["last_ok"] == clock[0], last_result(tid)
 (mail_account.account_from_entry, mail_account.configured,
  calendar_account.configured, calendar_account.usable) = real
 print("7b. scrittura nelle cartelle scelte OK")

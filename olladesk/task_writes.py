@@ -18,8 +18,9 @@ import threading
 from collections import Counter
 from pathlib import Path
 
-from . import office
+from . import mail_jobs, office
 from .i18n import _
+from .task_checks import RowCheck
 from .tools import ToolError
 
 DOUBLES = ("report", "add")        # riga doppia: segnalarla, o aggiungerla con una nota
@@ -95,7 +96,7 @@ def _text_of(data: bytes, ext: str) -> str | None:
 class TaskWrites:
     """Ha la forma di `write_tools.ApprovalGate`, ma non chiede mai niente."""
 
-    def __init__(self, keep_rows: bool = True, doubles: str = "report"):
+    def __init__(self, keep_rows: bool = True, doubles: str = "report", unsure: str = "blank"):
         self.keep_rows = keep_rows
         self.add_doubles = doubles == "add"
         self._closed = False
@@ -103,8 +104,10 @@ class TaskWrites:
         # tipo → percorsi, nell'ordine in cui sono avvenuti
         self.written: dict[str, list[str]] = {}
         self.copies: list[str] = []
-        self.stopped: dict[str, list[str]] = {}      # "rows", "unread", "open", "denied"
+        self.stopped: dict[str, list[str]] = {}      # "rows", "unread", "open", "values", "denied"
         self.doubles: list[str] = []
+        self.rows = RowCheck(note=unsure == "note") if unsure != "off" else None
+        self.unsure: list[str] = []                  # righe con importi o date non trovati
         self.refusals = 0                            # chiamate fermate, per il conto degli errori
 
     # -- come ApprovalGate
@@ -131,11 +134,7 @@ class TaskWrites:
 
     def stop(self, why: str, label: str, text: str) -> ToolError:
         """L'errore da sollevare: la modifica non si fa e l'esito lo dirà."""
-        with self._lock:
-            self.refusals += 1
-            names = self.stopped.setdefault(why, [])
-            if label not in names:
-                names.append(label)
+        self._held(why, label)
         return ToolError(text + FIXED)
 
     def check(self, label: str, ext: str, old: bytes, new: bytes) -> None:
@@ -150,13 +149,38 @@ class TaskWrites:
         if lost := lost_rows(before, after):
             raise self.lost(label, len(lost), lost[0])
 
-    def lost(self, label: str, n: int, example: str = "") -> ToolError:
-        some = f" (for example: {example[:120]})" if example else ""
+    def _held(self, why: str, label: str) -> None:
         with self._lock:
             self.refusals += 1
-            names = self.stopped.setdefault("rows", [])
+            names = self.stopped.setdefault(why, [])
             if label not in names:
                 names.append(label)
+
+    def verify(self, label: str, rows: list[dict]) -> list[set]:
+        """Importi e date da cercare nei testi letti (`RowCheck.verify`)."""
+        if self.rows is None:
+            return [set() for _r in rows]
+        with self._lock:
+            mine = [x for k in ("created", "changed") for x in self.written.get(k, ())]
+        bad, error = self.rows.verify(label, rows, mine)
+        if error:
+            self._held("values", label)
+            raise ToolError(error)
+        return bad
+
+    def known_rows(self, old: bytes | None, ext: str):
+        """Dice se importi e date stanno in una riga che il foglio aveva già."""
+        text = _text_of(old, ext) if old is not None else None
+        have = mail_jobs.Sheet(text).rows if text else []
+
+        def known(amounts: list, dates: list) -> bool:
+            return any(all(round(abs(v) * 100) in cents for v in amounts)
+                       and all(d & when for d in dates) for _u, cents, when, _l in have)
+        return known
+
+    def lost(self, label: str, n: int, example: str = "") -> ToolError:
+        some = f" (for example: {example[:120]})" if example else ""
+        self._held("rows", label)
         return ToolError(f"{n} rows that are in '{label}' would disappear{some}, so it was NOT "
                          "changed. Keep every existing row, or save the new content in a new "
                          "file with another name.")
@@ -190,6 +214,8 @@ class TaskWrites:
             if self.doubles:
                 out["doubles"] = len(self.doubles)
                 out["doubles_added"] = self.add_doubles
+            if self.unsure:
+                out["unsure"] = len(self.unsure)
             return out
 
     def labels(self) -> list[str]:
@@ -214,8 +240,17 @@ class TaskWrites:
                 ("rows", _("Non cambiati, sarebbero sparite delle righe: {names}")),
                 ("unread", _("Non cambiati, il contenuto non si può confrontare: {names}")),
                 ("open", _("Non cambiati, aperti in LibreOffice: {names}")),
+                ("values", _("Non scritti, importi o date non trovati nei testi letti: {names}")),
                 ("denied", _("Azioni non permesse in questa attività: {names}")))
                 if self.stopped.get(key)]
+            if self.unsure:
+                lines.append(_("Da controllare, valori non trovati nei testi letti e scritti con una "
+                               "nota:") if self.rows and self.rows.note else
+                             _("Da controllare, valori non trovati nei testi letti e lasciati "
+                               "fuori:"))
+                lines += ["  " + d for d in self.unsure[:MAX_NAMES]]
+                if len(self.unsure) > MAX_NAMES:
+                    lines.append("  " + _("e altri {n}").format(n=len(self.unsure) - MAX_NAMES))
             if self.doubles:
                 head = (_("Righe probabilmente doppie, aggiunte con una nota:") if self.add_doubles
                         else _("Righe probabilmente doppie, non aggiunte:"))

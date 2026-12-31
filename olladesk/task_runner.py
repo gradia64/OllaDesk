@@ -21,7 +21,8 @@ mostra.
     missing   cartelle e file scelti che non ci sono più
     blocked   ricerche web fermate perché ripetevano testi letti
     errors    altre chiamate agli strumenti non riuscite
-    wrote, held, doubles   scritture fatte e fermate (task_writes.TaskWrites.result)
+    cut             True se il contesto è finito prima del lavoro
+    wrote, held, doubles, unsure   scritture fatte e fermate (task_writes.TaskWrites.result)
     period    date del periodo scelto (schedule.period_range)
     telegram  avviso su Telegram: "sent" o un codice di telegram.explain
     notice    avviso di OllaDesk sulla risposta, come il contesto pieno
@@ -267,9 +268,10 @@ class TaskRunner(QObject):
         note = "⏰ " + _("Attività prevista per {when}, eseguita in ritardo.").format(
             when=time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["planned"]))) if late else ""
         run = {"id": t["id"], "name": t["name"], "planned": entry["planned"], "now": now,
-               "check_queries": t["check_queries"], "note": note, "period": period}
+               "check_queries": t["check_queries"], "note": note, "period": period, "prompt": t["prompt"]}
         if t["write"]:
-            run["write"] = {"keep_rows": t["keep_rows"], "doubles": t["doubles"]}
+            run["write"] = {"keep_rows": t["keep_rows"], "doubles": t["doubles"],
+                            "unsure": t["unsure"] if t["mail"] else "off"}
             if entry.get("wrote"):
                 run["again"] = entry["wrote"]       # il primo tentativo aveva già scritto
         self._current["run"] = run
@@ -310,6 +312,8 @@ class TaskRunner(QObject):
             last = {}
         if result["outcome"] == "done" and not str(last.get("content") or "").strip():
             result.update(outcome="failed", reason="empty")
+        if result["outcome"] == "done" and cur["run"].get("cut"):
+            result["cut"] = True          # finita, ma senza spazio per fare tutto
         if last.get("notice"):
             result["notice"] = last["notice"]
         failed = [c for r in last.get("tool_rounds") or [] for c in r["calls"] if c.get("error")]
@@ -337,7 +341,8 @@ class TaskRunner(QObject):
             if t["enabled"] and self._retry(t["id"], cur["entry"]):
                 result["retry"] = self._queue[t["id"]]["not_before"]
         new = {**t, "result": result}
-        if result["outcome"] == "done":
+        # a metà non conta come riuscita: la prossima deve riprendere lo stesso periodo
+        if result["outcome"] == "done" and not result.get("cut"):
             new["last_ok"] = result["started"]     # ciò che arriva mentre gira tocca alla prossima
         self._replace(new)
         self.finished.emit(t["id"], result)

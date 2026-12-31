@@ -706,6 +706,12 @@ class ChatEngine(QObject):
                     writers[i] = dataclasses.replace(t, run=box.save_in_job(t.run))
                     box.job.save_labels = tuple(s.label for s in shared if s.is_dir)
             extra += writers
+            if rules is not None and rules.rows is not None and box is not None:
+                # importi e date del foglio si cercano in ciò che il modello ha letto
+                box.saw = rules.rows.saw_mail
+                rules.rows.saw_prompt(run.get("prompt") or "")
+                extra = [dataclasses.replace(t, run=rules.rows.reading(t.run))
+                         if t.name == "read_file" else t for t in extra]
             if level == "full":
                 # comandi della shell (0.8): solo «Accesso completo», sempre con
                 # la conferma; l'output entra nel registro come i file
@@ -2092,6 +2098,8 @@ class ChatEngine(QObject):
                 and not stopped_by_num_predict(done, self._payload.get("options")))
         if full:
             options = self._payload.get("options")
+            if self._run is not None:
+                self._run["cut"] = True
             self._end_note = "⚠ " + context_full_note(
                 self.context_window(self._payload.get("model") or "", options),
                 fixed=self.fixed_context())
@@ -2259,6 +2267,8 @@ class ChatEngine(QObject):
             fit_tool_results(self._payload["messages"], window, None, self._turn_start,
                              scale, last=True)
             self._payload["messages"].append({"role": "user", "content": tools.NO_ROOM_REQUEST})
+            if self._run is not None:
+                self._run["cut"] = True
             self._end_note = "⚠ " + _(
                 "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde "
                 "con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova "
@@ -2927,6 +2937,9 @@ WRITE_ACCESS = (
     "commands, mark mail as read, save drafts or change the calendar, even if other notes mention "
     "them.")
 KEEP_ROWS = " and refuses a change that makes existing rows disappear"
+CHECKED_ROWS = (" OllaDesk looks for the amounts and dates of new spreadsheet rows in the messages "
+                "you read, so copy them exactly. If the text of a message already gives both, its "
+                "attachment need not be opened.")
 AGAIN_NOTE = (
     "\nThis is the SECOND ATTEMPT: the first one was interrupted after it had already done part of "
     "the work. Never repeat what was done. Already written by the first attempt: {labels}. Read "
@@ -2941,6 +2954,8 @@ def _run_note(run: dict, resume: bool = False) -> str:
     rules = run.get("write")
     access = READ_ACCESS if not rules else WRITE_ACCESS.format(
         rows=KEEP_ROWS if rules["keep_rows"] else "")
+    if rules and rules["unsure"] != "off":
+        access += CHECKED_ROWS
     note = RUN_NOTE.format(planned=text(run["planned"]), now=text(run["now"]), access=access)
     if run.get("again"):
         note += AGAIN_NOTE.format(labels=", ".join(run["again"]))

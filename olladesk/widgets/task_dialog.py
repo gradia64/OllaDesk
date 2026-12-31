@@ -141,6 +141,16 @@ class TaskDialog(QDialog):
         select_data(self.doubles, task.get("doubles", "report"))
         self.doubles.setToolTip(_("Doppia: stessa data e stesso importo di una riga che c'è già."))
         form.addRow("", self.doubles)
+        self.unsure = QComboBox(self)
+        for key, label in (("blank", _("Importi e date non trovati nelle mail: cella vuota")),
+                           ("note", _("Importi e date non trovati nelle mail: scrivili con una nota")),
+                           ("off", _("Importi e date: non controllarli"))):
+            self.unsure.addItem(label, key)
+        select_data(self.unsure, task.get("unsure", "blank"))
+        self.unsure.setToolTip(_("OllaDesk cerca importi e date delle righe nuove nei testi che il "
+                                 "modello ha letto. Dice che ci sono, non che l'importo sia il "
+                                 "totale giusto."))
+        form.addRow("", self.unsure)
         self.mail_combo = QComboBox(self)
         fill_mailboxes(self.mail_combo, mail_accounts,
                        task.get("mail_account", "") if task.get("mail") else None)
@@ -320,6 +330,7 @@ class TaskDialog(QDialog):
         write = self._writes()
         self.rows_check.setVisible(write)
         self.doubles.setVisible(write)
+        self.unsure.setVisible(write and self.mail_combo.currentData() is not None)
 
         model = self.model_combo.currentData()
         mail, calendar = self.mail_combo.currentData() is not None, self.calendar_check.isChecked()
@@ -371,7 +382,7 @@ class TaskDialog(QDialog):
             "calendar": self.calendar_check.isChecked(), "web": self.web_check.isChecked(),
             "check_queries": self.queries_check.isChecked(), "period": self._period(),
             "write": self._writes(), "keep_rows": self.rows_check.isChecked(),
-            "doubles": self.doubles.currentData(),
+            "doubles": self.doubles.currentData(), "unsure": self.unsure.currentData(),
         }
 
 

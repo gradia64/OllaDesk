@@ -57,6 +57,8 @@ def period_text(period: dict) -> str:
 
 def outcome(result: dict) -> str:
     """Esito in poche parole, "" se non è mai partita."""
+    if result.get("outcome") == "done" and result.get("cut"):
+        return "⚠ " + _("finita a metà, contesto pieno")
     return {
         "running": _("in corso…"),
         "done": "✓ " + _("riuscita"),
@@ -123,7 +125,11 @@ def _writes(result: dict) -> list[str]:
         ("rows", _("File non cambiati perché sarebbero sparite delle righe: {n}.")),
         ("unread", _("File non cambiati perché il contenuto non si può confrontare: {n}.")),
         ("open", _("File non cambiati perché aperti in LibreOffice: {n}.")),
+        ("values", _("File non scritti perché importi o date non sono nei testi letti: {n}.")),
         ("denied", _("Azioni non permesse in questa attività: {n}."))) if held.get(k)]
+    if result.get("unsure"):
+        lines.append(_("Righe da controllare, con importi o date non trovati nei testi letti: "
+                       "{n}.").format(n=result["unsure"]))
     if result.get("doubles"):
         text = (_("Righe probabilmente doppie, aggiunte con una nota: {n}.")
                 if result.get("doubles_added") else
@@ -151,7 +157,11 @@ def _more(result: dict, now: float) -> list[str]:
     if result.get("errors"):
         lines.append(_("Altre chiamate agli strumenti non riuscite: {n}. Le trovi nella "
                        "chat.").format(n=result["errors"]))
-    if result.get("notice") and result.get("reason") != "empty":
+    if result.get("cut"):
+        lines.append(_("Il modello non aveva più spazio per lavorare. Prova con un periodo più corto, "
+                       "senza ragionamento o con «num_ctx» più alto in Impostazioni → Parametri "
+                       "modelli."))
+    elif result.get("notice") and result.get("reason") != "empty":
         lines.append(result["notice"])
     if result.get("telegram") == "sent":
         lines.append(_("Avviso mandato su Telegram."))

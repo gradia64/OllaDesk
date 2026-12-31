@@ -12,6 +12,7 @@ dichiarava 31, divise tra due cartelle inventate da lui.
 
 from __future__ import annotations
 
+import datetime
 import re
 
 from . import sheet_edit
@@ -172,6 +173,30 @@ def has_date(value: object, text: str) -> bool:
     return (any((int(a), _month(w), int(c)) == (d, mo, y) for a, w, c in _DAY_WORD.findall(text))
             or any((_month(w), int(a), int(c)) == (mo, d, y)
                    for w, a, c in _WORD_DAY.findall(text)))
+
+
+def amounts_in(text: str) -> list[tuple[int, bool]]:
+    """I numeri del testo che possono essere importi, in centesimi e senza
+    segno, e se ne hanno l'aspetto (valuta o decimali)."""
+    return [(cents(m["n"]), bool(m["c1"] or m["c2"] or re.search(r"[.,]\d{2}$", m["n"])))
+            for m in _AMOUNT.finditer(_without_dates(text))]
+
+
+def dates_in(text: str) -> list[datetime.date]:
+    """Le date del testo; di «03/04/2026» entrambe le letture, come `has_date`."""
+    found = []
+    for a, b, c in ((int(x), int(y), int(z)) for x, y, z in _DAY.findall(text)):
+        year = c if c > 99 else 2000 + c
+        found += [(a, b, c)] if a > 31 else [(year, b, a), (year, a, b)]
+    found += [(int(y), _month(w), int(d)) for d, w, y in _DAY_WORD.findall(text)]
+    found += [(int(y), _month(w), int(d)) for w, d, y in _WORD_DAY.findall(text)]
+    out = {}
+    for y, m, d in found:
+        try:
+            out[datetime.date(y, m, d)] = None
+        except ValueError:
+            pass
+    return list(out)
 
 
 def _cell_cents(text: str) -> set[int]:

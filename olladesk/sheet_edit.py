@@ -389,6 +389,7 @@ class Result:
     formulas: bool = False
     missing: list[str] = field(default_factory=list)      # cartelle scritte che non esistono
     twins: list[str] = field(default_factory=list)        # doppioni aggiunti con `add_doubles`
+    unsure: list[str] = field(default_factory=list)       # celle che `verify` non ha trovato
 
 
 class _Book:
@@ -489,13 +490,16 @@ def _entries(value, what: str, limit: int) -> list[dict]:
 
 
 def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozenset(),
-         is_folder: Callable[[str], bool] | None = None, add_doubles: bool = False) -> Result:
+         is_folder: Callable[[str], bool] | None = None, add_doubles: bool = False,
+         verify: Callable[[list[dict]], list[set]] | None = None, note_unsure: bool = False) -> Result:
     """Il file con le righe di `add` ({colonna: valore}) e le correzioni di
     `change` ({"where": {colonna: valore}, "set": {colonna: valore}}).
     `known`: doppioni già segnalati, che ora si aggiungono. `is_folder` dice se
     un nome è una cartella che esiste (None = non si controlla). Con
     `add_doubles` i probabili doppioni si aggiungono subito, segnati nella
-    colonna delle note se c'è."""
+    colonna delle note se c'è. `verify` riceve le righe nuove e corrette e
+    dice quali importi e date non tornano: restano vuoti (o com'erano), con
+    `note_unsure` si scrivono e si segnano."""
     add, change = _entries(add, "add", MAX_ADD), _entries(change, "change", MAX_CHANGE)
     if not add and not change:
         raise SheetError("nothing to do: give the rows to add in add, or the corrections in "
@@ -523,11 +527,34 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     folders = t.folders(is_folder) if is_folder else []       # prima delle modifiche
     lines = []
     for n, c in enumerate(change, 1):
-        lines += t.change(c, n)
+        t.change(c, n)
         out.changed += 1
     new = []
-    for n, a in enumerate(add, 1):
-        row = t.new_row(a, n)
+    added = [t.new_row(a, n) for n, a in enumerate(add, 1)]
+    wrong: dict[int, set] = {}
+    if verify is not None:
+        # un probabile doppione segue la sua strada: qui non si controlla
+        fresh = [r for r in added if t.double(r) is None]
+        marks = verify([t.facts(r, set(was)) for r, was, *_x in t.touched]
+                       + [t.facts(r) for r in fresh])
+        for (row, was, _head, shown), bad in zip(t.touched, marks, strict=False):
+            if bad:
+                out.unsure.append(t.unsure(row, bad))
+                if note_unsure:
+                    t.mark(row, _("da controllare"))
+                    continue
+                for c in bad:
+                    del shown[c]
+                    if was[c] is None:
+                        row.new.pop(c, None)
+                    else:
+                        row.new[c] = was[c]
+                out.changed -= not shown
+        wrong = {id(r): bad for r, bad in zip(fresh, marks[len(t.touched):], strict=True) if bad}
+    for _row, _was, head, shown in t.touched:
+        if shown:
+            lines += ["  " + head, *(x for pair in shown.values() for x in pair)]
+    for row in added:
         twin = t.double(row)
         if twin is not None:
             key = (name, tuple(sorted((c, str(v)) for c, v in row.new.items())))
@@ -540,6 +567,15 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
                 lines.append("≈ " + _("non aggiunta, stessa data e stesso importo di: {row}").format(
                     row=t.summary(twin)) + "\n  " + t.summary(row))
                 continue
+        if bad := wrong.get(id(row)):
+            out.unsure.append(t.unsure(row, bad))
+            if note_unsure:
+                t.mark(row, _("da controllare"))
+            else:
+                row.new = {c: v for c, v in row.new.items() if c not in bad}
+                # con la cella vuota non risulterebbe doppia, e tornerebbe a ogni esecuzione
+                if not row.new or t.same_with_gaps(row, bad):
+                    continue
         t.insert(row)
         new.append((row, twin))
         out.added += 1
@@ -588,6 +624,59 @@ def _check(s: _Sheet, xml: bytes, book: _Book) -> None:
         raise SheetError("the change could not be verified, so nothing was written.")
 
 
+def amount_title(title: str) -> bool:
+    return any(w in title.casefold() for w in _AMOUNT_WORDS)
+
+
+def due_title(title: str) -> bool:
+    return any(w in title.casefold() for w in _DUE_WORDS)
+
+
+def _unsure(summary: str, cells: list[tuple[str, str]]) -> str:
+    return f"{summary}  →  " + ", ".join(f"{title}: {value}" for title, value in cells)
+
+
+def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
+                 verify: Callable[[list[dict]], list[set]], note: bool) -> list[str]:
+    """Come `verify` in `edit`, per i fogli scritti per intero (`spreadsheet.normalize`,
+    con l'intestazione): si cambiano sul posto. Si guardano solo le righe con una data
+    e un importo: le altre sono totali e riepiloghi, che nelle mail non stanno.
+    `known(importi, date)`: la riga c'era già."""
+    rows, facts = [], []
+    for sh in sheets:
+        titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
+        for row in sh["rows"][1:]:
+            cells = list(enumerate(zip(titles, row, strict=False)))
+            amounts = {c: (t, v) for c, (t, x) in cells if amount_title(t)
+                       and (v := number(x)) is not None}
+            dates = {c: (t, d) for c, (t, x) in cells if not due_title(t) and c not in amounts
+                     and (d := _days(x))}
+            if amounts and dates and not known([v for _t, v in amounts.values()],
+                                               [d for _t, d in dates.values()]):
+                rows.append((titles, row))
+                facts.append({"row": " | ".join(str(x) for x in row if x != "")[:200],
+                              "key": _norm(row[0]), "amounts": amounts, "dates": dates, "only": None})
+    out = []
+    for (titles, row), f, bad in zip(rows, facts, verify(facts) if facts else [], strict=True):
+        if not bad:
+            continue
+        out.append(_unsure(f["row"], [(titles[c], str(row[c])) for c in sorted(bad)]))
+        if not note:
+            for c in bad:
+                row[c] = ""
+            continue
+        col = _note_column(dict(enumerate(titles)))
+        if col is not None:
+            row += [""] * (col + 1 - len(row))
+            row[col] = "; ".join(x for x in (str(row[col]), _("da controllare")) if x)
+    return out
+
+
+def _note_column(titles: dict[int, str]) -> int | None:
+    return next((c for c, title in titles.items()
+                 if set(re.findall(r"\w+", title.casefold())) & _NOTE_WORDS), None)
+
+
 class _Table:
     """La tabella del foglio: intestazione, colonne, gruppi."""
 
@@ -613,6 +702,10 @@ class _Table:
                         and self._mostly(rows, c, lambda x: number(x) is not None)]
         # numerica: le celle sono numeri veri e non date
         self.numeric = {c for c in self.titles if self._mostly_cells(rows, c)}
+        # righe corrette: com'erano, il loro inizio e le righe dell'anteprima per colonna
+        self.touched: list[tuple[_Row, dict[int, object], str, dict[int, list[str]]]] = []
+        # colonne ancora vuote: si va dal titolo
+        self._empty = {c for c in self.titles if not any(r.text(c).strip() for r in rows)}
 
     @staticmethod
     def _mostly(rows, col, test) -> bool:
@@ -704,7 +797,7 @@ class _Table:
 
     # -- modifiche
 
-    def change(self, c: dict, n: int) -> list[str]:
+    def change(self, c: dict, n: int) -> None:
         if set(c) - {"where", "set"} or "where" not in c or "set" not in c:
             raise SheetError(f"change {n} must be {{where: {{column: value}}, set: {{column: "
                              "new value}}.")
@@ -719,7 +812,8 @@ class _Table:
             raise SheetError(f"change {n}: {len(found)} rows match where, so nothing was changed. "
                              f"Add more columns to where, to choose one. Rows: {some}")
         row = found[0]
-        lines = []
+        was: dict[int, object] = {}
+        shown: dict[int, list[str]] = {}
         head = self.summary(row)
         for col, v in values.items():
             cell = row.cells.get(col)
@@ -731,13 +825,34 @@ class _Table:
             if v == old or (isinstance(v, (int, float)) and cell is not None
                             and cell.kind == "n" and row.number(col) == v):
                 continue
+            was[col] = row.new.get(col)
             row.new[col] = v
             title = self.titles[col]
-            lines += [f"- {title}: {' '.join(old.split()) or '—'}",
-                      f"+ {title}: {' '.join(row.text(col).split()) or '—'}"]
-        if not lines:
+            shown[col] = [f"- {title}: {' '.join(old.split()) or '—'}",
+                          f"+ {title}: {' '.join(row.text(col).split()) or '—'}"]
+        if not shown:
             raise SheetError(f"change {n}: that row already has these values: {head}")
-        return ["  " + head, *lines]
+        self.touched.append((row, was, head, shown))
+
+    def same_with_gaps(self, row: _Row, gaps: set[int]) -> bool:
+        """C'è già questa riga, con le stesse celle lasciate vuote."""
+        return any(not any(r.text(c).strip() for c in gaps)
+                   and all(_norm(r.text(c)) == _norm(row.text(c)) for c in row.new)
+                   for r in self.rows())
+
+    def facts(self, row: _Row, only: set[int] | None = None) -> dict:
+        """Importi e date di una riga, per `verify`."""
+        amounts = {c: (self.titles[c], v) for c in self.titles
+                   if (c in self.amounts or (c in self._empty and amount_title(self.titles[c])))
+                   and (v := row.number(c)) is not None}
+        dates = {c: (self.titles[c], d) for c in self.titles
+                 if (c in self.dates or (c in self._empty and not due_title(self.titles[c])))
+                 and (d := _days(row.text(c)))}
+        return {"row": self.summary(row), "key": _norm(row.text(self.first)), "amounts": amounts,
+                "dates": dates, "only": only}
+
+    def unsure(self, row: _Row, bad: set[int]) -> str:
+        return _unsure(self.summary(row), [(self.titles[c], row.text(c)) for c in sorted(bad)])
 
     def new_row(self, a: dict, n: int) -> _Row:
         values = {c: self._typed(c, v) for c, v in self.values(a, f"add {n}").items() if v != ""}
@@ -760,8 +875,7 @@ class _Table:
 
     def mark(self, row: _Row, text: str) -> None:
         """Scrive `text` nella colonna delle note, dopo ciò che c'è già."""
-        col = next((c for c, title in self.titles.items()
-                    if set(re.findall(r"\w+", title.casefold())) & _NOTE_WORDS), None)
+        col = _note_column(self.titles)
         if col is not None:
             old = " ".join(row.text(col).split())
             row.new[col] = f"{old}; {text}" if old else text
