@@ -221,6 +221,13 @@ def remote_ollama_name(ollama_host: str) -> str:
         return ollama_host
 
 
+def remote_files_note(ollama_host: str) -> str:
+    """Lo stesso avviso di `remote_ollama_note`, per le cartelle e i file scelti."""
+    name = remote_ollama_name(ollama_host)
+    return _("⚠ Il server Ollama è su un altro computer ({host}): il testo dei file che il "
+             "modello legge viaggia fino a lì.").format(host=name) if name else ""
+
+
 def remote_ollama_note(ollama_host: str) -> str:
     """Avviso (M6) se il server Ollama non è su questo computer: il testo
     delle mail che il modello legge viaggia fino a quel server. Vuoto se è

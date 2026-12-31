@@ -21,6 +21,7 @@ Testi e errori sono per il modello, in inglese (vedi `tools.py`).
 from __future__ import annotations
 
 import difflib
+import errno
 import hashlib
 import itertools
 import json
@@ -383,12 +384,19 @@ class WriteJournal:
         cestino svuotato, un percorso fuori da `roots`, le cartelle condivise
         dalla chat). I file cestinati senza posto noto nel cestino (dal
         portale del Flatpak, fino alla 0.5.2: possono stare nelle chat copiate
-        da lì) finiscono in `in_trash`: si ripristinano dal cestino."""
-        failed = []
+        da lì) finiscono in `in_trash`: si ripristinano dal cestino.
+
+        Se un passo non riesce, quelli di prima sugli stessi percorsi si
+        saltano: troverebbero un altro file e lo cancellerebbero (revisione
+        della 0.12). Restano in `ops` con le loro copie, per riprovare."""
+        failed, kept, stuck = [], [], set()
         self.in_trash = []
         for op in reversed(self.ops):
             kind, path = op["kind"], Path(op["path"])
+            paths = {path, Path(op["dst"])} if kind == "move" else {path}
             try:
+                if any(p == b or p in b.parents or b in p.parents for p in paths for b in stuck):
+                    raise OSError("a later change could not be undone")
                 if roots is not None and not (
                         _inside(path, roots)
                         and (kind != "move" or _inside(Path(op["dst"]), roots))):
@@ -411,21 +419,76 @@ class WriteJournal:
                 elif kind == "move":
                     if path.exists() or path.is_symlink():
                         raise OSError("destination taken")
-                    shutil.move(op["dst"], str(path))
+                    _move(Path(op["dst"]), path)
                 elif kind == "trash":
                     where = op.get("where")
                     _restore_from_trash(path, Path(where) if where else None)
             except Exception:  # noqa: BLE001 — un'operazione non blocca le altre
-                failed.append(op.get("label") or path.name)
-        self.ops.clear()
-        self.discard()
+                stuck |= paths
+                kept.insert(0, op)
+                # una cartella creata che resta non è un file perso
+                if kind != "mkdir" and (name := op.get("label") or path.name) not in failed:
+                    failed.append(name)
+        self.ops[:] = kept
+        if not kept:
+            self.discard()
+        elif self._saved:
+            try:
+                self._write()
+            except OSError:
+                pass                      # resta il registro di prima, con tutte le copie
         return failed
+
+    def _write(self) -> None:
+        self.final = {p: _fingerprint(Path(p)) for p in self._touched()}
+        data = {"version": 1, "ops": self.ops, "final": self.final}
+        _atomic_write(self._dir / "journal.json",
+                      json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
 
     def discard(self) -> None:
         """Toglie le copie (temporanee o salvate)."""
         if self._dir is not None:
             shutil.rmtree(self._dir, ignore_errors=True)
             self._dir = None
+
+
+def _move(src: Path, dst: Path) -> None:
+    """Sposta `src`; su un altro disco prima lo copia per intero con un nome
+    provvisorio: se lo spazio finisce non resta un file a metà."""
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    part = dst.parent / f".olladesk-{os.urandom(6).hex()}"
+    try:
+        if src.is_dir() and not src.is_symlink():
+            shutil.copytree(src, part, symlinks=True)
+        else:
+            shutil.copy2(src, part, follow_symlinks=False)
+        os.rename(part, dst)
+    except BaseException:
+        _remove(part)
+        raise
+    try:
+        if src.is_dir() and not src.is_symlink():
+            # con un altro nome sparisce tutta insieme, o non sparisce
+            gone = src.parent / f".olladesk-{os.urandom(6).hex()}"
+            os.rename(src, gone)
+            shutil.rmtree(gone, ignore_errors=True)
+        else:
+            os.unlink(src)
+    except OSError:
+        _remove(dst)                      # l'originale c'è ancora
+        raise
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
 
 
 _COPY_NAME = re.compile(r"^copy-[0-9]{1,6}$")
@@ -971,16 +1034,27 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     def apply(s: Shared, raw, real: Path, label: str, old: str | None, new: str,
               kind: str) -> str:
+        said = ""
+        if task is not None and real.suffix.lower() in (".csv", ".tsv"):
+            new, held = spreadsheet.hold_csv(old or "", new)
+            if held:
+                task.formulas += [label] * held
+                said = (f" {held} cells hold a formula that opens links, the network or other files, so "
+                        "OllaDesk wrote an apostrophe before it. Say it in the answer.")
         data = new.encode("utf-8")
         if len(data) > MAX_WRITE_BYTES:
             raise ToolError(f"the new content is too large ({len(data)} bytes, at most "
                             f"{MAX_WRITE_BYTES}).")
         return apply_data(s, raw, real, label, old.encode("utf-8") if old is not None else None,
-                          data, kind, _diff(label, old or "", new), backup=task is not None)
+                          data, kind, _diff(label, old or "", new), backup=task is not None) + said
 
     # file binari già scritti in questa risposta: la copia di sicurezza è dello
-    # stato di prima della risposta, una sola volta
-    backed_up: set[Path] = set()
+    # stato di prima della risposta, una sola volta. Con l'impronta di ciò che
+    # si è scritto: allo stesso percorso può esserci un altro file
+    backed_up: dict[Path, bytes] = {}
+
+    def print_of(data: bytes) -> bytes:
+        return hashlib.sha256(data).digest()
 
     def back_up(root: Path, parts, real: Path, label: str, old: bytes) -> Path:
         try:
@@ -1022,12 +1096,12 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                     raise changed(label)
                 if old is not None:
                     check_open(real, label)      # aperto mentre si aspettava la conferma
-                if backup and old is not None and real not in backed_up:
+                if backup and old is not None and backed_up.get(real) != print_of(old):
                     copy = back_up(root, parts, real, label, old)
                 jr.remember(real, label, now)
                 _atomic_write_at(dfd, real.name, data)
                 if backup:
-                    backed_up.add(real)
+                    backed_up[real] = print_of(data)
             except OSError as e:
                 raise ToolError(f"cannot write '{label}': {e.strerror or e}") from None
             finally:
@@ -1179,15 +1253,17 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                     pass
             sheets = spreadsheet.normalize(raw_sheets)
             unsure, settled, unclear = [], None, []
+            held = spreadsheet.hold_formulas(sheets) if task is not None else []
             if payments is not None and args.get("header") is not False:
                 settled = sheet_edit.settle_sheets(
                     sheets, task_writes.known_rows(existing_binary(real, label), ext), payments)
+            if args.get("header") is not False:
+                # prima del controllo: «1,789 €» si cerca com'è scritto nella cella
+                unclear = sheet_edit.amounts_as_numbers(sheets)
             if task is not None and task.rows is not None and args.get("header") is not False:
                 unsure = sheet_edit.check_sheets(
                     sheets, task_writes.known_rows(existing_binary(real, label), ext),
                     lambda rows: task.verify(label, rows), noted())
-            if args.get("header") is not False:
-                unclear = sheet_edit.amounts_as_numbers(sheets)
             data = spreadsheet.build(ext, sheets, args.get("header") is not False)
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
@@ -1203,6 +1279,10 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                           "replace" if old is not None else "create",
                           _diff(label, before, view), backup=True)
         note += tell_unsure(unsure) + tell_payments(settled, label)
+        if held:
+            task.formulas += [f"{label}, {x}" for x in held]
+            note += (f" These cells hold a formula that opens links, the network or other files, so they "
+                     f"were saved as plain text: {', '.join(held[:20])}. Say it in the answer.")
         if unclear:
             note += (f" These amounts were left as text, so a sum skips them: {', '.join(unclear[:20])}. "
                      "It is not clear if the separator is for thousands or decimals: write them again "
@@ -1719,10 +1799,12 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             if missing:
                 make_dirs(s2, dst.parent, label2)
             try:
-                shutil.move(str(src), str(dst))
+                _move(src, dst)
             except OSError as e:
                 raise ToolError(f"cannot move '{label1}': {e.strerror or e}") from None
             jr.moved(src, dst, label1, label2)
+            for p in [p for p in backed_up if p == src or src in p.parents]:
+                backed_up[dst / p.relative_to(src)] = backed_up.pop(p)
         if task is not None:
             task.done("move", f"{label1} → {label2}")
         verb = "Renamed" if src.parent == dst.parent else "Moved"

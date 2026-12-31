@@ -7,6 +7,7 @@ desktop, che tolgono il file o ci scrivono `Hidden=true`.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -79,7 +80,13 @@ def state() -> tuple[bool, bool]:
     e = _read()
     on = (bool(e.get("Exec")) and e.get("Hidden", "").lower() != "true"
           and e.get("X-GNOME-Autostart-enabled", "").lower() != "false")
-    return on, on and TRAY_ARG in e["Exec"].split()
+    if not on:
+        return False, False
+    try:
+        args = shlex.split(e["Exec"])        # "--tray" fra virgolette è lo stesso argomento
+    except ValueError:
+        args = e["Exec"].split()
+    return True, TRAY_ARG in args
 
 
 def set_state(on: bool, tray: bool) -> bool:

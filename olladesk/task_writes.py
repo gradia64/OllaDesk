@@ -48,10 +48,40 @@ def _rows(text: str) -> list[tuple[str, frozenset[str]]]:
 def lost_rows(old: str, new: str) -> list[str]:
     """Le righe di `old` che in `new` non ci sono più, nemmeno corrette.
 
-    Una riga corretta conserva almeno metà delle sue parole; per una di una o
-    due parole basta che al suo posto ce ne sia un'altra.
+    Ogni foglio si confronta con sé stesso: una riga passata in un altro
+    foglio nel suo non c'è più. Un foglio che manca si cerca in quelli nuovi,
+    può aver cambiato nome.
     """
+    was, now = _sheets(old), _sheets(new)
+    fresh = "\n".join(text for name, text in now.items() if name not in was)
+    lost = []
+    for name, text in was.items():
+        lost += _lost(text, now.get(name, fresh))
+    return lost
+
+
+def _sheets(text: str) -> dict[str, str]:
+    """Il testo diviso per foglio, come lo scrive `office`."""
+    head, tail = re.escape(_("## Foglio: {name}\n").rstrip("\n")).split(re.escape("{name}"))
+    parts = re.split(rf"(?m)^{head}(.*){tail}$", text)
+    out = {"": parts[0]}
+    for name, body in zip(parts[1::2], parts[2::2], strict=True):
+        out[name] = out.get(name, "") + body
+    return out
+
+
+def _corrected(old: frozenset[str], new: frozenset[str]) -> bool:
+    """`new` è `old` corretta: ha almeno metà delle sue parole, e non solo
+    cifre, che due spese diverse dello stesso mese hanno in comune."""
+    same = old & new
+    named = {w for w in old if not w.isdigit()}
+    return len(same) * 2 >= len(old) and (not named or bool(named & same))
+
+
+def _lost(old: str, new: str) -> list[str]:
     before, after = _rows(old), _rows(new)
+    if len(before) == len(after) == 1 and len(before[0][1]) == 1:
+        return []                         # un file di una parola sola, come uno stato
     left = Counter(line for line, _w in after)
     gone = []
     for line, words in before:
@@ -67,10 +97,10 @@ def lost_rows(old: str, new: str) -> list[str]:
     if len(gone) * len(fresh) > MAX_PAIRS:
         return [line for line, _w in gone]
     lost = []
-    # prima le righe lunghe: quelle corte si accontentano di ciò che resta
     for line, words in sorted(gone, key=lambda g: -len(g[1])):
-        best = max(range(len(fresh)), key=lambda i: len(words & fresh[i]), default=None)
-        if best is None or (len(words) > 2 and len(words & fresh[best]) * 2 < len(words)):
+        best = max((i for i in range(len(fresh)) if _corrected(words, fresh[i])),
+                   key=lambda i: len(words & fresh[i]), default=None)
+        if best is None:
             lost.append(line)
         else:
             del fresh[best]
@@ -127,6 +157,7 @@ class TaskWrites:
         self.stopped: dict[str, list[str]] = {}      # "rows", "unread", "open", "values", "denied"
         self.doubles: list[str] = []
         self.rows = RowCheck(note=unsure == "note") if unsure != "off" else None
+        self.formulas: list[str] = []                # celle salvate come testo (spreadsheet.hold_formulas)
         self.unsure: list[str] = []                  # righe con importi o date non trovati
         self.extra: list[str] = []                   # altre righe per la nota nella chat
         self.refusals = 0                            # chiamate fermate, per il conto degli errori
@@ -204,7 +235,8 @@ class TaskWrites:
         with self._lock:
             if label not in self.written.get("created", ()):
                 names = self.written.setdefault(key, [])
-                if label not in names:
+                # due bozze con lo stesso oggetto restano due
+                if label not in names or key in ("drafts", "events"):
                     names.append(label)
             if copy:
                 self.copies.append(copy)
@@ -228,6 +260,8 @@ class TaskWrites:
                 out["doubles_added"] = self.add_doubles
             if self.unsure:
                 out["unsure"] = len(self.unsure)
+            if self.formulas:
+                out["formulas"] = len(self.formulas)
             if self.paid:
                 out["paid"] = len(self.paid)
             if self.pay_doubts:
@@ -267,6 +301,9 @@ class TaskWrites:
                 ("values", _("Non scritti, importi o date non trovati nei testi letti: {names}")),
                 ("denied", _("Azioni non permesse in questa attività: {names}")))
                 if self.stopped.get(key)]
+            if self.formulas:
+                lines.append(_("Formule che aprono link, rete o altri file, salvate come testo: "
+                               "{names}").format(names=names(list(dict.fromkeys(self.formulas)))))
             if self.unsure:
                 lines.append(_("Da controllare, valori non trovati nei testi letti e scritti con una "
                                "nota:") if self.rows and self.rows.note else

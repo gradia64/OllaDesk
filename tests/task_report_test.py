@@ -56,7 +56,11 @@ for secret in ("1.234,56 €", "€ 45", "1200 euro", "EUR 30", "12,50", "15k eu
                "IT60 X054 2811 1010 0000 0123 456", "it60x0542811101000000123456",
                "mario.rossi@example.com", "/home/tizio/Documenti/x.pdf", "~/a/b", "C:\\Dati\\a",
                "bolletta_enel.pdf", "+39 333 1234567", "4111 1111 1111 1111",
-               "https://banca.it/c?t=1", "RSSMRA80A01H501U"):
+               "https://banca.it/c?t=1", "RSSMRA80A01H501U",
+               # revisione della 0.12 (P10): minuscolo con spazi, percorsi con spazi, niente https
+               "it60 x054 2811 1010 0000 0123 456", "/home/tizio/Fatture 2026/Rossi Mario/f.pdf",
+               "Fatture/Rossi Mario 2026.pdf", "Fattura Rossi Mario.pdf", "«bolletta di mario rossi.pdf»",
+               "C:\\Users\\Mario Rossi\\a.txt", "banca.example.com/login?x=1", "banca.it", "bit.ly/abc123"):
     out = telegram.mask(f"vedi {secret} subito")
     assert out == "vedi […] subito", (secret, out)
 for fine in ("5 mail lette, 2 da controllare", "il 31/12/2026 alle 08:00", "2026-12-31 08:30",
@@ -222,6 +226,28 @@ calls = [{"name": "read_file", "arguments": {"path": "a", "start": n}, "result":
 calls += [{"name": "read_mail", "arguments": {"uid": "7"}, "result": "x"},
           {"name": "read_mail", "arguments": {"uid": "8"}, "result": "x", "error": True}]
 assert task_report.counts({"tool_rounds": [{"calls": calls}]}) == {"mail": 1, "files": 1}
+# la stessa mail con e senza la cartella è una; due cartelle sono due mail (revisione, N2)
+calls = [{"name": "read_mail", "arguments": a, "result": "x"} for a in (
+    {"uid": 1}, {"uid": "1", "folder": "INBOX"}, {"uid": "2", "folder": "A"}, {"uid": "2", "folder": "B"})]
+assert task_report.counts({"tool_rounds": [{"calls": calls}]}) == {"mail": 3}
+
+# B5: il server cambiato durante l'attività non riceve la risposta
+other = FakeOllama()
+seen_hosts = []
+real_init = FakeChat.__init__
+FakeChat.__init__ = lambda self, host, payload, parent=None: (
+    seen_hosts.append(host), real_init(self, host, payload, parent))[1]
+fake.release.clear()
+tid = runner.add("Mattino", "lento", WHEN, model="finto", telegram=True)
+assert runner.run_now(tid) and wait_until(lambda: runner.task(tid)["result"].get("outcome") == "running")
+engine.set_settings({**settings, "host": other.host})
+fake.release.set()
+assert reported(tid) == "sent" and seen_hosts == [fake.host] and not other.payloads
+FakeChat.__init__ = real_init
+engine.set_settings(settings)
+engine.check_server()
+assert wait_until(lambda: engine.online() and engine.model_caps("finto") is not None)
+other.close()
 
 # non chiesto, fermata, o si riprova tra poco: niente
 tid = run(telegram=False)

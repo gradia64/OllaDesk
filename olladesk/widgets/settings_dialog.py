@@ -276,6 +276,7 @@ class SettingsDialog(QDialog):
         self.close_tray_chk.setEnabled(self.tray_chk.isChecked())
 
         self._autostart = autostart.state()
+        self._tray_choice: bool | None = None
         self.autostart_chk = QCheckBox(_("Avvia OllaDesk quando accedi al PC"), w)
         self.autostart_chk.setChecked(self._autostart[0])
         self.autostart_chk.setToolTip(
@@ -296,14 +297,21 @@ class SettingsDialog(QDialog):
         return page
 
     def _sync_autostart(self) -> None:
-        self.autostart_tray_chk.setEnabled(
-            self.autostart_chk.isChecked() and self.tray_chk.isChecked())
+        chk, tray = self.autostart_tray_chk, self.tray_chk.isChecked()
+        if not tray and self._tray_choice is None:
+            self._tray_choice = chk.isChecked()        # torna se la tray si riaccende
+            chk.setChecked(False)
+        elif tray and self._tray_choice is not None:
+            chk.setChecked(self._tray_choice)
+            self._tray_choice = None
+        chk.setEnabled(self.autostart_chk.isChecked() and tray)
 
     def _save_autostart(self) -> bool:
         """Il file si riscrive solo se la scelta è cambiata: l'utente può averlo
         modificato dalle impostazioni del desktop."""
         on = self.autostart_chk.isChecked()
-        new = (on, on and self.autostart_tray_chk.isChecked())
+        # senza l'icona nella tray partirebbe senza niente da cui aprirla
+        new = (on, on and self.tray_chk.isChecked() and self.autostart_tray_chk.isChecked())
         return new == self._autostart or autostart.set_state(*new)
 
     def _build_look_page(self, s: dict) -> QWidget:

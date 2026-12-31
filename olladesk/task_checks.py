@@ -28,6 +28,13 @@ MAX_ROWS_TOLD = 10
 _LINE_NO = re.compile(r"^ {0,6}\d+ {2}", re.M)       # i numeri di riga di read_file
 
 
+def _same_file(read: str, label: str) -> bool:
+    """Il percorso letto e l'etichetta di un file scritto: il modello può darlo
+    intero o abbreviato, ma due file omonimi in cartelle diverse sono due."""
+    a, b = "/" + read.strip("/"), "/" + label.strip("/")
+    return a.endswith(b) or b.endswith(a)
+
+
 class _Doc:
     def __init__(self, name: str):
         self.name = name
@@ -72,7 +79,7 @@ class RowCheck:
 
     def __init__(self, note: bool = False):
         self.note = note                   # scrivere il valore con la nota, invece di lasciar vuoto
-        self.mail = False                  # senza mail non si controlla niente
+        self.mail = False                  # l'attività usa la posta: senza non si controlla niente
         self._docs: dict[tuple, _Doc] = {}
         self._told: dict[str, set[str]] = {}
         self._asks: dict[str, int] = {}
@@ -92,7 +99,7 @@ class RowCheck:
         def read(args: dict) -> str:
             out = run(args)
             path = str(args.get("path") or "").strip("/")
-            self._doc(("file", path.rsplit("/", 1)[-1]), f"file {path}").add(_LINE_NO.sub("", out))
+            self._doc(("file", path), f"file {path}").add(_LINE_NO.sub("", out))
             return out
         return read
 
@@ -113,8 +120,8 @@ class RowCheck:
         if not self.mail:
             return [set() for _r in rows], ""
         # il foglio stesso, e ciò che il modello ha scritto, non provano niente
-        own = {("file", x.rsplit("/", 1)[-1]) for x in (label, *written)}
-        docs = [d for k, d in self._docs.items() if k not in own]
+        docs = [d for k, d in self._docs.items() if k[0] != "file" or not any(
+            _same_file(k[1], x) for x in (label, *written))]
         out, lines = [], []
         told, first = self._told.setdefault(label, set()), False
         for n, r in enumerate(rows, 1):

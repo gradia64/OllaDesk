@@ -190,7 +190,12 @@ def period_range(task: dict, planned: float, tz: datetime.tzinfo | None = None) 
         return {"since": since.isoformat(), "before": "", "from": 0.0}
     start = task.get("last_ok") or 0.0
     if not 0 < start <= planned + CLOCK_JUMP:
-        # mai riuscita: vale la distanza tra due orari (un giorno, una settimana…)
+        # mai riuscita: si riparte dal primo tentativo, o un errore farebbe
+        # scorrere il periodo e lascerebbe fuori dei giorni
+        first = _date(task.get("open_since"))
+        if first is not None and first <= day:
+            return {"since": first.isoformat(), "before": "", "from": 0.0}
+        # la prima volta vale la distanza tra due orari (un giorno, una settimana…)
         last = _around(task["when"], planned, tz)[0] if task.get("when") else None
         prev = _around(task["when"], last - 1, tz)[0] if last is not None else None
         start = planned - (last - prev if prev is not None else 86_400.0)
@@ -198,6 +203,30 @@ def period_range(task: dict, planned: float, tz: datetime.tzinfo | None = None) 
                 "before": "", "from": 0.0}
     return {"since": datetime.datetime.fromtimestamp(start, tz).date().isoformat(),
             "before": "", "from": start}
+
+
+def missed(task: dict, planned: float, period: dict, tz: datetime.tzinfo | None = None) -> str:
+    """Il primo giorno rimasto scoperto prima di `period`, "" se non ce ne sono.
+
+    Il mese precedente e gli ultimi N giorni hanno date fisse: se una volta il
+    PC era spento, o qualcosa non è riuscito, quei giorni non li riprende più
+    nessuno e l'utente deve saperlo. Un periodo più corto della distanza tra
+    due esecuzioni riuscite è una sua scelta, e non si segnala.
+    """
+    kind = (task.get("period") or {}).get("kind")
+    if kind not in ("month", "days") or not task.get("when"):
+        return ""
+    ok = task.get("last_ok") or 0.0
+    last = _around(task["when"], planned, tz)[0]
+    prev = _around(task["when"], last - 1, tz)[0] if last is not None else None
+    if ok:
+        if prev is None or ok >= prev or ok > planned:
+            return ""
+        done = datetime.datetime.fromtimestamp(ok, tz).date()
+        done = done.replace(day=1) if kind == "month" else done
+    else:
+        done = _date(task.get("open_since"))
+    return done.isoformat() if done is not None and done.isoformat() < period["since"] else ""
 
 
 # ---------------------------------------------------------------- attività
@@ -237,10 +266,11 @@ def clean_task(raw: object) -> dict | None:
     # stessi campi e stesse regole di un progetto
     access = config.project_settings(raw)
     chat = raw.get("chat")
-    result = raw["result"] if isinstance(raw.get("result"), dict) else {}
+    result = _clean_result(raw.get("result"))
     last_ok = moment("last_ok")
-    if not last_ok and result.get("outcome") == "done" and type(result.get("started")) is float:
-        last_ok = result["started"]          # attività nate prima di questo campo
+    if "last_ok" not in raw and result.get("outcome") == "done" and not result.get("cut"):
+        last_ok = result.get("started", 0.0)          # attività nate prima di questo campo
+    open_since = _date(raw.get("open_since"))
     return {
         **raw,
         "name": name,
@@ -277,9 +307,20 @@ def clean_task(raw: object) -> dict | None:
         # non riprendere le mail già trattate (task_mails)
         "skip_done": raw.get("skip_done") is not False,
         "last_ok": last_ok,                              # inizio dell'ultima riuscita
+        # mai riuscita: da che giorno partiva il primo tentativo
+        "open_since": open_since.isoformat() if open_since is not None else "",
         "since": moment("since"),
         "last": moment("last"),
     }
+
+
+def _clean_result(raw: object) -> dict:
+    """L'esito con gli istanti che sono numeri: uno scritto male manderebbe in
+    errore la finestra delle attività."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("outcome", ""), str):
+        return {}
+    return {k: v for k, v in raw.items() if k not in ("planned", "started", "ended", "retry")
+            or (type(v) in (int, float) and 0 <= v < 1e12)}
 
 
 def changed(task: dict, now: float, **fields) -> dict:
@@ -293,10 +334,13 @@ def changed(task: dict, now: float, **fields) -> dict:
     return out
 
 
-def started(task: dict, planned: float) -> dict:
+def started(task: dict, planned: float, now: float) -> dict:
     """L'attività con l'esecuzione segnata. Va salvata **prima** di partire:
-    un arresto a metà la farebbe ripetere a ogni avvio."""
-    return {**task, "last": float(planned)}
+    un arresto a metà la farebbe ripetere a ogni avvio. Un segno lontano nel
+    futuro (l'orologio era sbagliato) si lascia cadere: tenendolo, `due`
+    ridarebbe lo stesso orario a ogni controllo."""
+    last = task["last"] if task["last"] <= now + CLOCK_JUMP else 0.0
+    return {**task, "last": float(max(last, planned))}
 
 
 # -------------------------------------------------------------------- file

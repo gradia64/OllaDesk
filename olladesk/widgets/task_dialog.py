@@ -53,6 +53,7 @@ class TaskDialog(QDialog):
         super().__init__(parent)
         self._tools_ok, self._host, self._telegram_ok = tools_ok, host, telegram_ok
         self._last_ok = task.get("last_ok") or 0.0
+        self._open_since = task.get("open_since") or ""
         self.setWindowTitle(_("Modifica attività") if task.get("id") else _("Nuova attività"))
         outer = QVBoxLayout(self)
         outer.setSpacing(10)
@@ -256,13 +257,14 @@ class TaskDialog(QDialog):
     def _show_period(self, when: dict | None, at: float) -> None:
         self.period_days.setVisible(self.period.currentData() == "days")
         dates = schedule.period_range(
-            {"when": when, "period": self._period(), "last_ok": self._last_ok}, at)
+            {"when": when, "period": self._period(), "last_ok": self._last_ok,
+             "open_since": self._open_since}, at)
         self.period_label.setVisible(dates is not None)
         if dates is None:
             return
         text = _("Alla prossima esecuzione: {dates}. Le ricerche nella posta restano in queste "
                  "date.").format(dates=task_text.period_text(dates))
-        if self.period.currentData() == "last" and not self._last_ok:
+        if self.period.currentData() == "last" and not self._last_ok and not self._open_since:
             text += " " + _("Finché non riesce una volta vale la distanza tra due orari.")
         self.period_label.setText(text)
 
@@ -399,6 +401,8 @@ class TaskDialog(QDialog):
         for on, module in ((mail, mail_account), (calendar, calendar_account)):
             if on and (note := module.remote_ollama_note(self._host)):
                 notes.append(note)
+        if self.picker.paths() and (note := mail_account.remote_files_note(self._host)):
+            notes.append(note)
         if self.web_check.isChecked():
             notes.append(_("Le ricerche escono dal PC verso il servizio scelto nelle "
                            "Impostazioni, e nessuno le vede prima."))

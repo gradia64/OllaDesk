@@ -32,8 +32,14 @@ READ_SECONDS = 10       # per leggere un allegato salvato
 # la richiesta parla di un foglio, o di allegati: senza la riga, o il file, la
 # mail non è finita
 _ROWS = re.compile(r"\.(?:xlsx|xlsm|ods|csv)\b|\bfoglio?\b|tabell|spreadsheet|\bsheet|hoja|feuille|"
+                   r"riepilog|\belenc|\bindice\b|\bregistr|\bexcel\b|\bcalc\b|\blista\b|\blist\b|\bliste\b|"
+                   r"summary|\bindex\b|\bledger\b|overview|r[eé]capitul|[üu]bersicht|zusammenfass|resumen|"
                    r"tableau|\brig(?:a|he)\b|\brows?\b|zeile|\bfilas?\b|\blignes?\b", re.I)
-_FILES = re.compile(r"allegat|attachment|anh[aä]ng|adjunt|pi[eè]ces?\s+jointe", re.I)
+# «salva le fatture» parla di allegati quanto «salva gli allegati»; «salva le bozze» no
+_FILES = re.compile(r"allegat|attachment|anh[aä]ng|adjunt|pi[eè]ces?\s+jointe|\bpdf\b|"
+                    r"(?:\bsalv|\bscaric|\barchivi|\bsav(?:e|ing)\b|\bdownload|\bspeicher|\bherunterlad|"
+                    r"\bguard[ae]|\bdescarg|\benregistr|\bt[eé]l[eé]charg|\bsauvegard)"
+                    r"(?!\w*\s+(?:\w+\s+){0,2}(?:bozz|draft|entw|borrador|brouillon))", re.I)
 
 
 def _path(task_id: str) -> Path:
@@ -124,12 +130,15 @@ class Ledger:
         self._events: dict[tuple[str, str], list[str]] = {}          # giorni di inizio
         self._sheets: dict[str, mail_jobs.Sheet] = {}      # scritti in questa esecuzione
         self._read: dict[str, list] = {}                   # soltanto letti: le loro righe
+        self.refused: list[str] = []        # righe non aggiunte perché doppie (TaskWrites.doubles)
 
     def _key(self, r: dict) -> str:
         who = [str(r.get("from") or "")]
-        # senza Message-ID: data, mittente e oggetto insieme
-        who += [str(r["msgid"])] if r.get("msgid") else [str(r.get("date") or ""),
-                                                        str(r.get("subject") or "")]
+        # senza Message-ID: data, mittente e oggetto, e l'inizio del testo, perché
+        # due avvisi dello stesso minuto non sono la stessa mail
+        who += [str(r["msgid"])] if r.get("msgid") else [
+            *(str(r.get(k) or "") for k in ("date", "subject", "snippet")),
+            *map(str, r.get("attachments") or ())]
         return hashlib.sha256("\n".join((self.box, *who)).encode("utf-8", "replace")).hexdigest()
 
     # -- per la ricerca (mail.Mailbox.search)
@@ -170,7 +179,12 @@ class Ledger:
         return where in self._listed
 
     def has_draft(self, where: tuple[str, str]) -> bool:
-        return where in self._drafts or self._before(where).get("draft") is True
+        if where in self._drafts or self._before(where).get("draft") is True:
+            return True
+        # la copia della stessa mail in un'altra cartella
+        mail = self._listed.get(where)
+        return mail is not None and any(w in self._listed and self._key(self._listed[w]) == self._key(mail)
+                                        for w in self._drafts)
 
     def drafted(self, where: tuple[str, str]) -> None:
         self._drafts.add(where)
@@ -235,10 +249,21 @@ class Ledger:
         settled = self.payments.settled.get(where) if self.payments is not None else None
         if settled is not None:
             return [settled]
-        return [] if doc is None else [
-            label for label, found in rows.items()
-            if any(doc.has_date(days) and any(doc.has_amount(c / 100) for c in cents)
-                   for _uids, cents, days, _line in found)]
+        if doc is None:
+            return []
+
+        def mine(row, any_uid: bool = False) -> bool:
+            uids, cents, days, _line = row
+            # una riga che dice di quale mail è non vale per un'altra uguale
+            return (any_uid or not uids or where[1] in uids) and doc.has_date(days) \
+                and any(doc.has_amount(c / 100) for c in cents)
+        found = [label for label, x in rows.items() if any(map(mine, x))]
+        if not found:
+            # la sua riga c'era già: OllaDesk non l'ha aggiunta una seconda volta
+            again = [line.split(" ≈ ")[0].replace(" | ", "\t") for line in self.refused]
+            if any(mine(r, True) for x in again for r in mail_jobs.Sheet(x).rows):
+                found = [label for label, x in rows.items() if any(mine(r, True) for r in x)]
+        return found
 
     def _outcome(self, where: tuple[str, str], mail: dict, clean: bool) -> tuple[str, str, list, list]:
         """(stato o "", motivo, file, fogli) di una mail vista."""
@@ -254,6 +279,10 @@ class Ledger:
             ok = item["state"] == DONE and (bool(sheets) or no_row or (clean and not wants_rows))
             return DONE if ok else "", "", saved, sheets
         need = mail_jobs.documents(mail)
+        if mail_jobs.MESSAGE in files:
+            # ricevuta nel testo e condizioni allegate in HTML (Google Play): il
+            # modello ha salvato la mail in PDF, le condizioni non servono
+            need = [n for n in need if not n.lower().endswith((".html", ".htm"))]
         files_ok = all(n in files for n in need) or not (self.wants_files or self._files)
         if not need and (where in self._pdf
                          or any(mail_jobs.MESSAGE in f for f in self._files.values())):
@@ -261,7 +290,8 @@ class Ledger:
             # finita, anche se la riga c'è (salvataggio fallito, 2026-12-31)
             files_ok = bool(files)
         rows_ok = bool(sheets) or (clean and not wants_rows)
-        acted = where in self._drafts or where in self._events
+        # anche in un'esecuzione prima, rimasta a metà: qui non si rifà
+        acted = self.has_draft(where) or where in self._events or bool(self._before(where).get("events"))
         ok = files_ok and rows_ok and bool(files or sheets or (acted and clean))
         return DONE if ok else "", "", list(files.values()), sheets
 
@@ -288,8 +318,10 @@ class Ledger:
                 "state": state, "box": self.box, "saved": files, "sheets": sheets, "run": self.run,
                 "date": time.strftime("%Y-%m-%d"), "at": {where[0]: [mail["validity"], where[1]]}
                 if mail["validity"] else {}, **({"why": why} if why else {}), **acts}
-        if self._mails:
-            _save(self.task_id, self._mails)
-        out = {"known": len(self.hidden), "known_skipped": sum(
+        try:
+            saved = not self._mails or _save(self.task_id, self._mails)
+        except OSError:
+            saved = False
+        out = {"unsaved": int(not saved), "known": len(self.hidden), "known_skipped": sum(
             self._mails[k]["state"] == SKIPPED for k in self.hidden if k in self._mails)}
         return {k: n for k, n in out.items() if n}

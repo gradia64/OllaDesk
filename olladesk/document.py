@@ -32,8 +32,12 @@ from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPageLayout, 
                            QPainter, QPdfWriter, QTextCharFormat, QTextCursor, QTextDocument,
                            QTextFormat, QTextImageFormat, QTextLayout, QTextListFormat)
 
+from .i18n import _
+
 EXTS = (".pdf", ".odt", ".docx")
+
 MAX_CHARS = 200_000          # Markdown accettato per un documento
+MAX_MAIL = 2_000_000         # testo di una mail in PDF: due secondi
 MAX_PREVIEW_LINES = 400      # righe del Markdown mostrate nella conferma
 
 # caratteri che l'XML 1.0 non ammette (tranne tab, a capo e ritorno)
@@ -213,9 +217,15 @@ def mail_pdf(subject: str, lines: list[str], text: str, note: str, mark: str) ->
     cur = QTextCursor(doc)
     cur.insertText(subject + "\n", title)
     cur.insertText("\n".join(lines) + "\n", plain)
-    cur.insertText(note + "\n\n", small)
-    cut = len(text) > MAX_CHARS
-    cur.insertText(text[:MAX_CHARS] + ("\n[…]" if cut else ""), plain)
+    cur.insertText(note + "\n", small)
+    # «[…]» in fondo: la casella ha già accorciato il testo
+    cut = len(text) > MAX_MAIL or text.endswith("[…]")
+    if cut:
+        small.setForeground(QColor("#b00020"))
+        cur.insertText(_("Attenzione: questa mail è troppo lunga e qui manca la fine. L'originale è nella "
+                         "casella.") + "\n", small)
+    cur.insertText("\n", small)
+    cur.insertText(text[:MAX_MAIL] + ("\n[…]" if len(text) > MAX_MAIL else ""), plain)
     data = build_pdf(doc)
     # prima di «startxref»: le posizioni degli oggetti non cambiano
     head, key, tail = data.rpartition(b"startxref")

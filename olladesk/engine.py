@@ -739,6 +739,7 @@ class ChatEngine(QObject):
                     if ledger is not None:
                         ledger.saw(folder, uid, text)
                 box.saw = saw
+                rules.rows.mail = True       # anche prima che il modello apra una mail
                 rules.rows.saw_prompt(run.get("prompt") or "")
                 extra = [dataclasses.replace(t, run=rules.rows.reading(t.run))
                          if t.name == "read_file" else t for t in extra]
@@ -1136,6 +1137,8 @@ class ChatEngine(QObject):
         for on, module in ((mail, mail_account), (calendar, calendar_account)):
             if on and (note := module.remote_ollama_note(host)):
                 warnings.append(note.removeprefix("⚠").strip())
+        if atts and s["tools"] != "off" and (note := mail_account.remote_files_note(host)):
+            warnings.append(note.removeprefix("⚠").strip())
         model, known = s["model"], self.chat_model_names()
         if model and known and model not in known:      # senza elenco non si sa
             warnings.append(_("il modello {model} non è installato").format(model=model))
@@ -1494,7 +1497,7 @@ class ChatEngine(QObject):
         written = {op.get("label") for op in journal.ops
                    if op["kind"] == "write" and op.get("copy") is None}
         touched = {op.get("label") for op in journal.ops if op["kind"] == "write"}
-        failed = journal.undo(self._undo_roots(chat))        # svuota `ops`
+        failed = journal.undo(self._undo_roots(chat))        # `ops` tiene solo ciò che resta
         mail_jobs.undone(chat["messages"], written - {None, "", *failed}, touched)
         for rnd in msg.get("tool_rounds") or []:
             for c in rnd.get("calls") or []:
@@ -1504,7 +1507,8 @@ class ChatEngine(QObject):
         if ran and chat.get("task"):
             # le mail di quell'esecuzione tornano da trattare
             task_mails.undone(chat["task"], ran.get("planned"), touched - {None, "", *failed})
-        msg.pop("undo", None)
+        if not journal.ops:                  # se no si può riprovare con ciò che resta
+            msg.pop("undo", None)
         self._persist(chat)
         self.answer_undone.emit(chat_id, index)
         return {"failed": failed, "in_trash": list(journal.in_trash)}
@@ -2128,6 +2132,9 @@ class ChatEngine(QObject):
             return
         if self._resume_job():
             return
+        if self._run is not None and self._mail_box is not None and self._mail_box.job is not None \
+                and self._mail_box.job.unfinished:
+            self._run.setdefault("cut", "mails")        # il periodo si riprende da capo
         if held:
             note = "⚠ " + _(
                 'Il modello ha provato a chiamare uno strumento non disponibile invece di '

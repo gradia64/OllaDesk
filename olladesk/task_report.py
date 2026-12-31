@@ -55,7 +55,17 @@ def counts(answer: dict) -> dict[str, int]:
                 if c["name"] == "read_file" and isinstance(args, dict):
                     args = args.get("path")       # lo stesso file a pezzi conta una volta
                 seen[kind].add(json.dumps(args, sort_keys=True, default=str))
-    return {k: len(v) for k, v in seen.items() if v}
+    # la stessa mail con e senza il nome della cartella conta una volta
+    folders: dict[str, set] = {}
+    for x in seen["mail"]:
+        args = json.loads(x)
+        uid = str(args.get("uid") or "").strip() if isinstance(args, dict) else x
+        folders.setdefault(uid, set()).add(
+            str(args.get("folder") or "").strip().casefold() if isinstance(args, dict) else "")
+    out = {k: len(v) for k, v in seen.items() if v}
+    if folders:
+        out["mail"] = sum(max(1, len(f - {""})) for f in folders.values())
+    return out
 
 
 def written(result: dict) -> dict[str, int]:
@@ -63,7 +73,8 @@ def written(result: dict) -> dict[str, int]:
     out = {**{k: wrote.get(k, 0) for k in ("moved", "drafts", "events")}, "written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments", "messages")),
            "held": sum((result.get("held") or {}).values()), "doubles": result.get("doubles") or 0,
            "unsure": result.get("unsure") or 0, "paid": result.get("paid") or 0,
-           "pay_doubts": result.get("pay_doubts") or 0, "known": result.get("known") or 0}
+           "pay_doubts": result.get("pay_doubts") or 0, "known": result.get("known") or 0,
+           "formulas": result.get("formulas") or 0}
     return {k: n for k, n in out.items() if n}
 
 
@@ -80,9 +91,14 @@ def head(task: dict, result: dict, numbers: dict[str, int], now: float) -> str:
               "moved": _("Spostati o rinominati: {n}"), "drafts": _("Bozze preparate: {n}"),
               "events": _("Eventi aggiunti: {n}"),
               "paid": _("Pagamenti di una fattura: {n}"),
-              "pay_doubts": _("Pagamenti da controllare: {n}"), "known": _("Mail già trattate: {n}")}
+              "pay_doubts": _("Pagamenti da controllare: {n}"), "known": _("Mail già trattate: {n}"),
+              "formulas": _("Formule salvate come testo: {n}")}
     if numbers:
         lines.append(" · ".join(labels[k].format(n=n) for k, n in numbers.items()))
+    if result.get("gap"):
+        lines.append(task_text.gap(result))
+    if result.get("unsaved"):
+        lines.append(task_text.unsaved())
     if result.get("missing"):
         lines.append(_("Cartelle o file non trovati: {n}").format(n=len(result["missing"])))
     if result.get("errors") or result.get("blocked"):
@@ -103,7 +119,8 @@ def request(task: dict, answer: str, numbers: dict[str, int], options: dict) -> 
              "events": "events added to the calendar",
              "paid": "PayPal payments of an invoice already in the sheet",
              "pay_doubts": "PayPal payments to be checked by the user",
-             "known": "messages left out because an earlier run already handled them"}
+             "known": "messages left out because an earlier run already handled them",
+             "formulas": "cells whose formula would open links or the network, saved as plain text"}
     facts = ", ".join(f"{names.get(k, k + ' read')}: {n}" for k, n in numbers.items()) or "none"
     return {
         "model": task["model"], "stream": True, "think": False,
@@ -157,7 +174,9 @@ class TaskReporter(QObject):
             self._send(job, "")
             return
         from .widgets.model_params import options_for_model
-        w = ChatWorker(self._engine.host, request(t, answer, numbers, options_for_model(t["model"])))
+        # lo stesso server dell'attività, anche se intanto l'utente l'ha cambiato:
+        # la risposta può contenere la posta
+        w = ChatWorker(self._runner.host or self._engine.host, request(t, answer, numbers, options_for_model(t["model"])))
         timer = QTimer(self)
         timer.setSingleShot(True)
         job["open"] = True

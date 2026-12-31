@@ -61,6 +61,7 @@ class TaskRunner(QObject):
         # in coda: id → {"planned", "manual", "since", "not_before", "attempt", "refreshed"}
         self._queue: dict[str, dict] = {}
         self._current: dict | None = None
+        self.host = ""                          # server dell'ultima esecuzione
         stale = [t for t in self._tasks if t["result"].get("outcome") == "running"]
         for t in stale:
             t["result"] = {**t["result"], "outcome": "interrupted"}
@@ -236,6 +237,16 @@ class TaskRunner(QObject):
     def _result(self, entry: dict, **fields) -> dict:
         return {"planned": entry["planned"], "manual": entry["manual"], "retry": 0.0, **fields}
 
+    @staticmethod
+    def _mark(t: dict, planned: float, now: float) -> dict:
+        """Eseguita, o tentata. Finché non riesce una volta si ricorda da che
+        giorno partiva il primo tentativo."""
+        period = schedule.period_range(t, planned)
+        new = schedule.started(t, planned, now)
+        if period and not t["last_ok"] and not t["open_since"]:
+            new["open_since"] = period["since"]
+        return new
+
     def _refuse(self, t: dict, entry: dict, reason: str) -> None:
         """Non è partita: si riprova se il server non risponde o se il
         portachiavi è chiuso, come può succedere subito dopo l'accesso."""
@@ -246,8 +257,9 @@ class TaskRunner(QObject):
             new = {**t, "result": result}       # non segnata: non ha fatto niente
         else:
             del self._queue[t["id"]]
-            new = {**schedule.started(t, max(t["last"], entry["planned"])), "result": result}
-        self._replace(new)
+            new = {**self._mark(t, entry["planned"], now), "result": result}
+        if not self._replace(new):
+            result["unsaved"] = True
         self.finished.emit(t["id"], result)
 
     def _retry(self, task_id: str, entry: dict) -> bool:
@@ -267,10 +279,11 @@ class TaskRunner(QObject):
         if missing:
             result["missing"] = missing
         period = schedule.period_range(t, entry["planned"])
+        new = {**self._mark(t, entry["planned"], now), "chat": chat_id, "result": result}
         if period:
             result["period"] = period
-        new = {**schedule.started(t, max(t["last"], entry["planned"])),
-               "chat": chat_id, "result": result}
+            if gap := schedule.missed(t, entry["planned"], period):
+                result["gap"] = gap
         if not self._store([new if x is t else x for x in self._tasks]):
             # senza il segno sul disco si ripeterebbe a ogni avvio
             first = not entry.get("unsaved")
@@ -300,6 +313,7 @@ class TaskRunner(QObject):
             run["ledger"] = task_mails.Ledger(t["id"], entry["planned"], t["prompt"],
                                               writes=t["write"], hide=t["skip_done"])
         self._current["run"] = run
+        self.host = e.host                      # l'utente può cambiarlo mentre lavora
         sent = e.send(chat_id, t["prompt"], t["model"], attachments=atts, web=t["web"],
                       think=t["think"],
                       tools=("write" if t["write"] else "read") if atts else "off", mail=t["mail"],
@@ -357,6 +371,7 @@ class TaskRunner(QObject):
         t = self.task(cur["id"])
         ledger = cur["run"].get("ledger")
         if ledger is not None and rules is not None and t is not None:
+            ledger.refused = list(rules.doubles)
             result.update(ledger.commit(result["outcome"] == "done" and not result.get("cut")))
             if result.get("known"):
                 rules.extra.append(_("Mail già trattate in un'altra esecuzione, non riprese: {n}. Per "
@@ -377,7 +392,8 @@ class TaskRunner(QObject):
         # a metà non conta come riuscita: la prossima deve riprendere lo stesso periodo
         if result["outcome"] == "done" and not result.get("cut"):
             new["last_ok"] = result["started"]     # ciò che arriva mentre gira tocca alla prossima
-        self._replace(new)
+        if not self._replace(new):
+            result["unsaved"] = True
         self.finished.emit(t["id"], result)
         if note:        # dopo: chi ascolta l'esito legge l'ultima risposta della chat
             self.engine.add_note(cur["chat"], note)
@@ -388,8 +404,9 @@ class TaskRunner(QObject):
         if t is not None and t["result"] == result:
             self._replace({**t, "result": {**result, "telegram": code}})
 
-    def _replace(self, new: dict) -> None:
-        """Esito nuovo: in memoria vale anche se il disco non lo accetta."""
+    def _replace(self, new: dict) -> bool:
+        """Esito nuovo: in memoria vale anche se il disco non lo accetta (False)."""
         self._tasks = [new if t["id"] == new["id"] else t for t in self._tasks]
-        schedule.save(self._tasks)
+        saved = schedule.save(self._tasks)
         self.changed.emit()
+        return saved

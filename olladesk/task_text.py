@@ -55,10 +55,23 @@ def period_text(period: dict) -> str:
     return _("dal {since} al {last} compresi").format(since=period["since"], last=last.isoformat())
 
 
+def gap(result: dict) -> str:
+    """I giorni che nessuna esecuzione ha coperto (`schedule.missed`)."""
+    last = datetime.date.fromisoformat(result["period"]["since"]) - datetime.timedelta(days=1)
+    return "⚠ " + _("Giorni non coperti da nessuna esecuzione riuscita: dal {since} al {last}.").format(
+        since=result["gap"], last=last.isoformat())
+
+
+def unsaved() -> str:
+    return "⚠ " + _("L'esito non si è potuto salvare sul disco: controlla lo spazio libero. Le mail "
+                    "trattate potrebbero ripresentarsi.")
+
+
 def outcome(result: dict) -> str:
     """Esito in poche parole, "" se non è mai partita."""
     if result.get("outcome") == "done" and result.get("cut"):
         return "⚠ " + (_("finita a metà, limite di strumenti raggiunto") if result["cut"] == "rounds"
+                       else _("finita a metà, restano delle mail") if result["cut"] == "mails"
                        else _("finita a metà, contesto pieno"))
     return {
         "running": _("in corso…"),
@@ -133,6 +146,9 @@ def _writes(result: dict) -> list[str]:
         ("open", _("File non cambiati perché aperti in LibreOffice: {n}.")),
         ("values", _("File non scritti perché importi o date non sono nei testi letti: {n}.")),
         ("denied", _("Azioni non permesse in questa attività: {n}."))) if held.get(k)]
+    if result.get("formulas"):
+        lines.append(_("Formule che aprono link, rete o altri file, salvate come testo: {n}.").format(
+            n=result["formulas"]))
     if result.get("unsure"):
         lines.append(_("Righe da controllare, con importi o date non trovati nei testi letti: "
                        "{n}.").format(n=result["unsure"]))
@@ -160,6 +176,10 @@ def _more(result: dict, now: float) -> list[str]:
             lines.append(_("Nuovo tentativo: {when}.").format(when=moment(result["retry"], now)))
     if result.get("period"):
         lines.append(_("Periodo: {dates}.").format(dates=period_text(result["period"])))
+    if result.get("gap") and result.get("period"):
+        lines.append(gap(result))
+    if result.get("unsaved"):
+        lines.append(unsaved())
     lines += _writes(result)
     if result.get("known"):
         line = _("Mail già trattate, non riprese: {n}").format(n=result["known"])
@@ -177,6 +197,9 @@ def _more(result: dict, now: float) -> list[str]:
     if result.get("cut") == "rounds":
         lines.append(_("Il modello ha usato tutti i giri di strumenti prima di finire. Guarda nella "
                        "chat che cosa manca, oppure dividi la richiesta in più attività."))
+    elif result.get("cut") == "mails":
+        lines.append(_("Alcune mail non sono state finite: le riprende la prossima esecuzione, o "
+                       "«Esegui ora»."))
     elif result.get("cut"):
         lines.append(_("Il modello non aveva più spazio per lavorare. Prova con un periodo più corto, "
                        "senza ragionamento o con «num_ctx» più alto in Impostazioni → Parametri "

@@ -48,6 +48,8 @@ from email.errors import HeaderParseError
 from email.message import EmailMessage
 from email.utils import formatdate, getaddresses, make_msgid, parsedate_to_datetime
 
+from .i18n import _
+
 TIMEOUT = 30                  # secondi di silenzio del server, poi si rinuncia
 MAX_COMMAND_SECONDS = 120     # e in tutto per un comando: un server che manda un
                               # byte ogni tanto non farebbe mai scattare TIMEOUT
@@ -244,8 +246,20 @@ def _drop_blocks(s: str) -> str:
     return ("".join(out) + s[pos:]).replace("<!--", " ")
 
 
+CUT = "[…]"                  # in fondo a un testo di cui manca la fine
+_INLINE_DATA = re.compile(r"data:[\w/+.;=-]{0,100},[A-Za-z0-9+/=%_-]{100,}")
+
+
 def html_to_text(s: str) -> str:
-    s = _drop_blocks(s[:MAX_HTML])
+    # un logo dentro l'HTML può pesare più di tutto il testo
+    s = _INLINE_DATA.sub("", s)
+    if len(s) > MAX_HTML:
+        return _html_to_text(s[:MAX_HTML]) + "\n" + CUT
+    return _html_to_text(s)
+
+
+def _html_to_text(s: str) -> str:
+    s = _drop_blocks(s)
     s = re.sub(r"(?i)<br\s*/?>|</p\s*>|</div\s*>|</tr\s*>|</li\s*>|</h\d\s*>", "\n", s)
     # «[^<>]»: con tanti «<» mai chiusi la ricerca resta lineare
     s = re.sub(r"<[^<>]*>", " ", s)
@@ -293,12 +307,35 @@ def attachment_parts(msg) -> list[tuple[object, str]]:
     return out
 
 
+_PRICE = re.compile(r"(?<![\d.,])\d[\d.,'’\u00a0\u202f ]{0,14}[.,]\d{2}(?![\d.,]*\d)")
+MAX_ONLY_HTML = 40           # righe con un importo prese dall'HTML
+
+
+def _missing_prices(text: str, alt: str) -> str:
+    """Le righe dell'HTML con un importo che il testo semplice non ha."""
+    def prices(s: str) -> set[str]:
+        return {re.sub(r"\D", "", m) for m in _PRICE.findall(s)}
+    have, out, last = prices(text), [], ""
+    for line in alt.splitlines():
+        if prices(line) - have:
+            # il titolo di una cella può stare nella riga prima
+            if not re.search(r"[^\W\d_]{4}", line) and last and last not in out:
+                out.append(last)
+            out.append(line)
+            if len(out) >= MAX_ONLY_HTML:
+                break
+        last = line if line.strip() else last
+    return "\n".join(out)
+
+
 def body_text(msg) -> tuple[str, list[str]]:
     """Testo leggibile del messaggio e nomi degli allegati.
 
     Si preferisce il testo semplice; l'HTML convertito quando il testo è
     vuoto o molto più povero: molte mail commerciali hanno come parte di
-    testo solo «apri la versione HTML» (visto nel prototipo).
+    testo solo «apri la versione HTML» (visto nel prototipo). Se il testo è
+    lungo ma l'importo sta solo nell'HTML, le sue righe si aggiungono in fondo
+    (revisione della 0.12).
     """
     plain: list[str] = []
     rich: list[str] = []
@@ -319,6 +356,8 @@ def body_text(msg) -> tuple[str, list[str]]:
         alt = html_to_text("\n".join(rich))
         if len(text) < 200 and len(alt) > 2 * len(text):
             text = alt
+        elif extra := _missing_prices(text, alt):
+            text += "\n\n" + _("[Solo nella versione HTML della mail:]") + "\n" + extra
     return clean(text).strip(), attachments
 
 

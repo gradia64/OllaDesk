@@ -35,7 +35,8 @@ _RATES = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:comode\s+)?(?:rate|installments?
 # parole che non dicono chi è il fornitore
 _COMMON = frozenset("""paypal gmbh sarl shop store online italia italy europe europa group gruppo
 societa società servizi service services company limited with della delle degli para para from
-pagamento fattura ricevuta ordine invoice order payment""".split())
+pagamento fattura ricevuta ordine invoice order payment rata rate rates totale total importo
+amount pagato paid""".split())
 
 
 @dataclass(eq=False)
@@ -150,15 +151,22 @@ class Payments:
         return [m for m in self._mails.values() if cents and cents <= set(m.doc.amounts())
                 and (not p.days or m.doc.has_date(p.days))]
 
-    def _claim(self, p: Line, others: list[Line]) -> tuple[Line, bool] | None:
+    def _free(self, p: Line, rest: list[Line]) -> list[Receipt]:
+        """Le ricevute PayPal con importo e data di `p`, tolte quelle che hanno
+        già la loro riga «PayPal»: una ricevuta vale per una riga sola."""
+        ours = [m for m in self._hits(p) if m.paypal]
+        taken = sum(any(m in ours for m in self._hits(x)) for x in rest if NAME.search(x.who))
+        return ours[taken:]
+
+    def _claim(self, p: Line, others: list[Line], rest: list[Line] = ()) -> tuple[Line, bool] | None:
         """La riga può venire dalla ricevuta PayPal o dalla mail del negozio, e
         il modello ci ha scritto il nome del negozio (prova dell'utente del
         2026-12-31). Conta l'altra riga dello stesso acquisto: se `p` è quella
-        che somiglia di più al pagamento restituisce l'altra e se è sicuro,
-        cioè se le righe sono più delle mail del negozio."""
-        hits = self._hits(p)
-        shops = [m for m in hits if not m.paypal]
-        ours = " ".join(m.doc.text for m in hits if m.paypal)
+        che somiglia di più al pagamento restituisce l'altra e se è sicuro:
+        le righe sono più delle mail del negozio, e qualcosa le distingue. Una
+        mail può avere due fatture uguali: senza un indizio resta un dubbio."""
+        shops = [m for m in self._hits(p) if not m.paypal]
+        ours = " ".join(m.doc.text for m in self._free(p, rest or others))
         if not ours or not shops:
             return None
         twins = [x for x in others if x.amounts & p.amounts and not NAME.search(x.who)
@@ -171,23 +179,26 @@ class Payments:
         def score(x: Line) -> tuple:
             codes = set(re.findall(r"\d{6,}", x.text))
             pay, shop = {c for c in codes if c in ours}, {c for c in codes if c in theirs}
-            return (any(m.paypal for m in self._hits(x)), len(pay - shop) - len(shop - pay),
-                    len(pay), x.text)
-        if any(score(x) > score(p) for x in twins):
+            return (any(m.paypal for m in self._hits(x)), bool(NAME.search(x.text)),
+                    len(pay - shop) - len(shop - pay), len(pay))
+        mine, best = score(p), max(map(score, twins))
+        if best > mine:
             return None
-        return min(twins, key=lambda x: _distance(p, x)), len(twins) + 1 > len(shops)
+        return min(twins, key=lambda x: _distance(p, x)), mine > best and len(twins) + 1 > len(shops)
 
-    def receipt(self, p: Line, others: list[Line] = ()) -> Receipt | None | bool:
+    def receipt(self, p: Line, others: list[Line] = (), rest: list[Line] = ()) -> Receipt | None | bool:
         """La ricevuta PayPal da cui viene la riga; True se è un pagamento ma la
         mail non si è vista, None se non è un pagamento. `others`: le altre
-        righe, per quando la stessa cifra sta anche nella mail del negozio."""
+        righe, per quando la stessa cifra sta anche nella mail del negozio;
+        `rest`: anche quelle nuove non ancora guardate."""
         hits = self._hits(p)
         ours = [m for m in hits if m.paypal]
         if NAME.search(p.who):
             named = [m for m in ours if self._named(Line(m.subject, ""), p.text)]
             return (named or ours or [True])[0]
-        if ours and len(ours) < len(hits):
-            claim = self._claim(p, others)
+        ours = self._free(p, rest or others)
+        if ours and any(not m.paypal for m in hits):
+            claim = self._claim(p, others, rest)
             if claim is None or not claim[1]:
                 return None
         return ours[0] if ours else None
@@ -203,10 +214,10 @@ class Payments:
             return True
         return bool({w for w in re.findall(r"\d{6,}", line.text)} & {w for w in words if w.isdigit()})
 
-    def settle(self, p: Line, lines: list[Line]) -> Verdict | None:
+    def settle(self, p: Line, lines: list[Line], rest: list[Line] = ()) -> Verdict | None:
         """Che cosa fare della riga nuova `p`; None se non è un pagamento."""
-        got = self.receipt(p, lines)
-        if got is None and (claim := self._claim(p, lines)):
+        got = self.receipt(p, lines, rest)
+        if got is None and (claim := self._claim(p, lines, rest)):
             return Verdict("doubt", claim[0])
         if got is None or not p.amounts:
             return None
@@ -228,7 +239,10 @@ class Payments:
         shops = [x for x in lines if not NAME.search(x.who)]
         if mail:
             for x in lines:
-                if NAME.search(x.note) and x.amounts & (cents | wanted) and re.search(rf"\bUID {mail.where[1]}\b", x.note):
+                # il numero da solo non basta: un'altra cartella può avere lo stesso
+                if NAME.search(x.note) and x.amounts & (cents | wanted) and re.search(
+                        rf"\bUID {mail.where[1]}\b", x.note) and (
+                        not p.days or p.days & set(mail_jobs.dates_in(x.note))):
                     return Verdict("same", x, where=where)
         near = {id(x): d for x in lines if (d := _distance(p, x)) is not None}
         pool = [x for x in shops if x.amounts & wanted
@@ -251,11 +265,15 @@ class Payments:
         if done and not free:
             return Verdict("same", done[0], where=where)
         if total:
-            same = [x for x in lines if NAME.search(x.who) and x.amounts & wanted]
-            if same:
-                return Verdict("same", same[0], where=where)
+            # il totale del piano può essere già in una riga «PayPal»
+            same = [x for x in lines if NAME.search(x.who) and x.amounts & wanted
+                    and near.get(id(x), 999) <= RATES_WINDOW and _row_currency(wanted, x.text) == foreign]
+            if sure := [x for x in same if self._named(Line(p.text, p.text), x.text)]:
+                return Verdict("same", sure[0], where=where)
             extra = "; ".join(x for x in (extra, _("rata, il totale è {amount}").format(
                 amount=money(total, foreign))) if x)
+            if same:
+                return Verdict("doubt", same[0], extra, where)
         if free or pool:
             x = min(free or pool, key=lambda x: near[id(x)])
             return Verdict("doubt", x, extra, where)
@@ -263,9 +281,9 @@ class Payments:
                  and not NAME.search(x.note) and self._named(x, text)]
         return Verdict("price", other[0], extra, where) if other else Verdict("", note=extra, where=where)
 
-    def late(self, invoice: Line, lines: list[Line]) -> Verdict | None:
+    def late(self, invoice: Line, lines: list[Line], rest: list[Line] = ()) -> Verdict | None:
         """La fattura arriva dopo il suo pagamento: la riga «PayPal» da completare."""
-        if self.receipt(invoice, lines) is not None or not invoice.amounts or min(invoice.amounts) < 0:
+        if self.receipt(invoice, lines, rest) is not None or not invoice.amounts or min(invoice.amounts) < 0:
             return None
         if any(not NAME.search(x.who) and x.amounts & invoice.amounts and x.days & invoice.days
                for x in lines):

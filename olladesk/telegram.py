@@ -44,19 +44,28 @@ _CURRENCY = r"(?:[€$£¥]|\b(?:EUR|USD|GBP|CHF|JPY|euros?|dollar[ios]?|dollars
 _FILES = ("pdf|docx?|xlsx?|xlsm|pptx?|od[tsp]|csv|tsv|txt|md|rtf|eml|msg|ics|vcf|xml|p7m|p7s|json|html?|"
           "jpe?g|png|gif|webp|heic|tiff?|zip|rar|7z|tar|gz")
 
+# domini scritti senza «https://»
+_TLDS = ("com|org|net|info|biz|edu|gov|app|dev|cloud|shop|store|online|site|email|"
+         "it|eu|de|fr|es|uk|us|ch|at|be|nl|pt|pl|ie|se|dk|io|me|co|ai|tv")
+
 # nell'ordine: un indirizzo web contiene punti e numeri che le altre regole
 # spezzerebbero
 _RULES = [
+    _TOKEN_RE,
     re.compile(r"\b(?:https?://|www\.)\S+", re.I),
     re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
     # IBAN, anche a gruppi di quattro
     re.compile(r"\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){2,7}(?:[ \u00a0]?[A-Z0-9]{1,3})?\b"),
-    re.compile(r"\b[a-z]{2}\d{2}[a-z0-9]{11,30}\b"),
+    re.compile(r"\b[a-z]{2}[ \u00a0]?\d{2}(?:[ \u00a0]?[a-z0-9]){11,30}\b(?<=\d)", re.I),
     re.compile(r"\b[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]\b", re.I),     # codice fiscale
-    # percorsi e nomi di file
-    re.compile(r"\b[A-Za-z]:\\\S+"),
-    re.compile(r"(?<![\w/])~?/(?:[^\s/]+/)*[^\s/]+/?"),
-    re.compile(rf"[\w()\-.]+\.(?:{_FILES})\b", re.I),
+    # percorsi e nomi di file, anche con gli spazi: fra virgolette, fra due
+    # barre, o parole con la maiuscola e numeri prima dell'estensione
+    re.compile(r"\b[A-Za-z]:\\(?:[^\\\n]{1,80}\\)*\S*"),
+    re.compile(rf"[«\"“'‘`][^«»\"“”`\n]{{1,200}}\.(?:{_FILES})[»\"”'’`]", re.I),
+    re.compile(rf"(?<![\w/])~?/?[^\s/]+/(?:[^/\n]{{1,80}}/)*[^/\n]{{0,80}}?\.(?:{_FILES})\b", re.I),
+    re.compile(r"(?<![\w/])~?/(?:[^\s/][^/\n]{0,80}/)*[^\s/]+/?"),
+    re.compile(rf"(?:(?-i:\b[A-Z0-9][\w()\-]*)[ \u00a0])*(?<![\w()\-.])[\w()\-.]+\.(?:{_FILES})\b", re.I),
+    re.compile(rf"(?<![\w.-])(?:[a-z0-9][a-z0-9-]{{0,62}}\.){{1,6}}(?:(?:{_TLDS})\b(?:[/:?#]\S*)?|[a-z]{{2,}}/\S+)", re.I),
 ]
 _MONEY = re.compile(rf"(?P<date>{_DATE})|{_CURRENCY}\s?{_NUMBER}|{_NUMBER}\s?(?:k|mila|mln)?\s?{_CURRENCY}"
                     r"|(?<![\d.,/:\-])\d{1,3}(?:[.,'’ ]?\d{3})*[.,]\d{2}(?![.,/:\-]?\d)", re.I)

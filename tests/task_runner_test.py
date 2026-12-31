@@ -205,6 +205,18 @@ runner.update(tid, model="tolto")
 assert runner.run_now(tid) and idle()
 wait_until(lambda: last_result(tid)["outcome"] == "failed")
 assert last_result(tid)["reason"] == "model" and runner.task(tid)["last_ok"] == ok
+# mai riuscita: il giorno del primo tentativo resta il primo del periodo (revisione, B2)
+first = add("riassumi", mail=True, period={"kind": "last"}, model="tolto")
+assert runner.run_now(first)
+assert wait_until(lambda: last_result(first).get("outcome") == "failed")
+since = runner.task(first)["open_since"]
+clock[0] += 3 * DAY
+runner.update(first, model="finto")
+assert runner.run_now(first) and idle()
+assert since and last_result(first)["period"]["since"] == since, runner.task(first)
+clock[0] -= 3 * DAY
+runner.remove(first)
+windows.clear()
 runner.update(tid, model="finto")
 fake.script = [list(r) for r in SEARCH]
 assert runner.run_now(tid) and idle()
@@ -521,6 +533,23 @@ engine._ctx_seen.clear()
 engine._ctx_seen.update(ctx)
 assert runner.run_now(tid) and idle()
 assert "cut" not in last_result(tid) and runner.task(tid)["last_ok"] == clock[0], last_result(tid)
+# un lavoro sulle mail lasciato a metà non vale come riuscita (revisione della 0.12)
+from olladesk import mail_jobs  # noqa: E402
+
+ok = runner.task(tid)["last_ok"]
+clock[0] += HOUR
+unfinished, mail_jobs.MailJob.unfinished = mail_jobs.MailJob.unfinished, property(lambda _s: True)
+assert runner.run_now(tid) and idle()
+mail_jobs.MailJob.unfinished = unfinished
+r = last_result(tid)
+assert r["cut"] == "mails" and runner.task(tid)["last_ok"] == ok and "restano delle mail" in task_text.outcome(r), r
+# il disco non accetta l'esito finale: si dice (C1)
+saves, real_save = [], schedule.save
+schedule.save = lambda t: (saves.append(1), len(saves) == 1 and real_save(t))[1]
+assert runner.run_now(tid) and idle()
+schedule.save = real_save
+assert done[-1][1]["unsaved"] and "spazio libero" in task_text.details(done[-1][1], clock[0])
+assert runner.run_now(tid) and idle() and "unsaved" not in last_result(tid)
 # giri finiti: più che in chat, e l'esito non dice «riuscita»
 ok = runner.task(tid)["last_ok"]
 clock[0] += HOUR

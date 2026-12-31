@@ -282,6 +282,12 @@ class MailJob:
     def active(self) -> bool:
         return bool(self.items) and not self.over
 
+    @property
+    def unfinished(self) -> bool:
+        """Restano delle mail: da fare, o lasciate dopo troppi tentativi."""
+        return any(i["state"] == TODO or (i["state"] == FAILED and i["why"] == UNFINISHED)
+                   for i in list(self.items.values()))
+
     def add(self, folder: str, results: list[dict], *, task: str = "", save_to: str = "",
             subfolders: bool = False, extract: bool = False) -> int:
         """Aggiunge le mail nuove; restituisce quante."""

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
 
-from . import office
+from . import office, spreadsheet
 from .i18n import _
 from .spreadsheet import _BAD_XML_CHARS, MAX_CELL_CHARS, Money, SheetError, _num, col_name
 
@@ -70,8 +70,10 @@ def number(value) -> int | float | None:
         return None                   # «0012» è un codice
     m = re.fullmatch(r"(-?)([\d.,' \u00a0\u202f]*?)(?:[.,](\d+))?", text)
     whole, frac = m[2], m[3] or ""
-    if len(frac) == 3 and whole not in ("", "0"):
-        whole, frac = whole + frac, ""       # «1.284» sono migliaia
+    # «1.284» sono migliaia; in «1.234,567» i separatori sono due, e l'ultimo è dei decimali
+    point = text[-len(frac) - 1] if frac else ""
+    if len(frac) == 3 and whole not in ("", "0") and not re.search(rf"[^\d{re.escape(point)}]", whole):
+        whole, frac = whole + frac, ""
     digits = re.sub(r"\D", "", whole) or "0"
     return float(f"{m[1]}{digits}.{frac}") if frac else int(m[1] + digits)
 
@@ -188,6 +190,7 @@ class _Row:
     cells: dict[int, _Cell] = field(default_factory=dict)
     new: dict[int, object] = field(default_factory=dict)      # valori da scrivere
     styles: dict[int, str] = field(default_factory=dict)      # solo per le righe nuove
+    units: dict[int, str] = field(default_factory=dict)       # valute scritte dal modello
 
     def text(self, col: int) -> str:
         if col in self.new:
@@ -586,6 +589,7 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     out = Result(b"", name, "", rows_before=len(t.rows()), formulas=formulas)
     folders = t.folders(is_folder) if is_folder else []       # prima delle modifiche
     lines = []
+    t.choose_currency(add)
     for n, c in enumerate(change, 1):
         t.change(c, n)
         out.changed += 1
@@ -593,7 +597,7 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     added = [t.new_row(a, n) for n, a in enumerate(add, 1)]
     out.noted = _note_column(t.titles) is not None
     if payments is not None:
-        added = _settle(t, added, payments, known, name, out, lines)
+        added = _settle(t, added, payments, known, name, out, lines, add_doubles)
     wrong: dict[int, set] = {}
     if verify is not None:
         # un probabile doppione segue la sua strada: qui non si controlla
@@ -663,7 +667,7 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
 
 
 def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str, out: Result,
-            lines: list[str]) -> list[_Row]:
+            lines: list[str], add_doubles: bool = False) -> list[_Row]:
     """Toglie dalle righe nuove i pagamenti di una fattura che c'è, e li scrive
     nelle sue note; restituisce le altre, le fatture per prime."""
     keep = []
@@ -682,8 +686,9 @@ def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str
         others = [x for _r, x in have]
         again = t.double(row) is not None or any(x.amounts & line.amounts and x.days & line.days
                                                  for x in others)
-        pays = payments.settle(line, others)
-        late = payments.late(line, others) if pays is None else None
+        rest = [x for r, x in have + new if r is not row]
+        pays = payments.settle(line, others, rest)
+        late = payments.late(line, others, rest) if pays is None else None
         v = pays or late
         old = next((r for r, x in have if v is not None and x is v.line), None)
         if late is not None and late.kind == "paid" and t.complete(old, row, late.note):
@@ -714,14 +719,15 @@ def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str
         elif pays is not None and pays.note:
             t.mark(row, pays.note)
         keep.append(row)
-        if not again:                    # un doppione non può ricevere un pagamento
+        if not again or add_doubles:     # un doppione che resta fuori non riceve un pagamento
             have.append((row, t.line(row)))
     return keep
 
 
 def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payments) -> Result:
     """Come `_settle`, per i fogli scritti per intero (con l'intestazione): si
-    cambiano sul posto. Le righe che c'erano già non si toccano."""
+    cambiano sul posto. Le righe che c'erano già non si toccano, tranne il
+    pagamento di una fattura che arriva adesso."""
     out = Result(b"", "", "")
     for sh in sheets:
         titles = [str(x) for x in sh["rows"][0]] if sh["rows"] else []
@@ -729,14 +735,17 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
         who = _who_column(dict(enumerate(titles)))
         out.noted = out.noted and col is not None
         # togliere una riga sposterebbe le celle nominate dalle formule
-        fixed = any(isinstance(x, str) and x.startswith("=") for r in sh["rows"] for x in r)
+        fixed = any(spreadsheet._is_formula(x) for r in sh["rows"] for x in r)
 
         def line(row):
             cells = list(enumerate(zip(titles, row, strict=False)))
             money = {c: v for c, (h, x) in cells if amount_title(h) and (v := number(x)) is not None}
             days = {d for c, (h, x) in cells if not due_title(h) and c not in money for d in _days(x)}
             note = str(row[col]) if col is not None and col < len(row) else ""
-            return payments.line(str(row[who]) if who < len(row) else "", row, money.values(), days, note, row)
+            # la valuta può stare nel titolo della colonna
+            shown = [f"{x} {cur}" if c in money and (cur := currency(h)) and not currency(x) else x
+                     for c, (h, x) in cells]
+            return payments.line(str(row[who]) if who < len(row) else "", shown, money.values(), days, note, row)
 
         def mark(row, text):
             if col is not None:
@@ -747,11 +756,25 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
             return " | ".join(str(x) for x in row if x != "")[:200]
         rows = [(r, line(r)) for r in sh["rows"][1:]]
         rows = [(r, x) for r, x in rows if x.amounts and x.days]
-        gone = []
+        gone, doubted = [], []
+        had = [r for r, x in rows if known([c / 100 for c in x.amounts], [x.days])]
         for row, x in rows:
-            if known([c / 100 for c in x.amounts], [x.days]):
+            if any(row is r for r in had) or any(row is g for g in gone):
                 continue
-            v = payments.settle(x, [line(r) for r, _y in rows if r is not row and not any(r is g for g in gone)])
+            others = [line(r) for r, _y in rows if r is not row and not any(r is g for g in gone)]
+            v = payments.settle(x, others)
+            late = payments.late(x, others) if v is None else None
+            # il pagamento c'era già nel foglio, la fattura arriva adesso: come in `_settle`
+            if late is not None and late.line and any(late.line.source is r for r in had):
+                old = late.line.source
+                if late.kind == "paid" and not fixed:
+                    out.paid.append(f"{late.note}  →  {show(row)}")
+                    mark(row, "; ".join(n for n in (late.line.note, late.note) if n))
+                    gone.append(old)
+                else:
+                    out.pay_doubts.append(f"{show(row)}  ≈  {show(old)}")
+                    mark(row, payments.doubt_note(late, show(old)))
+                continue
             if v is None or not v.line:
                 if v is not None and v.note:
                     mark(row, v.note)
@@ -764,7 +787,8 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
                 gone.append(row)
                 if v.where:
                     out.settled.append(v.where)
-            else:
+            elif not any(old is r for r in doubted):      # la coppia è già segnata
+                doubted.append(row)
                 out.pay_doubts.append(f"{show(row)}  ≈  {show(old)}")
                 mark(row, payments.doubt_note(v, show(old)))
         sh["rows"] = [r for r in sh["rows"] if not any(r is g for g in gone)]
@@ -808,6 +832,10 @@ def _unsure(summary: str, cells: list[tuple[str, str]]) -> str:
     return f"{summary}  →  " + ", ".join(f"{title}: {value}" for title, value in cells)
 
 
+def _shown(x) -> str:
+    return f"{x:.2f} {x.currency}" if isinstance(x, spreadsheet.Money) else str(x)
+
+
 def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
                  verify: Callable[[list[dict]], list[set]], note: bool) -> list[str]:
     """Come `verify` in `edit`, per i fogli scritti per intero (`spreadsheet.normalize`,
@@ -826,13 +854,13 @@ def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
             if amounts and dates and not known([v for _t, v in amounts.values()],
                                                [d for _t, d in dates.values()]):
                 rows.append((titles, row))
-                facts.append({"row": " | ".join(str(x) for x in row if x != "")[:200],
+                facts.append({"row": " | ".join(_shown(x) for x in row if x != "")[:200],
                               "key": _norm(row[0]), "amounts": amounts, "dates": dates, "only": None})
     out = []
     for (titles, row), f, bad in zip(rows, facts, verify(facts) if facts else [], strict=True):
         if not bad:
             continue
-        out.append(_unsure(f["row"], [(titles[c], str(row[c])) for c in sorted(bad)]))
+        out.append(_unsure(f["row"], [(titles[c], _shown(row[c])) for c in sorted(bad)]))
         if not note:
             for c in bad:
                 row[c] = ""
@@ -896,6 +924,26 @@ class _Table:
         cells = [c for r in rows if (c := r.cells.get(col)) and c.text]
         return bool(cells) and sum(c.kind == "n" and not self.s._is_date(c.style)
                                    for c in cells) * 2 > len(cells)
+
+    def choose_currency(self, add: list[dict]) -> None:
+        """Una colonna di soli numeri non dice la valuta: se nelle righe nuove ce
+        n'è più d'una vale la più usata, e le altre restano testo."""
+        for c in [c for c in self.numeric if not self.currency[c]]:
+            used = [cur for a in add if isinstance(a, dict) for k, v in a.items()
+                    if _norm(k) == _norm(self.titles[c]) and isinstance(v, str)
+                    and number(v) is not None and (cur := currency(v))]
+            if len(set(used)) > 1:
+                self.currency[c] = max(used, key=lambda x: (used.count(x), x == "€"))
+
+    def _unit(self, row: _Row, col: int) -> str:
+        """La valuta di un importo, se la cella mostra solo il numero."""
+        if col in row.new:
+            return "" if isinstance(row.new[col], str) else row.units.get(col) or self.currency.get(col, "")
+        cell = row.cells.get(col)
+        if cell is None or cell.kind != "n" or not cell.text:
+            return ""
+        n = int(cell.style) if cell.style.isdigit() else 0
+        return (self.currencies[n] if n < len(self.currencies) else "") or self.currency.get(col, "")
 
     def _currency(self, rows, col) -> str:
         """La valuta della colonna: dal titolo, o dal formato delle celle."""
@@ -964,6 +1012,9 @@ class _Table:
                 raise SheetError(f"the date '{v}' can be read in two ways: write it as YYYY-MM-DD.")
             return days.pop().isoformat()
         n = number(v) if col in self.numeric else None
+        if n is not None and _UNCLEAR.fullmatch(_CURRENCY.sub("", v).strip()):
+            raise SheetError(f"the amount '{v}' can be read in two ways, thousands or decimals: write it "
+                             "as a plain number, like 1284 or 1.28.")
         if n is not None and self.currency[col] and currency(v) not in ("", self.currency[col]):
             return v
         return v if n is None else n
@@ -1044,20 +1095,31 @@ class _Table:
         return _unsure(self.summary(row), [(self.titles[c], row.text(c)) for c in sorted(bad)])
 
     def new_row(self, a: dict, n: int) -> _Row:
-        values = {c: self._typed(c, v) for c, v in self.values(a, f"add {n}").items() if v != ""}
+        given = {c: v for c, v in self.values(a, f"add {n}").items() if v != ""}
+        values = {c: self._typed(c, v) for c, v in given.items()}
         if not values:
             raise SheetError(f"add {n}: the row is empty.")
-        return _Row(0, new=values)
+        row = _Row(0, new=values, units={
+            c: cur for c, v in given.items() if isinstance(v, str) and not isinstance(values[c], str)
+            and (cur := currency(v))})
+        for c, cur in row.units.items():
+            # il numero perde la valuta: se non sono euro lo si scrive nelle note
+            if cur != "€" and not self.currency.get(c) and cur not in self.summary(row):
+                self.mark(row, {"$": "USD", "£": "GBP"}.get(cur, cur))
+        return row
 
     def double(self, row: _Row) -> _Row | None:
         """Una riga con lo stesso importo e una data uguale, o uguale in tutto."""
-        amounts = {round(x * 100) for c in self.amounts if (x := row.number(c)) is not None}
+        def money(r: _Row) -> list[tuple[int, str]]:
+            return [(round(x * 100), currency(r.text(c)) or self._unit(r, c))
+                    for c in self.amounts if (x := r.number(c)) is not None]
+        amounts = money(row)
         days = {d for c in self.dates for d in _days(row.text(c))}
         for r in self.rows():
             if all(self._same(r, c, row.new.get(c, "")) for c in self.titles):
                 return r
-            if amounts & {round(x * 100) for c in self.amounts
-                          if (x := r.number(c)) is not None} \
+            # 25 € e 25 USD non sono lo stesso importo
+            if any(n == m and (not a or not b or a == b) for n, a in amounts for m, b in money(r)) \
                     and days & {d for c in self.dates for d in _days(r.text(c))}:
                 return r
         return None
@@ -1075,7 +1137,9 @@ class _Table:
         """La riga per `payments`."""
         f = self.facts(row)
         note = _note_column(self.titles)
-        return self.make_line(row.text(_who_column(self.titles)), [row.text(c) for c in self.titles],
+        return self.make_line(row.text(_who_column(self.titles)), [
+            f"{row.text(c)} {unit}" if c in f["amounts"] and (unit := self._unit(row, c)) else row.text(c)
+            for c in self.titles],
                              [v for _t, v in f["amounts"].values()],
                              {d for _t, x in f["dates"].values() for d in x},
                              row.text(note) if note is not None else "")

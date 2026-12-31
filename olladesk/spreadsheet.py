@@ -117,8 +117,54 @@ def _cell(value, sheet: str, row: int):
     return value
 
 
+class Literal(str):
+    """Un testo che comincia con «=» e resta testo."""
+
+
+# funzioni che aprono un link, usano la rete o altri file, o eseguono qualcosa
+_REACH = re.compile(
+    r"(?<![A-Z0-9_])(?:HYPERLINK|WEBSERVICE|FILTERXML|IMPORT(?:DATA|XML|HTML|FEED|RANGE)|IMAGE|DDE|RTD|"
+    r"CALL|REGISTER(?:\.ID)?|EXEC|INDIRECT|SQL\.REQUEST|STOCKHISTORY|CUBE[A-Z]+|PY)\s*\(", re.I)
+# altri programmi (cmd|'/c …'!A1), altri file ([libro.xlsx]Foglio!A1, 'file:///…'#$A.A1)
+_OUTSIDE = re.compile(r"\|[^!]*!|\[[^\]]*\]|[a-z][a-z0-9+.-]*:/|file:|\\\\|#\s*\$?['A-Z]", re.I)
+
+
+def reaches_out(formula: str) -> bool:
+    """La formula esce dal foglio: in un'attività può averla scritta chi ha
+    mandato la mail, e nessuno la guarda prima (revisione della 0.12)."""
+    bare = re.sub(r'"(?:[^"]|"")*"', '""', formula)
+    return bool(_REACH.search(bare) or _OUTSIDE.search(bare))
+
+
+def hold_formulas(sheets: list[dict]) -> list[str]:
+    """Le formule che escono dal foglio diventano testo; restituisce le celle."""
+    held = []
+    for sh in sheets:
+        for r, row in enumerate(sh["rows"], 1):
+            for c, v in enumerate(row):
+                if _is_formula(v) and reaches_out(v):
+                    row[c] = Literal(v)
+                    held.append(f"{sh['name']}!{col_name(c)}{r}")
+    return held
+
+
+def hold_csv(old: str, new: str) -> tuple[str, int]:
+    """Come `hold_formulas` per un `.csv`, che Excel legge allo stesso modo: un
+    apostrofo davanti. Le righe che c'erano già non si toccano."""
+    had, out, n = set(old.splitlines()), [], 0
+    for line in new.splitlines(keepends=True):
+        if line.rstrip("\r\n") not in had:
+            for m in reversed(list(re.finditer(r'(?:^|[;,\t])\s*"?(?=[=+@])', line))):
+                # nel CSV le virgolette dentro una cella sono doppie
+                cell = line[m.end():].replace('""', '"')
+                if reaches_out(cell):
+                    line, n = line[:m.end()] + "'" + line[m.end():], n + 1
+        out.append(line)
+    return "".join(out), n
+
+
 def _is_formula(v) -> bool:
-    return isinstance(v, str) and len(v) > 1 and v.startswith("=")
+    return isinstance(v, str) and len(v) > 1 and v.startswith("=") and not isinstance(v, Literal)
 
 
 def col_name(i: int) -> str:

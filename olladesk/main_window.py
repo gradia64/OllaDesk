@@ -721,7 +721,9 @@ class MainWindow(QMainWindow):
                                    warning)
 
     def _on_notification_clicked(self, task_id: str, token: str) -> None:
-        chat_id = self._notified.pop(task_id, "")
+        # una seconda notifica della stessa attività: la chat è la stessa
+        t = self.task_runner.task(task_id)
+        chat_id = self._notified.pop(task_id, "") or (t["chat"] if t is not None else "")
         desktop_notify.use_activation_token(token)
         self._show_task_result(task_id, chat_id)
 
