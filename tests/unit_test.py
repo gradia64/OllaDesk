@@ -12578,6 +12578,94 @@ def test_sheet_currency_and_source_readings():
     assert mail_jobs._cell_cents("1,250 €") == {125000, 125} and mail_jobs._cell_cents("59,31 €") == {5931}
 
 
+def test_foreign_expenses_and_totals():
+    """25 USD non sono 25 €: restano scritti, si cercano con la loro valuta e hanno un totale loro."""
+    from unittest import mock
+
+    from olladesk import file_tools, office, sheet_edit, spreadsheet, tools, write_tools
+    from olladesk.task_writes import TaskWrites
+    head, day = ["Data", "Fornitore", "Importo", "Note"], "2026-12-20"
+
+    def run(name, args, rows=(), mail=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "x.xlsx"
+            if rows:
+                f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": rows}]))
+            rules = TaskWrites(unsure="blank" if mail else "off")
+            if mail:
+                rules.rows.saw_mail("INBOX", "1", mail)
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", Path(tmp), True)], rules.ask, write_tools.WriteJournal(), task=rules))
+            out, err = tools.run_call(reg, {"name": name, "arguments": {"path": "doc/x.xlsx", **args}})
+            body = office.office_text(f, 9999)[0].splitlines()[2:] if f.exists() else []
+            return out, err, body, rules
+
+    def write(*rows, titles=head, **k):
+        return run("write_spreadsheet", {"sheets": [{"name": "A", "rows": [titles, *map(list, rows)]}]}, **k)
+
+    def add(rows, *new, **k):
+        return run("edit_spreadsheet", {"add": [dict(zip(head, r, strict=False)) for r in new]},
+                   rows=[head, *map(list, rows)], **k)
+    euro, plain = [day, "Uno", "10,50 €", ""], [day, "Uno", 10.5, ""]
+    # il numero con la valuta solo nelle note, come lo scrivono i modelli
+    for note in ("Valuta: USD", "importo in USD", "Totale 25,00 USD", "USD"):
+        for first in (euro, plain):
+            _o, err, body, rules = write(first, [day, "Due", 25, note])
+            assert not err and "\t25,00 USD\t" in body[1] and "\t10.5" in body[0], (note, body)
+        _o, err, body, _r = add([[day, "Uno", 10.5, ""]], [day, "Due", 25, note])
+        assert not err and any("\t25,00 USD\t" in r for r in body), (note, body)
+    # queste note non dicono la valuta dell'importo
+    for note in ("importo originale 25 USD", "25 USD, addebitati 23,10 €", "Valuta: EUR", ""):
+        body = write(euro, [day, "Due", 23.1, note])[2]
+        assert "\t23.1" in body[1], (note, body)
+    # una colonna di soli dollari resta di numeri
+    body = write([day, "Uno", "25,00 USD", ""], [day, "Due", "5,50 USD", ""])[2]
+    assert "\t25" in body[0] and "USD" not in "".join(body), body
+    # accanto a numeri senza valuta, i dollari restano fuori dalla somma
+    body = add([plain], [day, "Due", "25,00 USD", ""])[2]
+    assert any("\t25,00 USD" in r for r in body), body
+
+    # i totali: uno per valuta, senza righe di riepilogo
+    out, _e, _b, rules = write(euro, [day, "Due", "20,00 €", ""], [day, "Tre", "25,00 USD", ""],
+                               [day, "Quattro", "5,00 USD", ""], [day, "Cinque", "7,00 £", ""],
+                               ["", "Totale", "30,50 €", ""])
+    want = "Importo 30,50 € · 30,00 USD · 7,00 GBP"
+    assert want in out and "never convert" in out and rules.totals == {"doc/x.xlsx": want}, out
+    assert f"Totali di doc/x.xlsx, senza conversioni: {want}" in rules.note(), rules.note()
+    assert "30,50" not in str(rules.result())             # nelle notifiche nessuna cifra
+    rules = add([euro, [day, "Tre", "25,00 USD", ""]], [day, "Due", "5,00 €", ""], [day, "Sei", "1,00 USD", ""])[3]
+    assert rules.totals == {"doc/x.xlsx": "Importo 15,50 € · 26,00 USD"}, rules.totals
+    assert write(plain, [day, "Due", 2, ""])[3].totals == {"doc/x.xlsx": "Importo 12,50"}
+    assert write(plain, [day, "Due", "2,00 USD", ""])[3].totals == {
+        "doc/x.xlsx": "Importo 2,00 USD · 10,50 senza valuta"}
+    # con una colonna «Valuta» il numero resta, e il totale la guarda
+    _o, _e, body, rules = write([day, "Uno", 10, "EUR"], [day, "Due", 25, "USD"],
+                                titles=["Data", "Fornitore", "Importo", "Valuta"])
+    assert "\t25\tUSD" in body[1] and rules.totals == {"doc/x.xlsx": "Importo 10,00 € · 25,00 USD"}, rules.totals
+    assert not write([day, "Uno", "=2+3", ""], euro)[3].totals["doc/x.xlsx"]       # le formule le somma il foglio
+
+    # la mail dice dollari: 25 € non vale, 25 USD sì. E il contrario
+    for seen, good, bad in (("25,00 USD", "25,00 USD", "25,00 €"), ("$25.00", "25,00 USD", 25),
+                            ("25,00 €", "25,00 €", "25,00 USD")):
+        mail = f"Fattura Due del {day}, totale {seen}"
+        for old in (euro, plain):
+            assert not add([old], [day, "Due", good, ""], mail=mail)[1], (seen, good)
+            out, err, body, _r = add([old], [day, "Due", bad, ""], mail=mail)
+            assert err and "another currency" in out and len(body) == 1, (seen, bad, out)
+        assert not write([day, "Due", good, ""], mail=mail)[1], (seen, good)
+        assert write([day, "Due", bad, ""], mail=mail)[1], (seen, bad)
+    assert not add([euro], [day, "Due", "25,00 USD", ""], mail=f"Fattura del {day}, totale 25,00")[1]
+
+    # il paese del PC, per le colonne che non dicono la valuta
+    for loc, cur in (("it_IT.UTF-8", "€"), ("C.UTF-8", "€"), ("en_US.UTF-8", "$"), ("en_GB", "£"),
+                     ("de_CH.UTF-8", "CHF"), ("sv_SE.UTF-8", "?")):
+        with mock.patch.dict(os.environ, {"LC_ALL": loc}):
+            assert sheet_edit.home_currency() == cur, loc
+    with mock.patch.dict(os.environ, {"LC_ALL": "en_US.UTF-8"}):
+        body = add([plain], [day, "Due", "$25.00", ""], mail=f"Invoice {day}, total $25.00")[2]
+        assert any(r.endswith("\t25") or "\t25\t" in r for r in body), body
+
+
 def test_paypal_payments():
     """F8: il pagamento PayPal di una fattura va nelle sue note, non in un'altra riga."""
     import shutil
@@ -12765,8 +12853,8 @@ def test_paypal_payments():
             add(*new)
             assert len(rows()) == 2 and any("USD" in r for r in rows()) and "paid" not in rules.result(), rows()
         rules, pays, add = make()
-        add(("Delta", "2026-12-20", "", "25,00 USD"))          # da sola perderebbe la valuta
-        assert len(rows()) == 1 and "\t25\tUSD" in rows()[0], rows()
+        add(("Delta", "2026-12-20", "", "25,00 USD"))          # tra i numeri resta testo
+        assert len(rows()) == 1 and "\t25,00 USD" in rows()[0], rows()
         # B8: lo stesso numero di mail in un'altra cartella
         rules, pays, add = make(["Delta", "2026-12-20", "", 25, "PayPal, 2026-12-20, 25,00 €, UID 7"])
         mail(pays, "7", "2026-12-29", "Hai pagato 25,00 € a Zeta")

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime
 import io
+import os
 import re
 import zipfile
 import zlib
@@ -28,7 +29,7 @@ from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
 
 from . import office, spreadsheet
-from .i18n import _
+from .i18n import _, language
 from .spreadsheet import _BAD_XML_CHARS, MAX_CELL_CHARS, Money, SheetError, _num, col_name
 
 MAX_ADD = 200                       # righe nuove in una chiamata
@@ -90,6 +91,101 @@ def currency(text) -> str:
     return found.pop() if len(found) == 1 else ""
 
 
+CODES = {"€": "EUR", "$": "USD", "£": "GBP", "CHF": "CHF"}
+_DOLLARS = {"US", "CA", "AU", "NZ", "SG", "HK"}
+_EUROS = {"AD", "AT", "BE", "BG", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV",
+          "MC", "ME", "MT", "NL", "PT", "SI", "SK", "SM", "VA", "XK"}
+
+
+def home_currency() -> str:
+    """La valuta di una colonna che non la dice: quella del paese del PC, o un
+    segno che non è di nessuna («?») se non è tra quelle che si riconoscono."""
+    env = os.environ
+    m = re.match(r"[a-z]{2,3}_([A-Z]{2})", env.get("LC_ALL") or env.get("LC_MONETARY") or env.get("LANG") or "")
+    if m is None or m[1] in _EUROS:
+        return "€"
+    return "$" if m[1] in _DOLLARS else {"GB": "£", "CH": "CHF", "LI": "CHF"}.get(m[1], "?")
+
+
+def _stated(value, others, note: str = "") -> str:
+    """La valuta che per un numero dicono le altre celle: una colonna «Valuta»,
+    o le note («Valuta: USD»). «25 USD, addebitati 23,10 €» e «importo
+    originale 25 USD» accanto a 23,10 non la dicono."""
+    for x in others:
+        if isinstance(x, str) and (cur := _CODES.get(x.strip().casefold())):
+            return cur
+    cur = currency(note)
+    near = [a or b for a, b in re.findall(r"(\d[\d.,]*)\s?(?:[€$£]|(?:eur|euro|usd|gbp|chf)\b)|"
+                                          r"(?:[€$£]|\b(?:eur|euro|usd|gbp|chf))\s?(\d[\d.,]*)", note, re.I)]
+    if cur and all((n := number(x.rstrip(".,"))) is not None and _close(n, value) for x in near):
+        return cur
+    return ""
+
+
+def money_text(value: float, cur: str) -> str:
+    """«25,00 USD»: testo, così una somma in un'altra valuta non lo conta."""
+    text = f"{value:.2f}" if _close(round(value, 2), value) else f"{value:.4f}"
+    return (text if language() == "en" else text.replace(".", ",")) + " " + CODES[cur]
+
+
+def _totals(found: list[tuple[str, list, str]]) -> list[tuple[str, dict[str, float], int]]:
+    """I totali di ogni colonna divisi per valuta, mai convertiti, e quante
+    celle si leggono in due modi. `found`: titolo, letture della cella, valuta."""
+    out: dict[str, tuple[dict[str, float], list]] = {}
+    for title, values, cur in found:
+        sums, vague = out.setdefault(title, ({}, []))
+        if len(values) > 1:
+            vague.append(values)
+        else:
+            sums[cur] = sums.get(cur, 0) + values[0]
+    order = [home_currency(), *CODES, ""]
+    return [(t, dict(sorted(sums.items(), key=lambda x: order.index(x[0]))), len(vague))
+            for t, (sums, vague) in out.items()]
+
+
+def totals_text(totals: list) -> str:
+    """Per l'utente: «Importo 95,60 € · 25,00 USD»."""
+    def one(sums: dict, vague: int) -> str:
+        parts = []
+        for cur, v in sums.items():
+            text = money_text(v, cur or "€").rpartition(" ")[0]
+            # se nessuna cella dice la valuta basta il numero
+            unit = "€" if cur == "€" else CODES[cur] if cur else _("senza valuta") if len(sums) > 1 else ""
+            parts.append(f"{text} {unit}".strip())
+        if vague:
+            parts.append(_("importi da controllare: {n}").format(n=vague))
+        return " · ".join(parts)
+    return "; ".join(f"{t} {one(sums, vague)}" for t, sums, vague in totals)
+
+
+def sheet_totals(sheets: list[dict]) -> list:
+    """I totali dei fogli scritti per intero. Contano le righe con una data: le
+    altre sono totali e riepiloghi. Una colonna con formule non si somma."""
+    out = []
+    for sh in sheets:
+        titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
+        body, note = sh["rows"][1:], _note_column(dict(enumerate(titles)))
+        found = []
+        for c, title in enumerate(titles):
+            cells = [(r, r[c]) for r in body if c < len(r)]
+            if not amount_title(title) or any(spreadsheet._is_formula(x) for _r, x in cells):
+                continue
+            points = _points(x for _r, x in cells if isinstance(x, str))
+            for r, x in cells:
+                if (vs := _readings(x, points)) and any(
+                        _days(y) for h, y in zip(titles, r, strict=False) if not amount_title(h) and not due_title(h)):
+                    found.append((title, vs, _cell_currency(x, title, r, note)))
+        out += [(f"{sh['name']}, {t}" if len(sheets) > 1 else t, *x) for t, *x in _totals(found)]
+    return out
+
+
+def _cell_currency(x, title: str, row: list, note: int | None) -> str:
+    """La valuta di un importo in un foglio scritto per intero."""
+    said = str(row[note]) if note is not None and note < len(row) else ""
+    return getattr(x, "currency", "") or currency(x if isinstance(x, str) else "") or currency(title) \
+        or _stated(number(x), row, said)
+
+
 # «1.234»: migliaia o tre decimali?
 _UNCLEAR = re.compile(r"-?[1-9]\d{0,2}([.,])\d{3}")
 
@@ -127,12 +223,28 @@ def amounts_as_numbers(sheets: list[dict], then: Callable[[], None] | None = Non
     unclear = []
     for sh in sheets:
         titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
+        note = _note_column(dict(enumerate(titles)))
         for c, title in enumerate(titles):
+            bare_numbers = False
+            for r in sh["rows"][1:] if amount_title(title) else ():
+                if c >= len(r) or isinstance(r[c], str) or number(r[c]) is None:
+                    continue
+                # 25 con «Valuta: USD» nelle note: la somma lo contava come euro.
+                # Con una colonna «Valuta» il numero resta, la valuta è accanto
+                said = "" if any(isinstance(x, str) and x.strip().casefold() in _CODES
+                                for i, x in enumerate(r) if i != note) else \
+                    _stated(r[c], [], str(r[note]) if note is not None and note < len(r) else "")
+                if said and said != (currency(title) or home_currency()):
+                    r[c] = money_text(r[c], said)
+                else:
+                    bare_numbers = True
             cells = [(n, r[c].strip()) for n, r in enumerate(sh["rows"][1:], 2)
                      if c < len(r) and isinstance(r[c], str) and number(r[c]) is not None]
             cells = [(n, x, currency(x)) for n, x in cells if amount_title(title) or currency(x)]
             used = [cur for _n, _x, cur in cells if cur]
             main = currency(title) or (max(used, key=used.count) if used else "")
+            if not currency(title) and amount_title(title) and (bare_numbers or len(used) < len(cells)):
+                main = home_currency()       # accanto a numeri senza valuta gli altri restano testo
             bare = [(n, _CURRENCY.sub("", x).strip(), cur) for n, x, cur in cells if cur in ("", main)]
             points = _points(x for _n, x, _c in bare)
             for n, x, cur in bare:
@@ -470,6 +582,7 @@ class Result:
     pay_doubts: list[str] = field(default_factory=list)   # aggiunti e segnati: da controllare
     settled: list[tuple] = field(default_factory=list)    # le loro mail (payments.Receipt.where)
     noted: bool = True                                    # c'è la colonna delle note
+    totals: list = field(default_factory=list)            # del foglio com'è dopo (`_totals`)
 
 
 class _Book:
@@ -612,7 +725,6 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     out = Result(b"", name, "", rows_before=len(t.rows()), formulas=formulas)
     folders = t.folders(is_folder) if is_folder else []       # prima delle modifiche
     lines = []
-    t.choose_currency(add)
     for n, c in enumerate(change, 1):
         t.change(c, n)
         out.changed += 1
@@ -681,6 +793,7 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
             out.missing.append(value)
             lines.append("  ⚠ " + _("cartella che non esiste: «{name}»").format(name=value))
     out.rows_after = len(t.rows())
+    out.totals = t.totals()
     if not (out.added or out.changed):
         return out
     xml = s.build()
@@ -881,6 +994,7 @@ def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
         titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
         points = {c: _points(r[c] for r in sh["rows"][1:] if c < len(r) and isinstance(r[c], str))
                   for c, t in enumerate(titles) if amount_title(t)}
+        note_col = _note_column(dict(enumerate(titles)))
         for row in sh["rows"][1:]:
             cells = list(enumerate(zip(titles, row, strict=False)))
             read = {c: vs for c, (_t, x) in cells if c in points and (vs := _readings(x, points[c]))}
@@ -892,7 +1006,9 @@ def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
                 rows.append((titles, row))
                 facts.append({"row": " | ".join(_shown(x) for x in row if x != "")[:200],
                               "key": _norm(row[0]), "amounts": amounts, "dates": dates, "only": None,
-                              "vague": {c: vs for c, vs in read.items() if len(vs) > 1}})
+                              "vague": {c: vs for c, vs in read.items() if len(vs) > 1},
+                              "units": {c: _cell_currency(row[c], titles[c], row, note_col) or home_currency()
+                                        for c in read}})
     out = []
     for (titles, row), f, bad in zip(rows, facts, verify(facts) if facts else [], strict=True):
         if not bad:
@@ -963,34 +1079,35 @@ class _Table:
         return bool(cells) and sum(c.kind == "n" and not self.s._is_date(c.style)
                                    for c in cells) * 2 > len(cells)
 
-    def choose_currency(self, add: list[dict]) -> None:
-        """Una colonna di soli numeri non dice la valuta: se nelle righe nuove ce
-        n'è più d'una vale la più usata, e le altre restano testo."""
-        for c in [c for c in self.numeric if not self.currency[c]]:
-            used = [cur for a in add if isinstance(a, dict) for k, v in a.items()
-                    if _norm(k) == _norm(self.titles[c]) and isinstance(v, str)
-                    and number(v) is not None and (cur := currency(v))]
-            if len(set(used)) > 1:
-                self.currency[c] = max(used, key=lambda x: (used.count(x), x == "€"))
-
     def _unit(self, row: _Row, col: int) -> str:
         """La valuta di un importo, se la cella mostra solo il numero."""
         cell, own = row.cells.get(col), ""
         if isinstance(row.new[col], str) if col in row.new else cell is not None and cell.kind != "n":
-            return "" if currency(row.text(col)) else currency(self.titles.get(col, ""))
+            return "" if currency(row.text(col)) else currency(self.titles.get(col, "")) or self._said(row, col)
         if col in row.new:
             own = row.units.get(col, "")
         elif cell is None or not cell.text:
             return ""
         elif cell.style.isdigit() and int(cell.style) < len(self.currencies):
             own = self.currencies[int(cell.style)]
-        return own or self.currency.get(col, "") or self._noted_unit(row)
+        return own or self.currency.get(col, "") or self._said(row, col)
 
-    def _noted_unit(self, row: _Row) -> str:
-        """La valuta che `new_row` ha scritto nelle note, da sola."""
-        col = _note_column(self.titles)
-        parts = row.text(col).split(";") if col is not None else []
-        return next((currency(x) for x in parts if x.strip() in ("USD", "GBP", "CHF")), "")
+    def _said(self, row: _Row, col: int) -> str:
+        note = _note_column(self.titles)
+        return _stated(row.number(col) or 0, [row.text(c) for c in self.titles if c != col],
+                       row.text(note) if note is not None else "")
+
+    def totals(self) -> list:
+        """Come `sheet_totals`, per il foglio com'è adesso."""
+        found = []
+        for c, title in self.titles.items():
+            rows = [r for r in self.rows() if (v := r.number(c)) is not None and v == v]
+            if not amount_title(title) or any((x := r.cells.get(c)) is not None and x.formula for r in self.rows()):
+                continue
+            found += [(title, vs, self._currency_of(r, c)) for r in rows if (vs := self._read(r, c, r.number(c)))
+                      and any(_days(r.text(d)) for d in self.titles
+                              if d != c and not amount_title(self.titles[d]) and not due_title(self.titles[d]))]
+        return _totals(found)
 
     def _currency_of(self, row: _Row, col: int) -> str:
         return currency(row.text(col)) or self._unit(row, col)
@@ -1065,8 +1182,8 @@ class _Table:
         if n is not None and _UNCLEAR.fullmatch(_CURRENCY.sub("", v).strip()):
             raise SheetError(f"the amount '{v}' can be read in two ways, thousands or decimals: write it "
                              "as a plain number, like 1284 or 1.28.")
-        if n is not None and self.currency[col] and currency(v) not in ("", self.currency[col]):
-            return v
+        if n is not None and currency(v) not in ("", self.currency[col] or home_currency()):
+            return v                      # 25 USD non sono 25 €: la somma non li conta
         return v if n is None else n
 
     def _same(self, row: _Row, col: int, wanted, unit: str = "") -> bool:
@@ -1148,23 +1265,28 @@ class _Table:
                  if (c in self.dates or (c in self._empty and not due_title(self.titles[c])))
                  and (d := _days(row.text(c)))}
         return {"row": self.summary(row), "key": _norm(row.text(self.first)), "amounts": amounts,
-                "dates": dates, "only": only, "vague": {c: vs for c, vs in read.items() if len(vs) > 1}}
+                "dates": dates, "only": only, "vague": {c: vs for c, vs in read.items() if len(vs) > 1},
+                "units": {c: self._currency_of(row, c) or home_currency() for c in read}}
 
     def unsure(self, row: _Row, bad: set[int]) -> str:
         return _unsure(self.summary(row), [(self.titles[c], row.text(c)) for c in sorted(bad)])
 
     def new_row(self, a: dict, n: int) -> _Row:
         given = {c: v for c, v in self.values(a, f"add {n}").items() if v != ""}
-        values = {c: self._typed(c, v) for c, v in given.items()}
-        if not values:
+        if not given:
             raise SheetError(f"add {n}: the row is empty.")
+        note = _note_column(self.titles)
+        if not any(str(x).strip().casefold() in _CODES for c, x in given.items() if c != note):
+            for c, v in given.items():
+                # 25 con «Valuta: USD» nelle note, come in `amounts_as_numbers`
+                if isinstance(v, (int, float)) and amount_title(self.titles[c]) \
+                        and (cur := _stated(v, [], str(given.get(note, "")))) \
+                        and cur != (self.currency.get(c) or currency(self.titles[c]) or home_currency()):
+                    given[c] = money_text(v, cur)
+        values = {c: self._typed(c, v) for c, v in given.items()}
         row = _Row(0, new=values, units={
             c: cur for c, v in given.items() if isinstance(v, str) and not isinstance(values[c], str)
             and (cur := currency(v))})
-        for c, cur in row.units.items():
-            # il numero perde la valuta: se non sono euro lo si scrive nelle note
-            if cur != "€" and not self.currency.get(c) and cur not in self.summary(row):
-                self.mark(row, {"$": "USD", "£": "GBP"}.get(cur, cur))
         return row
 
     def double(self, row: _Row) -> _Row | None:

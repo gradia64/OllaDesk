@@ -1213,6 +1213,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 + "; ".join(rows) + ". Do not write them again: list them in the answer as to be "
                 "checked by the user.")
 
+    def tell_totals(totals: list, label: str) -> str:
+        """I totali del foglio per valuta: il cambio non si conosce."""
+        text = sheet_edit.totals_text(totals)
+        if task is not None:
+            task.totals[label] = text
+        return (f" Totals of the sheet, computed by OllaDesk, one per currency: {text}. Report them like this: "
+                "never convert or add different currencies.") if text else ""
+
     def tell_payments(r: sheet_edit.Result | None, label: str) -> str:
         """Annota i pagamenti PayPal sistemati; il testo per il modello."""
         if r is None or payments is None:
@@ -1282,6 +1290,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                           "replace" if old is not None else "create",
                           _diff(label, before, view), backup=True)
         note += tell_unsure(unsure) + tell_payments(settled, label)
+        if args.get("header") is not False:
+            note += tell_totals(sheet_edit.sheet_totals(sheets), label)
         if held:
             task.formulas += [f"{label}, {x}" for x in held]
             note += (f" These cells hold a formula that opens links, the network or other files, so they "
@@ -1422,6 +1432,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                           backup=True, rows_kept=True)
         tell_doubles()
         doubles += tell_unsure(r.unsure) + tell_payments(r, label)
+        doubles += tell_totals(r.totals, label)
         told.update(r.double_keys)
         formulas = (" The formulas were not extended to new rows: tell the user to check them."
                     if r.formulas and r.added else "")

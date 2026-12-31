@@ -160,6 +160,7 @@ class TaskWrites:
         self.rows = RowCheck(note=unsure == "note") if unsure != "off" else None
         self.formulas: list[str] = []                # celle salvate come testo (spreadsheet.hold_formulas)
         self.unsure: list[str] = []                  # righe con importi o date non trovati
+        self.totals: dict[str, str] = {}             # foglio → totali per valuta, com'è adesso
         self.extra: list[str] = []                   # altre righe per la nota nella chat
         self.refusals = 0                            # chiamate fermate, per il conto degli errori
 
@@ -328,6 +329,8 @@ class TaskWrites:
                     lines += [head, *("  " + d for d in rows[:MAX_NAMES])]
                     if len(rows) > MAX_NAMES:
                         lines.append("  " + _("e altri {n}").format(n=len(rows) - MAX_NAMES))
+            lines += [_("Totali di {name}, senza conversioni: {totals}").format(name=k, totals=v)
+                      for k, v in self.totals.items() if v]
             lines += self.extra
         return "ℹ " + _("Scritto da OllaDesk, non dal modello.") + "\n" + "\n".join(lines) \
             if lines else ""

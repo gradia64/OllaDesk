@@ -19,7 +19,7 @@ from __future__ import annotations
 import datetime
 import re
 
-from . import mail_jobs
+from . import mail_jobs, sheet_edit
 
 UNSURE = ("blank", "note", "off")
 MAX_ASKS = 3            # errori per foglio: poi si applica la scelta dell'utente
@@ -60,15 +60,17 @@ class _Doc:
             self._dates = mail_jobs.dates_in(self.text)
         return self._dates
 
-    def has_amount(self, value: float) -> bool:
+    def has_amount(self, value: float, unit: str = "") -> bool:
+        """`unit`: la valuta scritta nel foglio; se la mail ne dice un'altra non vale."""
         price = self.amounts().get(round(abs(value) * 100))
         # un «59» dentro un link non è un importo, se il documento ha dei prezzi
         # (prova dell'utente del 2026-12-31: la fattura era di 59,31 €)
         if price is None or (not price and any(self.amounts().values())):
             return False
         # una spesa si può segnare con il meno; un rimborso senza meno no
-        return mail_jobs.has_amount(f"{value:.2f}", self.text) or (
-            value < 0 and mail_jobs.has_amount(f"{-value:.2f}", self.text))
+        code = " " + sheet_edit.CODES[unit] if unit in sheet_edit.CODES else ""
+        return mail_jobs.has_amount(f"{value:.2f}{code}", self.text) or (
+            value < 0 and mail_jobs.has_amount(f"{-value:.2f}{code}", self.text))
 
     def has_date(self, days: set[datetime.date]) -> bool:
         return bool(days & set(self.dates()))
@@ -115,8 +117,8 @@ class RowCheck:
 
         Una riga è {"row": testo, "key": chi, "amounts": {colonna: (titolo,
         numero)}, "dates": {colonna: (titolo, date possibili)}, "only":
-        colonne cambiate o None, "vague": {colonna: i due numeri di «1,250 €»}},
-        che nessuna mail può confermare. `written`: i file scritti in questa esecuzione.
+        colonne cambiate o None, "vague": {colonna: i due numeri di «1,250 €»},
+        che nessuna mail può confermare, "units": {colonna: valuta}}. `written`: i file scritti in questa esecuzione.
         """
         if not self.mail:
             return [set() for _r in rows], ""
@@ -152,6 +154,7 @@ class RowCheck:
     @staticmethod
     def _wrong(r: dict, docs: list[_Doc]) -> set:
         amounts, dates, vague = r["amounts"], r["dates"], r.get("vague") or {}
+        units = r.get("units") or {}
         if len(dates) > 1:
             # «Registrata il»: accanto alla data del documento quella di oggi va bene
             today = datetime.date.today()
@@ -160,7 +163,7 @@ class RowCheck:
             return set()
 
         def missing(doc: _Doc) -> set:
-            return {c for c, (_t, v) in amounts.items() if c in vague or not doc.has_amount(v)} \
+            return {c for c, (_t, v) in amounts.items() if c in vague or not doc.has_amount(v, units.get(c, ""))} \
                 | {c for c, (_t, d) in dates.items() if not doc.has_date(d)}
         best = None
         for doc in docs:
@@ -186,6 +189,10 @@ class RowCheck:
         cells = [f"{t} {v:g}" if isinstance(v, int) else f"{t} {v:.2f}"
                  for c, (t, v) in r["amounts"].items() if c in bad and c not in vague]
         cells += [f"{t} {min(d).isoformat()}" for c, (t, d) in r["dates"].items() if c in bad]
+        # la cifra c'è, ma in dollari: «not found» da solo farebbe cercare un altro numero
+        other = [t for c, (t, v) in r["amounts"].items() if c in bad and c not in vague
+                 and any(d.has_amount(v) for d in docs)
+                 and not any(d.has_amount(v, (r.get("units") or {}).get(c, "")) for d in docs)]
         words = {w for w in re.findall(r"\w{4,}", r["key"])}
 
         def rank(doc: _Doc) -> int:
@@ -198,6 +205,9 @@ class RowCheck:
         for c, vs in vague.items():
             out += (f" {r['amounts'][c][0]} can be read in two ways, thousands or decimals: write it with "
                     f"two decimals, {' or '.join(f'{v:.2f}' for v in vs)}.")
+        if other:
+            out += (f" {', '.join(other)}: that number is there in another currency. Write the amount with the "
+                    "currency of the document, like '25.00 USD', and never convert it.")
         for d in near:
             prices = [f"{c / 100:.2f}" for c, price in d.amounts().items() if price][:MAX_SHOWN]
             days = [x.isoformat() for x in dict.fromkeys(d.dates())][:MAX_SHOWN]
