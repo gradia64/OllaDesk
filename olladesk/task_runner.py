@@ -61,7 +61,9 @@ class TaskRunner(QObject):
         # in coda: id → {"planned", "manual", "since", "not_before", "attempt", "refreshed"}
         self._queue: dict[str, dict] = {}
         self._current: dict | None = None
-        self.host = ""                          # server dell'ultima esecuzione
+        # l'attività e il server dell'ultima esecuzione, com'erano alla partenza
+        self.ran: dict = {}
+        self.host = ""
         stale = [t for t in self._tasks if t["result"].get("outcome") == "running"]
         for t in stale:
             t["result"] = {**t["result"], "outcome": "interrupted"}
@@ -313,7 +315,8 @@ class TaskRunner(QObject):
             run["ledger"] = task_mails.Ledger(t["id"], entry["planned"], t["prompt"],
                                               writes=t["write"], hide=t["skip_done"])
         self._current["run"] = run
-        self.host = e.host                      # l'utente può cambiarlo mentre lavora
+        # l'utente può cambiarli mentre lavora
+        self.ran, self.host = {**t, "paths": list(t["paths"])}, e.host
         sent = e.send(chat_id, t["prompt"], t["model"], attachments=atts, web=t["web"],
                       think=t["think"],
                       tools=("write" if t["write"] else "read") if atts else "off", mail=t["mail"],
@@ -371,7 +374,7 @@ class TaskRunner(QObject):
         t = self.task(cur["id"])
         ledger = cur["run"].get("ledger")
         if ledger is not None and rules is not None and t is not None:
-            ledger.refused = list(rules.doubles)
+            ledger.refused = list(rules.refused)
             result.update(ledger.commit(result["outcome"] == "done" and not result.get("cut")))
             if result.get("known"):
                 rules.extra.append(_("Mail già trattate in un'altra esecuzione, non riprese: {n}. Per "

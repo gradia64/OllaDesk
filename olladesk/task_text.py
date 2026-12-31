@@ -105,8 +105,10 @@ def details(result: dict, now: float) -> str:
     """Che cosa è successo nell'ultima esecuzione, una frase per riga."""
     if not result.get("outcome"):
         return _("Mai eseguita.")
-    return "\n".join([_("Ultima esecuzione: {when}").format(
-        when=moment(result.get("started") or 0, now)) + ", " + outcome_line(result), *_more(result, now)])
+    # senza l'inizio (file rovinato) niente data: sarebbe il 1970
+    at = moment(result["started"], now) + ", " if result.get("started") else ""
+    return "\n".join([_("Ultima esecuzione: {when}").format(when=at + outcome_line(result)),
+                      *_more(result, now)])
 
 
 def notification(result: dict, now: float) -> str:
@@ -121,7 +123,7 @@ def notification(result: dict, now: float) -> str:
 def outcome_line(result: dict) -> str:
     started, ended = result.get("started") or 0, result.get("ended") or 0
     head = outcome(result)
-    if result["outcome"] in ("done", "failed", "stopped") and ended - started >= 1:
+    if result["outcome"] in ("done", "failed", "stopped") and started and ended - started >= 1:
         secs = round(ended - started)
         head += " " + (_("in {n} secondi").format(n=secs) if secs < 90
                        else _("in {n} minuti").format(n=round(secs / 60)))

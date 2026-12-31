@@ -156,6 +156,7 @@ class TaskWrites:
         self.copies: list[str] = []
         self.stopped: dict[str, list[str]] = {}      # "rows", "unread", "open", "values", "denied"
         self.doubles: list[str] = []
+        self.refused: list[tuple[str, str]] = []     # foglio e riga non aggiunta, con i titoli
         self.rows = RowCheck(note=unsure == "note") if unsure != "off" else None
         self.formulas: list[str] = []                # celle salvate come testo (spreadsheet.hold_formulas)
         self.unsure: list[str] = []                  # righe con importi o date non trovati

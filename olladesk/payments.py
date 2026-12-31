@@ -49,6 +49,7 @@ class Line:
     days: set[datetime.date] = field(default_factory=set)
     note: str = ""
     source: object = None                     # la riga di chi chiama
+    vague: bool = False                       # «1,789»: in `amounts` ci sono le due letture
 
 
 @dataclass
@@ -113,9 +114,17 @@ class Payments:
     # -- per `sheet_edit`, che non può importare questo modulo
 
     @staticmethod
-    def line(who: str, cells, amounts, days: set, note: str = "", source: object = None) -> Line:
+    def line(who: str, cells, amounts, days: set, note: str = "", source: object = None,
+             vague: bool = False) -> Line:
         return Line(who, " | ".join(str(x) for x in cells if str(x).strip()),
-                    {round(v * 100) for v in amounts if v}, set(days), note, source)
+                    {round(v * 100) for v in amounts if v}, set(days), note, source, vague)
+
+    @staticmethod
+    def _sure(p: Line, v: Verdict | None) -> Verdict | None:
+        """Una cifra che si legge in due modi non basta per togliere una riga."""
+        if v is not None and v.line and v.kind in ("paid", "same") and (p.vague or v.line.vague):
+            return Verdict("doubt", v.line, where=v.where)
+        return v
 
     @staticmethod
     def names_itself(p: Line) -> bool:
@@ -148,7 +157,8 @@ class Payments:
     def _hits(self, p: Line) -> list[Receipt]:
         """Le mail che contengono importo e data della riga."""
         cents = {abs(c) for c in p.amounts}
-        return [m for m in self._mails.values() if cents and cents <= set(m.doc.amounts())
+        return [m for m in self._mails.values() if cents
+                and (cents & set(m.doc.amounts()) if p.vague else cents <= set(m.doc.amounts()))
                 and (not p.days or m.doc.has_date(p.days))]
 
     def _free(self, p: Line, rest: list[Line]) -> list[Receipt]:
@@ -216,6 +226,9 @@ class Payments:
 
     def settle(self, p: Line, lines: list[Line], rest: list[Line] = ()) -> Verdict | None:
         """Che cosa fare della riga nuova `p`; None se non è un pagamento."""
+        return self._sure(p, self._settle(p, lines, rest))
+
+    def _settle(self, p: Line, lines: list[Line], rest: list[Line]) -> Verdict | None:
         got = self.receipt(p, lines, rest)
         if got is None and (claim := self._claim(p, lines, rest)):
             return Verdict("doubt", claim[0])
@@ -242,7 +255,9 @@ class Payments:
                 # il numero da solo non basta: un'altra cartella può avere lo stesso
                 if NAME.search(x.note) and x.amounts & (cents | wanted) and re.search(
                         rf"\bUID {mail.where[1]}\b", x.note) and (
-                        not p.days or p.days & set(mail_jobs.dates_in(x.note))):
+                        not p.days or p.days & set(mail_jobs.dates_in(x.note))) and (
+                        # 25 USD non sono i 25 € scritti nella nota
+                        _currency(cents | wanted, x.note) == foreign):
                     return Verdict("same", x, where=where)
         near = {id(x): d for x in lines if (d := _distance(p, x)) is not None}
         pool = [x for x in shops if x.amounts & wanted
@@ -283,6 +298,9 @@ class Payments:
 
     def late(self, invoice: Line, lines: list[Line], rest: list[Line] = ()) -> Verdict | None:
         """La fattura arriva dopo il suo pagamento: la riga «PayPal» da completare."""
+        return self._sure(invoice, self._late(invoice, lines, rest))
+
+    def _late(self, invoice: Line, lines: list[Line], rest: list[Line]) -> Verdict | None:
         if self.receipt(invoice, lines, rest) is not None or not invoice.amounts or min(invoice.amounts) < 0:
             return None
         if any(not NAME.search(x.who) and x.amounts & invoice.amounts and x.days & invoice.days

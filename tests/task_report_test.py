@@ -241,8 +241,18 @@ fake.release.clear()
 tid = runner.add("Mattino", "lento", WHEN, model="finto", telegram=True)
 assert runner.run_now(tid) and wait_until(lambda: runner.task(tid)["result"].get("outcome") == "running")
 engine.set_settings({**settings, "host": other.host})
+# né la richiesta e il modello scritti intanto (seconda revisione, 5)
+FakeChat.payloads.clear()
+runner.update(tid, prompt="RICHIESTA-SUCCESSIVA", model="finto-due", name="Nuovo nome")
+Handler.seen.clear()
 fake.release.set()
 assert reported(tid) == "sent" and seen_hosts == [fake.host] and not other.payloads
+asked = FakeChat.payloads[-1]
+assert asked["model"] == "finto" and "lento" in asked["messages"][-1]["content"] \
+    and "SUCCESSIVA" not in asked["messages"][-1]["content"], asked
+assert Handler.seen[-1][2]["text"].startswith("Mattino\n"), Handler.seen[-1]
+FakeChat.payloads.clear()
+Handler.seen.clear()
 FakeChat.__init__ = real_init
 engine.set_settings(settings)
 engine.check_server()

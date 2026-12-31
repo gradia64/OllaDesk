@@ -162,6 +162,11 @@ class TaskReporter(QObject):
         if t is None or not t["telegram"] or result["outcome"] == "stopped" or result.get("retry"):
             return
         ran = result.get("reason") not in task_text.NOT_STARTED
+        old = self._runner.ran
+        if ran and old.get("id") == t["id"]:
+            # modificata mentre lavorava: la risposta è alla richiesta di prima
+            t = {**t, **{k: old[k] for k in ("name", "prompt", "model")},
+                 "paths": list(dict.fromkeys([*old["paths"], *t["paths"]]))}
         chat = self._engine.chat(t["chat"]) if ran and t["chat"] else None
         last = chat["messages"][-1] if chat and chat["messages"] else {}
         if last.get("role") != "assistant":

@@ -835,7 +835,7 @@ msgstr "Fuentes"
 
 #: olladesk/export.py:125
 #: olladesk/mail_tools.py:1082
-#: olladesk/write_tools.py:1586
+#: olladesk/write_tools.py:1590
 #, python-brace-format
 msgid "Data: {date}"
 msgstr "Fecha: {date}"
@@ -954,7 +954,7 @@ msgid "non riuscite: {n}"
 msgstr "fallidos: {n}"
 
 #: olladesk/mail_jobs.py:800
-#: olladesk/task_text.py:187
+#: olladesk/task_text.py:189
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr "omitidos: {n}"
@@ -1022,10 +1022,10 @@ msgid "saltata"
 msgstr "omitido"
 
 #: olladesk/mail_jobs.py:827
-#: olladesk/payments.py:128
-#: olladesk/sheet_edit.py:640
-#: olladesk/sheet_edit.py:611
-#: olladesk/sheet_edit.py:871
+#: olladesk/payments.py:137
+#: olladesk/sheet_edit.py:665
+#: olladesk/sheet_edit.py:634
+#: olladesk/sheet_edit.py:905
 msgid "da controllare"
 msgstr "por revisar"
 
@@ -1047,7 +1047,7 @@ msgid "non presente nel testo: {fields}"
 msgstr "no encontrado en el texto: {fields}"
 
 #: olladesk/mail_tools.py:1082
-#: olladesk/write_tools.py:1584
+#: olladesk/write_tools.py:1588
 #, python-brace-format
 msgid "Da: {sender}"
 msgstr "De: {sender}"
@@ -1098,7 +1098,7 @@ msgid "Cc: {cc}"
 msgstr "CC: {cc}"
 
 #: olladesk/mail_tools.py:653
-#: olladesk/write_tools.py:1585
+#: olladesk/write_tools.py:1589
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr "Asunto: {subject}"
@@ -1600,50 +1600,50 @@ msgstr "Modelo no encontrado en el servidor: descárgalo desde «Modelos» (Ctrl
 msgid "scaricamento interrotto: il server ha chiuso la connessione"
 msgstr "descarga interrumpida: el servidor cerró la conexión"
 
-#: olladesk/payments.py:126
+#: olladesk/payments.py:135
 #, python-brace-format
 msgid "importo diverso, stesso fornitore e data di: {row}"
 msgstr "importe distinto, mismo proveedor y fecha que: {row}"
 
-#: olladesk/payments.py:127
+#: olladesk/payments.py:136
 #, python-brace-format
 msgid "forse stesso acquisto di: {row}"
 msgstr "quizá la misma compra que: {row}"
 
-#: olladesk/payments.py:229
+#: olladesk/payments.py:242
 msgid "rimborso"
 msgstr "reembolso"
 
-#: olladesk/payments.py:273
+#: olladesk/payments.py:288
 #, python-brace-format
 msgid "rata, il totale è {amount}"
 msgstr "cuota, el total es {amount}"
 
-#: olladesk/sheet_edit.py:630
+#: olladesk/sheet_edit.py:653
 msgid "possibile doppione"
 msgstr "posible duplicado"
 
-#: olladesk/sheet_edit.py:634
+#: olladesk/sheet_edit.py:659
 #, python-brace-format
 msgid "non aggiunta, stessa data e stesso importo di: {row}"
 msgstr "no añadida, misma fecha y mismo importe que: {row}"
 
-#: olladesk/sheet_edit.py:652
+#: olladesk/sheet_edit.py:677
 #, python-brace-format
 msgid "stessa data e stesso importo di: {row}"
 msgstr "misma fecha y mismo importe que: {row}"
 
-#: olladesk/sheet_edit.py:657
+#: olladesk/sheet_edit.py:682
 #, python-brace-format
 msgid "cartella che non esiste: «{name}»"
 msgstr "carpeta que no existe: «{name}»"
 
-#: olladesk/sheet_edit.py:664
+#: olladesk/sheet_edit.py:689
 #, python-brace-format
 msgid "righe: {before} → {after}"
 msgstr "filas: {before} → {after}"
 
-#: olladesk/sheet_edit.py:707
+#: olladesk/sheet_edit.py:732
 #, python-brace-format
 msgid "pagamento segnato nelle note di: {row}"
 msgstr "pago anotado en las notas de: {row}"
@@ -1672,11 +1672,11 @@ msgstr "Carpetas o archivos no encontrados: {n}"
 msgid "Letture o ricerche non riuscite: {n}"
 msgstr "Lecturas o búsquedas fallidas: {n}"
 
-#: olladesk/task_report.py:211
+#: olladesk/task_report.py:216
 msgid "La risposta è in OllaDesk."
 msgstr "La respuesta está en OllaDesk."
 
-#: olladesk/task_report.py:227
+#: olladesk/task_report.py:232
 msgid "ℹ Mandato su Telegram:"
 msgstr "ℹ Enviado a Telegram:"
 
@@ -1754,12 +1754,12 @@ msgstr "Pagos por revisar: {n}"
 msgid "Formule salvate come testo: {n}"
 msgstr "Fórmulas guardadas como texto: {n}"
 
-#: olladesk/task_runner.py:299
+#: olladesk/task_runner.py:301
 #, python-brace-format
 msgid "Attività prevista per {when}, eseguita in ritardo."
 msgstr "Tarea prevista para {when}, ejecutada con retraso."
 
-#: olladesk/task_runner.py:377
+#: olladesk/task_runner.py:380
 #, python-brace-format
 msgid "Mail già trattate in un'altra esecuzione, non riprese: {n}. Per rifarle usa «Ricomincia da capo» in Attività."
 msgstr "Correos ya tratados en otra ejecución, omitidos: {n}. Para repetirlos usa «Empezar de cero» en Tareas."
@@ -1772,115 +1772,110 @@ msgstr "La tarea no se puede guardar en el disco, así que no se inició."
 msgid "Mai eseguita."
 msgstr "Nunca ejecutada."
 
-#: olladesk/task_text.py:108
+#: olladesk/task_text.py:110
 #, python-brace-format
 msgid "Ultima esecuzione: {when}"
 msgstr "Última ejecución: {when}"
 
-#: olladesk/task_text.py:126
+#: olladesk/task_text.py:128
 #, python-brace-format
 msgid "in {n} secondi"
 msgstr "en {n} segundos"
 
-#: olladesk/task_text.py:127
+#: olladesk/task_text.py:129
 #, python-brace-format
 msgid "in {n} minuti"
 msgstr "en {n} minutos"
 
-#: olladesk/task_text.py:135
+#: olladesk/task_text.py:137
 #, python-brace-format
 msgid "file cambiati: {n}"
 msgstr "archivos cambiados: {n}"
 
-#: olladesk/task_text.py:135
+#: olladesk/task_text.py:137
 #, python-brace-format
 msgid "file creati: {n}"
 msgstr "archivos creados: {n}"
 
-#: olladesk/task_text.py:136
+#: olladesk/task_text.py:138
 #, python-brace-format
 msgid "allegati salvati: {n}"
 msgstr "adjuntos guardados: {n}"
 
-#: olladesk/task_text.py:137
+#: olladesk/task_text.py:139
 #, python-brace-format
 msgid "cartelle create: {n}"
 msgstr "carpetas creadas: {n}"
 
-#: olladesk/task_text.py:137
+#: olladesk/task_text.py:139
 #, python-brace-format
 msgid "mail salvate in PDF: {n}"
 msgstr "correos guardados en PDF: {n}"
 
-#: olladesk/task_text.py:138
+#: olladesk/task_text.py:140
 #, python-brace-format
 msgid "bozze preparate: {n}"
 msgstr "borradores preparados: {n}"
 
-#: olladesk/task_text.py:138
+#: olladesk/task_text.py:140
 #, python-brace-format
 msgid "spostati o rinominati: {n}"
 msgstr "movidos o renombrados: {n}"
 
-#: olladesk/task_text.py:139
+#: olladesk/task_text.py:141
 #, python-brace-format
 msgid "eventi aggiunti: {n}"
 msgstr "eventos añadidos: {n}"
 
-#: olladesk/task_text.py:140
+#: olladesk/task_text.py:142
 #, python-brace-format
 msgid "copie fatte prima: {n}"
 msgstr "copias hechas antes: {n}"
 
-#: olladesk/task_text.py:142
+#: olladesk/task_text.py:144
 #, python-brace-format
 msgid "Scritto: {what}."
 msgstr "Escrito: {what}."
 
-#: olladesk/task_text.py:144
+#: olladesk/task_text.py:146
 #, python-brace-format
 msgid "File non cambiati perché sarebbero sparite delle righe: {n}."
 msgstr "Archivos no cambiados porque habrían desaparecido filas: {n}."
 
-#: olladesk/task_text.py:145
+#: olladesk/task_text.py:147
 #, python-brace-format
 msgid "File non cambiati perché il contenuto non si può confrontare: {n}."
 msgstr "Archivos no cambiados porque el contenido no se puede comparar: {n}."
 
-#: olladesk/task_text.py:146
+#: olladesk/task_text.py:148
 #, python-brace-format
 msgid "File non cambiati perché aperti in LibreOffice: {n}."
 msgstr "Archivos no cambiados porque están abiertos en LibreOffice: {n}."
 
-#: olladesk/task_text.py:147
+#: olladesk/task_text.py:149
 #, python-brace-format
 msgid "File non scritti perché importi o date non sono nei testi letti: {n}."
 msgstr "Archivos no escritos porque los importes o las fechas no están en los textos leídos: {n}."
 
-#: olladesk/task_text.py:148
+#: olladesk/task_text.py:150
 #, python-brace-format
 msgid "Azioni non permesse in questa attività: {n}."
 msgstr "Acciones no permitidas en esta tarea: {n}."
 
-#: olladesk/task_text.py:150
+#: olladesk/task_text.py:152
 #, python-brace-format
 msgid "Formule che aprono link, rete o altri file, salvate come testo: {n}."
 msgstr "Fórmulas que abren enlaces, la red u otros archivos, guardadas como texto: {n}."
 
-#: olladesk/task_text.py:153
+#: olladesk/task_text.py:155
 #, python-brace-format
 msgid "Righe da controllare, con importi o date non trovati nei testi letti: {n}."
 msgstr "Filas por revisar, con importes o fechas que no están en los textos leídos: {n}."
 
-#: olladesk/task_text.py:156
+#: olladesk/task_text.py:158
 #, python-brace-format
 msgid "Pagamenti PayPal di una fattura del foglio, non contati come altre spese: {n}."
 msgstr "Pagos de PayPal de una factura de la hoja, no contados como otros gastos: {n}."
-
-#: olladesk/task_text.py:159
-#, python-brace-format
-msgid "Pagamenti PayPal da controllare, aggiunti con una nota: {n}."
-msgstr "Pagos de PayPal por revisar, añadidos con una nota: {n}."
 
 #: olladesk/task_text.py:16
 msgid "giovedì"
@@ -1902,12 +1897,17 @@ msgstr "miércoles"
 msgid "venerdì"
 msgstr "viernes"
 
-#: olladesk/task_text.py:162
+#: olladesk/task_text.py:161
+#, python-brace-format
+msgid "Pagamenti PayPal da controllare, aggiunti con una nota: {n}."
+msgstr "Pagos de PayPal por revisar, añadidos con una nota: {n}."
+
+#: olladesk/task_text.py:164
 #, python-brace-format
 msgid "Righe probabilmente doppie, aggiunte con una nota: {n}."
 msgstr "Filas probablemente duplicadas, añadidas con una nota: {n}."
 
-#: olladesk/task_text.py:164
+#: olladesk/task_text.py:166
 #, python-brace-format
 msgid "Righe probabilmente doppie, non aggiunte: {n}."
 msgstr "Filas probablemente duplicadas, no añadidas: {n}."
@@ -1920,61 +1920,61 @@ msgstr "domingo"
 msgid "sabato"
 msgstr "sábado"
 
-#: olladesk/task_text.py:172
+#: olladesk/task_text.py:174
 msgid "OllaDesk si è chiusa prima della fine: non si ripete da sola."
 msgstr "OllaDesk se cerró antes del final: no se repite por sí sola."
 
-#: olladesk/task_text.py:174
+#: olladesk/task_text.py:176
 msgid "Errore non riconosciuto."
 msgstr "Error no reconocido."
 
-#: olladesk/task_text.py:176
+#: olladesk/task_text.py:178
 #, python-brace-format
 msgid "Nuovo tentativo: {when}."
 msgstr "Nuevo intento: {when}."
 
-#: olladesk/task_text.py:178
+#: olladesk/task_text.py:180
 #, python-brace-format
 msgid "Periodo: {dates}."
 msgstr "Periodo: {dates}."
 
-#: olladesk/task_text.py:185
+#: olladesk/task_text.py:187
 #, python-brace-format
 msgid "Mail già trattate, non riprese: {n}"
 msgstr "Correos ya tratados, omitidos: {n}"
 
-#: olladesk/task_text.py:190
+#: olladesk/task_text.py:192
 #, python-brace-format
 msgid "Non trovati: {names}."
 msgstr "No encontrados: {names}."
 
-#: olladesk/task_text.py:192
+#: olladesk/task_text.py:194
 #, python-brace-format
 msgid "Ricerche web fermate perché ripetevano testi letti: {n}."
 msgstr "Búsquedas web detenidas porque repetían textos leídos: {n}."
 
-#: olladesk/task_text.py:195
+#: olladesk/task_text.py:197
 #, python-brace-format
 msgid "Altre chiamate agli strumenti non riuscite: {n}. Le trovi nella chat."
 msgstr "Otras llamadas a herramientas fallidas: {n}. Las encuentras en el chat."
 
-#: olladesk/task_text.py:198
+#: olladesk/task_text.py:200
 msgid "Il modello ha usato tutti i giri di strumenti prima di finire. Guarda nella chat che cosa manca, oppure dividi la richiesta in più attività."
 msgstr "El modelo ha usado todas las rondas de herramientas antes de terminar. Mira en el chat qué falta, o divide la petición en varias tareas."
 
-#: olladesk/task_text.py:201
+#: olladesk/task_text.py:203
 msgid "Alcune mail non sono state finite: le riprende la prossima esecuzione, o «Esegui ora»."
 msgstr "Algunos correos no se terminaron: los retoma la próxima ejecución, o «Ejecutar ahora»."
 
-#: olladesk/task_text.py:204
+#: olladesk/task_text.py:206
 msgid "Il modello non aveva più spazio per lavorare. Prova con un periodo più corto, senza ragionamento o con «num_ctx» più alto in Impostazioni → Parametri modelli."
 msgstr "El modelo ya no tenía espacio para trabajar. Prueba con un periodo más corto, sin razonamiento o con un «num_ctx» más alto en Ajustes → Parámetros de modelos."
 
-#: olladesk/task_text.py:210
+#: olladesk/task_text.py:212
 msgid "Avviso mandato su Telegram."
 msgstr "Aviso enviado a Telegram."
 
-#: olladesk/task_text.py:212
+#: olladesk/task_text.py:214
 msgid "Avviso su Telegram non mandato."
 msgstr "Aviso de Telegram no enviado."
 
@@ -2112,147 +2112,147 @@ msgstr "Ya no se encuentra ninguna de las carpetas y archivos elegidos."
 msgid "Il modello ha finito senza scrivere una risposta."
 msgstr "El modelo terminó sin escribir una respuesta."
 
-#: olladesk/task_writes.py:280
-#: olladesk/task_writes.py:314
-#: olladesk/task_writes.py:321
-#: olladesk/task_writes.py:329
+#: olladesk/task_writes.py:281
+#: olladesk/task_writes.py:315
+#: olladesk/task_writes.py:322
+#: olladesk/task_writes.py:330
 #, python-brace-format
 msgid "e altri {n}"
 msgstr "y {n} más"
 
-#: olladesk/task_writes.py:284
+#: olladesk/task_writes.py:285
 #, python-brace-format
 msgid "File creati: {names}"
 msgstr "Archivos creados: {names}"
 
-#: olladesk/task_writes.py:285
+#: olladesk/task_writes.py:286
 #, python-brace-format
 msgid "File cambiati: {names}"
 msgstr "Archivos cambiados: {names}"
 
-#: olladesk/task_writes.py:286
+#: olladesk/task_writes.py:287
 #, python-brace-format
 msgid "Allegati salvati: {names}"
 msgstr "Adjuntos guardados: {names}"
 
-#: olladesk/task_writes.py:287
+#: olladesk/task_writes.py:288
 #, python-brace-format
 msgid "Mail salvate in PDF: {names}"
 msgstr "Correos guardados en PDF: {names}"
 
-#: olladesk/task_writes.py:288
+#: olladesk/task_writes.py:289
 #, python-brace-format
 msgid "Cartelle create: {names}"
 msgstr "Carpetas creadas: {names}"
 
-#: olladesk/task_writes.py:289
+#: olladesk/task_writes.py:290
 #, python-brace-format
 msgid "Spostati o rinominati: {names}"
 msgstr "Movidos o renombrados: {names}"
 
-#: olladesk/task_writes.py:290
+#: olladesk/task_writes.py:291
 #, python-brace-format
 msgid "Bozze preparate, non inviate: {names}"
 msgstr "Borradores preparados, no enviados: {names}"
 
-#: olladesk/task_writes.py:291
+#: olladesk/task_writes.py:292
 #, python-brace-format
 msgid "Eventi aggiunti al calendario: {names}"
 msgstr "Eventos añadidos al calendario: {names}"
 
-#: olladesk/task_writes.py:293
+#: olladesk/task_writes.py:294
 #, python-brace-format
 msgid "Destinatari di una bozza che nella mail non c'erano, controllali prima di inviare: {names}"
 msgstr "Destinatarios de un borrador que no estaban en el correo, compruébalos antes de enviar: {names}"
 
-#: olladesk/task_writes.py:296
+#: olladesk/task_writes.py:297
 #, python-brace-format
 msgid "Copie dei file com'erano: {names}"
 msgstr "Copias de los archivos como estaban: {names}"
 
-#: olladesk/task_writes.py:298
+#: olladesk/task_writes.py:299
 #, python-brace-format
 msgid "Non cambiati, sarebbero sparite delle righe: {names}"
 msgstr "No cambiados, habrían desaparecido filas: {names}"
 
-#: olladesk/task_writes.py:299
+#: olladesk/task_writes.py:300
 #, python-brace-format
 msgid "Non cambiati, il contenuto non si può confrontare: {names}"
 msgstr "No cambiados, el contenido no se puede comparar: {names}"
 
-#: olladesk/task_writes.py:300
+#: olladesk/task_writes.py:301
 #, python-brace-format
 msgid "Non cambiati, aperti in LibreOffice: {names}"
 msgstr "No cambiados, abiertos en LibreOffice: {names}"
 
-#: olladesk/task_writes.py:301
+#: olladesk/task_writes.py:302
 #, python-brace-format
 msgid "Non scritti, importi o date non trovati nei testi letti: {names}"
 msgstr "No escritos, importes o fechas que no están en los textos leídos: {names}"
 
-#: olladesk/task_writes.py:302
+#: olladesk/task_writes.py:303
 #, python-brace-format
 msgid "Azioni non permesse in questa attività: {names}"
 msgstr "Acciones no permitidas en esta tarea: {names}"
 
-#: olladesk/task_writes.py:305
+#: olladesk/task_writes.py:306
 #, python-brace-format
 msgid "Formule che aprono link, rete o altri file, salvate come testo: {names}"
 msgstr "Fórmulas que abren enlaces, la red u otros archivos, guardadas como texto: {names}"
 
-#: olladesk/task_writes.py:308
+#: olladesk/task_writes.py:309
 msgid "Da controllare, valori non trovati nei testi letti e scritti con una nota:"
 msgstr "Por revisar, valores que no están en los textos leídos, escritos con una nota:"
 
-#: olladesk/task_writes.py:310
+#: olladesk/task_writes.py:311
 msgid "Da controllare, valori non trovati nei testi letti e lasciati fuori:"
 msgstr "Por revisar, valores que no están en los textos leídos, omitidos:"
 
-#: olladesk/task_writes.py:316
+#: olladesk/task_writes.py:317
 msgid "Righe probabilmente doppie, aggiunte con una nota:"
 msgstr "Filas probablemente duplicadas, añadidas con una nota:"
 
-#: olladesk/task_writes.py:317
+#: olladesk/task_writes.py:318
 msgid "Righe probabilmente doppie, non aggiunte:"
 msgstr "Filas probablemente duplicadas, no añadidas:"
 
-#: olladesk/task_writes.py:322
+#: olladesk/task_writes.py:323
 msgid "Pagamenti PayPal di una fattura del foglio, non contati come altre spese:"
 msgstr "Pagos de PayPal de una factura de la hoja, no contados como otros gastos:"
 
-#: olladesk/task_writes.py:324
+#: olladesk/task_writes.py:325
 msgid "Pagamenti PayPal da controllare, aggiunti con una nota:"
 msgstr "Pagos de PayPal por revisar, añadidos con una nota:"
 
-#: olladesk/task_writes.py:331
+#: olladesk/task_writes.py:332
 msgid "Scritto da OllaDesk, non dal modello."
 msgstr "Escrito por OllaDesk, no por el modelo."
 
-#: olladesk/telegram.py:130
+#: olladesk/telegram.py:131
 msgid "Telegram non riconosce il token del bot: controllalo in Impostazioni → Telegram."
 msgstr "Telegram no reconoce el token del bot: revísalo en Ajustes → Telegram."
 
-#: olladesk/telegram.py:131
+#: olladesk/telegram.py:132
 msgid "Il bot non può scrivere a questa chat: controlla l'ID e, se la chat è con te, apri il bot su Telegram e premi «Avvia»."
 msgstr "El bot no puede escribir en este chat: revisa el ID y, si el chat es contigo, abre el bot en Telegram y pulsa «Iniciar»."
 
-#: olladesk/telegram.py:133
+#: olladesk/telegram.py:134
 msgid "Telegram ha ricevuto troppi messaggi dal bot: riprova più tardi."
 msgstr "Telegram ha recibido demasiados mensajes del bot: inténtalo más tarde."
 
-#: olladesk/telegram.py:134
+#: olladesk/telegram.py:135
 msgid "Telegram ha risposto con un errore: riprova più tardi."
 msgstr "Telegram ha respondido con un error: inténtalo más tarde."
 
-#: olladesk/telegram.py:135
+#: olladesk/telegram.py:136
 msgid "Telegram non si raggiunge: controlla la connessione."
 msgstr "No se puede conectar con Telegram: revisa la conexión."
 
-#: olladesk/telegram.py:136
+#: olladesk/telegram.py:137
 msgid "Il token del bot non si legge dal portachiavi."
 msgstr "El token del bot no se puede leer del llavero."
 
-#: olladesk/telegram.py:141
+#: olladesk/telegram.py:142
 msgid "Su Telegram escono il nome dell'attività, l'esito e un breve resoconto scritto dal modello. OllaDesk copre importi, indirizzi email, IBAN, numeri lunghi, link e nomi di file, ma non riconosce i nomi di persone e aziende. Le chat con i bot non sono cifrate end-to-end."
 msgstr "A Telegram salen el nombre de la tarea, el resultado y un breve informe escrito por el modelo. OllaDesk tapa importes, correos, IBAN, números largos, enlaces y nombres de archivo, pero no reconoce los nombres de personas y empresas. Los chats con bots no están cifrados de extremo a extremo."
 
@@ -5902,17 +5902,17 @@ msgstr "(antes OllaDesk guarda una copia en «{folder}»)"
 msgid "(il file esistente viene sostituito per intero)"
 msgstr "(el archivo existente se sustituye por completo)"
 
-#: olladesk/write_tools.py:1582
+#: olladesk/write_tools.py:1586
 #, python-brace-format
 msgid "Mail salvata in PDF ({size}), senza immagini"
 msgstr "Correo guardado en PDF ({size}), sin imágenes"
 
-#: olladesk/write_tools.py:1583
+#: olladesk/write_tools.py:1587
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr "Adjunto: {name} ({size})"
 
-#: olladesk/write_tools.py:1587
+#: olladesk/write_tools.py:1591
 #, python-brace-format
 msgid "⚠ C'è già una copia identica: {path}"
 msgstr "⚠ Ya existe una copia idéntica: {path}"

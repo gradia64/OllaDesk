@@ -130,7 +130,7 @@ class Ledger:
         self._events: dict[tuple[str, str], list[str]] = {}          # giorni di inizio
         self._sheets: dict[str, mail_jobs.Sheet] = {}      # scritti in questa esecuzione
         self._read: dict[str, list] = {}                   # soltanto letti: le loro righe
-        self.refused: list[str] = []        # righe non aggiunte perché doppie (TaskWrites.doubles)
+        self.refused: list[tuple[str, str]] = []     # righe doppie, non aggiunte (TaskWrites.refused)
 
     def _key(self, r: dict) -> str:
         who = [str(r.get("from") or "")]
@@ -252,18 +252,26 @@ class Ledger:
         if doc is None:
             return []
 
-        def mine(row, any_uid: bool = False) -> bool:
-            uids, cents, days, _line = row
-            # una riga che dice di quale mail è non vale per un'altra uguale
-            return (any_uid or not uids or where[1] in uids) and doc.has_date(days) \
-                and any(doc.has_amount(c / 100) for c in cents)
-        found = [label for label, x in rows.items() if any(map(mine, x))]
-        if not found:
-            # la sua riga c'era già: OllaDesk non l'ha aggiunta una seconda volta
-            again = [line.split(" ≈ ")[0].replace(" | ", "\t") for line in self.refused]
-            if any(mine(r, True) for x in again for r in mail_jobs.Sheet(x).rows):
-                found = [label for label, x in rows.items() if any(mine(r, True) for r in x)]
-        return found
+        found = [label for label, x in rows.items() if any(self._mine(where, r) for r in x)]
+        if found:
+            return found
+        # la sua riga c'era già: OllaDesk non l'ha aggiunta una seconda volta
+        again = [(label, r) for label, text in self.refused for r in mail_jobs.Sheet(text).rows
+                 if self._mine(where, r)]
+        named = [label for label, r in again if r[0]]
+        if again and not named:
+            # la riga non dice di quale mail è: vale se le mail uguali rimaste non sono di più
+            left = {self._key(m) for w, m in self._listed.items() if any(self._mine(w, r) for _x, r in again)
+                    and not any(self._mine(w, r) for x in rows.values() for r in x)}
+            named = [label for label, _r in again] if len(left) <= len(again) else []
+        return list(dict.fromkeys(named))
+
+    def _mine(self, where: tuple[str, str], row) -> bool:
+        """La riga ha importo e data di questa mail, e non dice di essere di un'altra."""
+        uids, cents, days, _line = row
+        doc = self._docs.get(where)
+        return doc is not None and (not uids or where[1] in uids) and doc.has_date(days) \
+            and any(doc.has_amount(c / 100) for c in cents)
 
     def _outcome(self, where: tuple[str, str], mail: dict, clean: bool) -> tuple[str, str, list, list]:
         """(stato o "", motivo, file, fogli) di una mail vista."""

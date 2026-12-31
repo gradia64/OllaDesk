@@ -1254,12 +1254,15 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             sheets = spreadsheet.normalize(raw_sheets)
             unsure, settled, unclear = [], None, []
             held = spreadsheet.hold_formulas(sheets) if task is not None else []
-            if payments is not None and args.get("header") is not False:
-                settled = sheet_edit.settle_sheets(
-                    sheets, task_writes.known_rows(existing_binary(real, label), ext), payments)
+
+            def settle() -> None:
+                nonlocal settled
+                if payments is not None:
+                    settled = sheet_edit.settle_sheets(
+                        sheets, task_writes.known_rows(existing_binary(real, label), ext), payments)
             if args.get("header") is not False:
-                # prima del controllo: «1,789 €» si cerca com'è scritto nella cella
-                unclear = sheet_edit.amounts_as_numbers(sheets)
+                # prima di tutto: «1,789 €» si confronta e si cerca com'è scritto nella cella
+                unclear = sheet_edit.amounts_as_numbers(sheets, settle)
             if task is not None and task.rows is not None and args.get("header") is not False:
                 unsure = sheet_edit.check_sheets(
                     sheets, task_writes.known_rows(existing_binary(real, label), ext),
@@ -1403,6 +1406,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 # l'elenco è per l'utente, non per il modello
                 rows = [d.replace(sheet_edit.SAME_AS, "  ≈  ") for d in (*r.doubles, *r.twins)]
                 task.doubles += [d for d in rows if d not in task.doubles]
+                task.refused += [x for text in r.refused if (x := (label, text)) not in task.refused]
         if not r.data:
             tell_doubles()
             doubles += tell_unsure(r.unsure) + tell_payments(r, label)

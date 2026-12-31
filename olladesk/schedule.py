@@ -315,12 +315,38 @@ def clean_task(raw: object) -> dict | None:
 
 
 def _clean_result(raw: object) -> dict:
-    """L'esito con gli istanti che sono numeri: uno scritto male manderebbe in
-    errore la finestra delle attività."""
+    """L'esito senza le parti scritte male, che manderebbero in errore la
+    finestra delle attività. Un campo che non si conosce resta."""
     if not isinstance(raw, dict) or not isinstance(raw.get("outcome", ""), str):
         return {}
-    return {k: v for k, v in raw.items() if k not in ("planned", "started", "ended", "retry")
-            or (type(v) in (int, float) and 0 <= v < 1e12)}
+
+    def count(v) -> bool:
+        return type(v) in (int, bool) and v >= 0
+
+    def instant(v) -> bool:
+        try:
+            return type(v) in (int, float) and v >= 0 and bool(datetime.datetime.fromtimestamp(v))
+        except (ValueError, OverflowError, OSError):
+            return False
+
+    def period(v) -> bool:
+        return isinstance(v, dict) and bool(_date(v.get("since"))) and (
+            v.get("before") == "" or bool(_date(v.get("before"))))
+    tests = {
+        **dict.fromkeys(("planned", "started", "ended", "retry"), instant),
+        **dict.fromkeys(("reason", "error", "notice", "telegram"), lambda v: isinstance(v, str)),
+        **dict.fromkeys(("known", "known_skipped", "doubles", "unsure", "paid", "pay_doubts", "formulas",
+                         "errors", "blocked", "unsaved"), count),
+        **dict.fromkeys(("wrote", "held"), lambda v: isinstance(v, dict) and all(map(count, v.values()))),
+        "missing": lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
+        "cut": lambda v: isinstance(v, (bool, str)),
+        "period": period,
+        "gap": lambda v: bool(_date(v)),
+    }
+    out = {k: v for k, v in raw.items() if k not in tests or tests[k](v)}
+    if "period" not in out:
+        out.pop("gap", None)            # i giorni scoperti finiscono dove comincia il periodo
+    return out
 
 
 def changed(task: dict, now: float, **fields) -> dict:

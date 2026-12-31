@@ -72,7 +72,9 @@ def number(value) -> int | float | None:
     whole, frac = m[2], m[3] or ""
     # «1.284» sono migliaia; in «1.234,567» i separatori sono due, e l'ultimo è dei decimali
     point = text[-len(frac) - 1] if frac else ""
-    if len(frac) == 3 and whole not in ("", "0") and not re.search(rf"[^\d{re.escape(point)}]", whole):
+    # e «1234,567» non è raggruppato: le migliaia hanno al più tre cifre davanti
+    if len(frac) == 3 and whole not in ("", "0") and not re.search(rf"[^\d{re.escape(point)}]", whole) \
+            and not re.fullmatch(r"\d{4,}", whole):
         whole, frac = whole + frac, ""
     digits = re.sub(r"\D", "", whole) or "0"
     return float(f"{m[1]}{digits}.{frac}") if frac else int(m[1] + digits)
@@ -92,7 +94,26 @@ def currency(text) -> str:
 _UNCLEAR = re.compile(r"-?[1-9]\d{0,2}([.,])\d{3}")
 
 
-def amounts_as_numbers(sheets: list[dict]) -> list[str]:
+def _points(texts) -> set[str]:
+    """Il separatore dei decimali, dagli importi della colonna che lo mostrano."""
+    return {m[1] for x in texts if (m := re.search(r"([.,])\d{1,2}$", _CURRENCY.sub("", str(x)).strip()))}
+
+
+def _readings(x, points: set[str]) -> list[int | float]:
+    """Il valore di una cella; due se «1,789 €» può essere migliaia o decimali
+    e le altre della colonna non lo dicono."""
+    v = number(x)
+    if v is None:
+        return []
+    text = _CURRENCY.sub("", x).strip() if isinstance(x, str) else ""
+    m = _UNCLEAR.fullmatch(text)
+    if m is None:
+        return [v]
+    small = float(text.replace(",", "."))
+    return [v, small] if len(points) != 1 else [small] if m[1] in points else [v]
+
+
+def amounts_as_numbers(sheets: list[dict], then: Callable[[], None] | None = None) -> list[str]:
     """Gli importi scritti come testo («26,95 €») diventano numeri: il testo una
     somma lo salta senza dirlo (prova dell'utente del 2026-12-31). Per i fogli
     scritti per intero, con l'intestazione: si cambiano sul posto.
@@ -100,6 +121,8 @@ def amounts_as_numbers(sheets: list[dict]) -> list[str]:
     In una colonna con più valute diventano numeri solo quelli della più usata:
     sommati agli altri darebbero un totale falso. Restituisce le celle rimaste
     testo perché non si capisce se «1.234» sono migliaia o decimali.
+    `then` gira dopo la conversione e può togliere delle righe: le celle si
+    nominano alla fine.
     """
     unclear = []
     for sh in sheets:
@@ -111,18 +134,17 @@ def amounts_as_numbers(sheets: list[dict]) -> list[str]:
             used = [cur for _n, _x, cur in cells if cur]
             main = currency(title) or (max(used, key=used.count) if used else "")
             bare = [(n, _CURRENCY.sub("", x).strip(), cur) for n, x, cur in cells if cur in ("", main)]
-            # il separatore dei decimali, dagli importi della colonna che lo mostrano
-            points = {m[1] for _n, x, _c in bare if (m := re.search(r"([.,])\d{1,2}$", x))}
+            points = _points(x for _n, x, _c in bare)
             for n, x, cur in bare:
-                value = number(x)
-                if m := _UNCLEAR.fullmatch(x):
-                    if len(points) != 1:
-                        unclear.append(f"{col_name(c)}{n}")
-                        continue
-                    if m[1] in points:
-                        value = float(x.replace(",", "."))
-                sh["rows"][n - 1][c] = Money(value, cur) if cur else value
-    return unclear
+                row, (value, *other) = sh["rows"][n - 1], _readings(x, points)
+                if other:
+                    unclear.append((sh, row, c))
+                else:
+                    row[c] = Money(value, cur) if cur else value
+    if then is not None:
+        then()
+    return [f"{col_name(c)}{n}" for sh, row, c in unclear
+            for n, x in enumerate(sh["rows"], 1) if x is row]
 
 
 def _iso(text: str) -> datetime.date | None:
@@ -438,6 +460,7 @@ class Result:
     rows_after: int = 0
     doubles: list[str] = field(default_factory=list)      # per il modello
     double_keys: list[tuple] = field(default_factory=list)
+    refused: list[str] = field(default_factory=list)      # le righe doppie intere, con i titoli
     formulas: bool = False
     missing: list[str] = field(default_factory=list)      # cartelle scritte che non esistono
     twins: list[str] = field(default_factory=list)        # doppioni aggiunti con `add_doubles`
@@ -631,6 +654,8 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
             elif key not in known:
                 out.doubles.append(f"{t.summary(row)}{SAME_AS}{t.summary(twin)}")
                 out.double_keys.append(key)
+                out.refused.append("\n".join("\t".join(" ".join(str(x).split()) for x in cells) for cells in (
+                    t.titles.values(), [row.text(c) for c in t.titles])))
                 lines.append("≈ " + _("non aggiunta, stessa data e stesso importo di: {row}").format(
                     row=t.summary(twin)) + "\n  " + t.summary(row))
                 continue
@@ -736,16 +761,24 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
         out.noted = out.noted and col is not None
         # togliere una riga sposterebbe le celle nominate dalle formule
         fixed = any(spreadsheet._is_formula(x) for r in sh["rows"] for x in r)
+        points = {c: _points(r[c] for r in sh["rows"][1:] if c < len(r) and isinstance(r[c], str))
+                  for c, h in enumerate(titles) if amount_title(h)}
+
+        def text(h, x) -> str:
+            """L'importo con la sua valuta, che può stare nel titolo della colonna."""
+            cur = getattr(x, "currency", "") or ("" if currency(x) else currency(h))
+            # con due decimali, come li cerca `payments`
+            return (f"{x:.2f} {cur}" if isinstance(x, (int, float)) else f"{x} {cur}") if cur else str(x)
 
         def line(row):
             cells = list(enumerate(zip(titles, row, strict=False)))
-            money = {c: v for c, (h, x) in cells if amount_title(h) and (v := number(x)) is not None}
+            money = {c: v for c, (_h, x) in cells if c in points and (v := _readings(x, points[c]))}
             days = {d for c, (h, x) in cells if not due_title(h) and c not in money for d in _days(x)}
             note = str(row[col]) if col is not None and col < len(row) else ""
-            # la valuta può stare nel titolo della colonna
-            shown = [f"{x} {cur}" if c in money and (cur := currency(h)) and not currency(x) else x
-                     for c, (h, x) in cells]
-            return payments.line(str(row[who]) if who < len(row) else "", shown, money.values(), days, note, row)
+            shown = [text(h, x) if c in money else x for c, (h, x) in cells]
+            return payments.line(str(row[who]) if who < len(row) else "", shown,
+                                 [v for vs in money.values() for v in vs], days, note, row,
+                                 vague=any(len(vs) > 1 for vs in money.values()))
 
         def mark(row, text):
             if col is not None:
@@ -753,11 +786,12 @@ def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payme
                 row[col] = "; ".join(x for x in (str(row[col]), text) if x)
 
         def show(row):
-            return " | ".join(str(x) for x in row if x != "")[:200]
+            return " | ".join(_shown(x) for x in row if x != "")[:200]
         rows = [(r, line(r)) for r in sh["rows"][1:]]
         rows = [(r, x) for r, x in rows if x.amounts and x.days]
         gone, doubted = [], []
-        had = [r for r, x in rows if known([c / 100 for c in x.amounts], [x.days])]
+        had = [r for r, x in rows
+               if known([v for c in points if c < len(r) and (v := number(r[c]))], [x.days])]     # senza gli zeri
         for row, x in rows:
             if any(row is r for r in had) or any(row is g for g in gone):
                 continue
@@ -912,6 +946,7 @@ class _Table:
         self.currency = {c: self._currency(rows, c) for c in self.numeric}
         # righe corrette: com'erano, il loro inizio e le righe dell'anteprima per colonna
         self.touched: list[tuple[_Row, dict[int, object], str, dict[int, list[str]]]] = []
+        self._decimals: dict[int, set[str]] = {}      # separatore dei decimali negli importi testo
         # colonne ancora vuote: si va dal titolo
         self._empty = {c for c in self.titles if not any(r.text(c).strip() for r in rows)}
 
@@ -1137,12 +1172,25 @@ class _Table:
         """La riga per `payments`."""
         f = self.facts(row)
         note = _note_column(self.titles)
+        amounts = {c: self._read(row, c, v) for c, (_t, v) in f["amounts"].items()}
         return self.make_line(row.text(_who_column(self.titles)), [
             f"{row.text(c)} {unit}" if c in f["amounts"] and (unit := self._unit(row, c)) else row.text(c)
             for c in self.titles],
-                             [v for _t, v in f["amounts"].values()],
+                             [v for vs in amounts.values() for v in vs],
                              {d for _t, x in f["dates"].values() for d in x},
-                             row.text(note) if note is not None else "")
+                             row.text(note) if note is not None else "",
+                             vague=any(len(vs) > 1 for vs in amounts.values()))
+
+    def _read(self, row: _Row, col: int, value) -> list:
+        """`_readings` di una cella: solo il testo può averne due."""
+        cell = row.cells.get(col)
+        new = row.new.get(col)
+        if not isinstance(new, str) if col in row.new else cell is None or cell.kind == "n":
+            return [value]
+        if col not in self._decimals:
+            self._decimals[col] = _points(r.text(col) for r in self.rows()
+                                          if (x := r.cells.get(col)) is not None and x.kind != "n")
+        return _readings(row.text(col), self._decimals[col])
 
     def complete(self, row: _Row, new: _Row, note: str) -> bool:
         """La fattura `new` al posto della riga del suo pagamento: i valori della

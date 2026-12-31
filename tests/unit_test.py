@@ -5527,6 +5527,86 @@ def test_sheet_amounts_are_numbers():
     assert [t for t, _s in cells] == ["26.95", "0.85", "5", "25,00 USD"] and cells[2][1] == cells[0][1], cells
 
 
+def test_sheet_amounts_second_review():
+    """Seconda revisione della 0.12: 2, 3 e 4."""
+    import datetime
+
+    from olladesk import file_tools, office, payments, sheet_edit, spreadsheet, task_writes, tools, write_tools
+    n = sheet_edit.number
+    assert [n(x) for x in ("1234,567 €", "1234.567", "-12345,678", "1.234.567", "1,234,567", "123,456", "1234,5")] \
+        == [1234.567, 1234.567, -12345.678, 1234567, 1234567, 123456, 1234.5]
+
+    def write(rows, pay=None, ext=".xlsx"):
+        with tempfile.TemporaryDirectory() as tmp:
+            rules = task_writes.TaskWrites(unsure="off")
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", Path(tmp), True)], rules.ask, write_tools.WriteJournal(),
+                task=rules, payments=pay or payments.Payments()))
+            out, err = tools.run_call(reg, {"name": "write_spreadsheet", "arguments": {
+                "path": f"doc/a{ext}", "sheets": [{"name": "A", "rows": [
+                    ["Fornitore", "Data", "Importo", "Note"], *rows]}]}})
+            assert not err, out
+            text = office.office_text(Path(tmp) / f"a{ext}", 9999)[0]
+            return [x.split("\t") for x in text.splitlines()[2:]], rules.result(), out
+    day = "2026-12-20"
+    for ext in (".xlsx", ".ods"):
+        got, _r, _o = write([["A", day, "1234,567 €", ""], ["B", day, "59,31 €", ""]], ext=ext)
+        assert [r[2] for r in got] == ["1234.567", "59.31"], got
+    # 3: «1,789 €» in una colonna con la virgola dei decimali non è 1789
+    got, res, _o = write([["Delta", day, 1789, ""], ["PayPal", day, "1,789 €", ""], ["Altro", "2026-12-21", "59,31 €", ""]])
+    assert [r[2] for r in got] == ["1789", "1.789", "59.31"] and "paid" not in res, got
+    # se non si capisce restano tutte e due, segnate; la cella nominata è quella giusta
+    got, res, out = write([["Delta", day, 1789, ""], ["PayPal", day, "1,789 €", ""]])
+    assert len(got) == 2 and "da controllare" in got[1][3] and res.get("pay_doubts") == 1 and "paid" not in res, got
+    assert "so a sum skips them: C3" in out, out
+    # il caso normale si unisce ancora, e una riga tolta non sposta il nome della cella
+    got, res, out = write([["Delta", day, "25 €", ""], ["PayPal", day, "25 €", ""], ["Z", "2026-11-01", "1,789 €", ""]])
+    assert [r[0] for r in got] == ["Delta", "Z"] and res["paid"] == 1 and "skips them: C3" in out, (got, out)
+    # anche in edit_spreadsheet, con gli importi scritti come testo
+    for other, paid in (("59,31 €", 1), ("59.31 €", 1), ("7 €", 0)):
+        data = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+            ["Fornitore", "Data", "Importo", "Note"], ["Delta", day, "1.284 €", ""], ["B", "2026-11-01", other, ""]]}])
+        r = sheet_edit.edit(data, [{"Fornitore": "PayPal", "Data": day, "Importo": "1.284 €"}], [],
+                            payments=payments.Payments())
+        assert len(r.paid) == paid, (other, r.paid, r.pay_doubts, r.doubles)
+    # 4: stesso UID, data e cifra, ma dollari
+    def pay():
+        p = payments.Payments()
+        p.mail("Altra", {"uid": "7", "from": "PayPal <service@paypal.it>", "subject": "Ricevuta",
+                         "date": f"{day} 10:00", "text": f"Pagamento del {day} di 25,00 USD e 30,00 EUR"})
+        return p
+    note = "PayPal, 2026-12-20, {}, UID 7"
+    for a, b, rows in (("25,00 €", "25,00 USD", 2), ("30,00 €", "30,00 €", 1)):
+        got, _r, _o = write([["Delta", day, a, note.format(a)], ["PayPal", day, b, ""]], pay())
+        assert len(got) == rows, got
+    line = payments.Payments.line
+    days = {datetime.date(2026, 12, 20)}
+    old = line("Delta", ["Delta", "25 USD"], [25], days, note.format("25,00"))
+    v = pay().settle(line("PayPal", ["PayPal", "25,00 USD"], [25], days), [old])
+    assert v.kind not in ("paid", "same"), v          # la nota non dice la valuta
+
+
+def test_task_result_damaged():
+    """Seconda revisione della 0.12, 6: un esito scritto male non dà errore."""
+    from olladesk import schedule, task_report, task_text
+    good = {"outcome": "done", "started": 1798746556.7, "ended": 1798747159.9, "manual": True, "telegram": "sent",
+            "period": {"before": "", "from": 0.0, "since": "2026-12-21"}, "wrote": {"created": 1, "copies": 0},
+            "cut": "mails", "missing": ["Fatture"], "gap": "2026-12-19", "unsaved": 1, "doubles": 2,
+            "doubles_added": False, "held": {"rows": 1}, "retry": 0.0, "nuovo": [1]}
+    assert schedule._clean_result(good) == good
+    bad = (999999999999, -1, float("nan"), "ieri", "1", [1], {"a": "b"}, {}, None, 3.5)
+    for key in ("planned", "started", "ended", "retry", "wrote", "held", "missing", "known", "period", "gap",
+                "cut", "notice", "errors", "reason", "error", "doubles", "paid", "telegram", "unsaved"):
+        for value in bad:
+            for outcome in ("done", "failed", "interrupted"):
+                r = schedule._clean_result({**good, "outcome": outcome, key: value})
+                task_text.details(r, 1798747200.0)
+                task_text.notification(r, 1798747200.0)
+                task_report.head({"name": "A"}, r, task_report.written(r), 1798747200.0)
+    text = task_text.details(schedule._clean_result({"outcome": "done", "started": "ieri", "ended": 10}), 1798747200.0)
+    assert text == "Ultima esecuzione: ✓ riuscita.", text
+
+
 def test_edit_spreadsheet_tool():
     """F5: conferma, copia di sicurezza, annullamento, file aperto altrove."""
     from olladesk import file_tools, spreadsheet, tools, write_tools
@@ -12685,9 +12765,17 @@ def test_task_mails_review():
     run(uids=("1", "2"), sheet=row + "1\n" + row + "2\n", **two)
     assert task_mails.counts(tid) == (2, 0)
     # ma se la seconda riga era doppia e OllaDesk non l'ha aggiunta, la mail è fatta
-    run(uids=("1", "2"), sheet=row + "1\n", refused=["Luce | 2026-12-20 | 25 | 2  ≈  Luce | 2026-12-20 | 25 | 1"],
-        **two)
+    run(uids=("1", "2"), sheet=row + "1\n", refused=[("doc/spese.xlsx", head + row + "2")], **two)
     assert task_mails.counts(tid) == (2, 0)
+    # e una terza uguale, mai proposta, resta da fare (seconda revisione, 1)
+    three = {"mails": {n: {"msgid": f"<{n}>"} for n in "123"}}
+    run(uids=("1", "2", "3"), sheet=row + "1\n", refused=[("doc/spese.xlsx", head + row + "2")],
+        clean=False, **three)
+    assert task_mails.counts(tid) == (2, 0)
+    # riga doppia senza UID: vale solo se la mail rimasta è una
+    for uids, n in ((("1", "2"), 2), (("1", "2", "3"), 1)):
+        run(uids=uids, sheet=row + "1\n", refused=[("doc/spese.xlsx", head + row)], **three)
+        assert task_mails.counts(tid) == (n, 0), uids
     # C7: due avvisi dello stesso minuto senza Message-ID
     run(uids=("1", "2"), sheet=row + "1\n", mails={"1": {"snippet": "rata A"}, "2": {"snippet": "rata B"}})
     assert task_mails.counts(tid) == (1, 0)
