@@ -803,7 +803,7 @@ msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o perm
 msgstr ""
 
 #: olladesk/export.py:106
-#: olladesk/widgets/message.py:662
+#: olladesk/widgets/message.py:669
 #: olladesk/web/app.js:351
 #, python-brace-format
 msgid "Mail da ricontrollare ({n})"
@@ -814,7 +814,8 @@ msgid "Fonti"
 msgstr ""
 
 #: olladesk/export.py:125
-#: olladesk/write_tools.py:1466
+#: olladesk/mail_tools.py:1073
+#: olladesk/write_tools.py:1470
 #, python-brace-format
 msgid "Data: {date}"
 msgstr ""
@@ -838,12 +839,12 @@ msgid "Allegati: {names}"
 msgstr ""
 
 #: olladesk/export.py:96
-#: olladesk/widgets/message.py:543
+#: olladesk/widgets/message.py:550
 msgid "Pensiero"
 msgstr ""
 
 #: olladesk/export.py:99
-#: olladesk/widgets/message.py:604
+#: olladesk/widgets/message.py:611
 #: olladesk/web/app.js:321
 #, python-brace-format
 msgid "Strumenti usati ({n})"
@@ -903,136 +904,147 @@ msgstr ""
 msgid "Indirizzo e porta del server IMAP sono nelle istruzioni del tuo servizio di posta. OllaDesk usa solo connessioni cifrate."
 msgstr ""
 
-#: olladesk/mail_jobs.py:751
+#: olladesk/mail_jobs.py:762
 #, python-brace-format
 msgid "Gruppo {group} di {groups} · mail trattate: {handled} su {total}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:779
+#: olladesk/mail_jobs.py:790
 #, python-brace-format
 msgid "Mail trovate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:780
+#: olladesk/mail_jobs.py:791
 #, python-brace-format
 msgid "fatte: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:781
+#: olladesk/mail_jobs.py:792
 #, python-brace-format
 msgid "non riuscite: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:781
-#: olladesk/task_text.py:155
+#: olladesk/mail_jobs.py:792
+#: olladesk/task_text.py:156
 #, python-brace-format
 msgid "saltate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:782
+#: olladesk/mail_jobs.py:793
 #, python-brace-format
 msgid "file nuovi: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:782
+#: olladesk/mail_jobs.py:793
 #, python-brace-format
 msgid "non trattate: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:783
+#: olladesk/mail_jobs.py:794
 #, python-brace-format
 msgid "file già presenti: {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:788
+#: olladesk/mail_jobs.py:799
 #, python-brace-format
 msgid "Dove sono i file già presenti: {folders}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:791
+#: olladesk/mail_jobs.py:802
 #, python-brace-format
 msgid "Allegati non salvati nelle mail con più allegati: {n} ({names})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:795
+#: olladesk/mail_jobs.py:806
 #, python-brace-format
 msgid "Somma degli importi letti: {sums}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:796
+#: olladesk/mail_jobs.py:807
 #, python-brace-format
 msgid "{amount} (mail: {n})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:799
+#: olladesk/mail_jobs.py:810
 #, python-brace-format
 msgid "Trovate ma non presenti in {sheet}: {n} ({names})"
 msgstr ""
 
-#: olladesk/mail_jobs.py:803
+#: olladesk/mail_jobs.py:814
 #, python-brace-format
 msgid "Altre mail corrispondono alla ricerca ma sono rimaste fuori dal lavoro (massimo {max}): {n}"
 msgstr ""
 
-#: olladesk/mail_jobs.py:806
+#: olladesk/mail_jobs.py:817
 msgid "Scrivi «continua» per riprendere dalle mail rimaste."
 msgstr ""
 
-#: olladesk/mail_jobs.py:807
+#: olladesk/mail_jobs.py:818
 #: olladesk/task_text.py:65
 msgid "non riuscita"
 msgstr ""
 
-#: olladesk/mail_jobs.py:807
+#: olladesk/mail_jobs.py:818
 msgid "non trattata"
 msgstr ""
 
-#: olladesk/mail_jobs.py:807
+#: olladesk/mail_jobs.py:818
 msgid "saltata"
 msgstr ""
 
-#: olladesk/mail_jobs.py:808
+#: olladesk/mail_jobs.py:819
 #: olladesk/sheet_edit.py:573
 #: olladesk/sheet_edit.py:544
 #: olladesk/sheet_edit.py:671
 msgid "da controllare"
 msgstr ""
 
-#: olladesk/mail_jobs.py:809
+#: olladesk/mail_jobs.py:820
 msgid "hai rifiutato il salvataggio"
 msgstr ""
 
-#: olladesk/mail_jobs.py:810
+#: olladesk/mail_jobs.py:821
 msgid "data"
 msgstr ""
 
-#: olladesk/mail_jobs.py:810
+#: olladesk/mail_jobs.py:821
 msgid "importo"
 msgstr ""
 
-#: olladesk/mail_jobs.py:817
+#: olladesk/mail_jobs.py:828
 #, python-brace-format
 msgid "non presente nel testo: {fields}"
 msgstr ""
 
-#: olladesk/mail_tools.py:1106
+#: olladesk/mail_tools.py:1073
+#: olladesk/write_tools.py:1468
+#, python-brace-format
+msgid "Da: {sender}"
+msgstr ""
+
+#: olladesk/mail_tools.py:1074
+#, python-brace-format
+msgid "Testo della mail salvato da OllaDesk il {date}. Immagini, impaginazione e allegati non ci sono."
+msgstr ""
+
+#: olladesk/mail_tools.py:1159
 #, python-brace-format
 msgid "Il {date}, {sender} ha scritto:"
 msgstr ""
 
-#: olladesk/mail_tools.py:1147
+#: olladesk/mail_tools.py:1200
 #, python-brace-format
 msgid "Dalla mail «{subject}» di {sender}, {date}"
 msgstr ""
 
-#: olladesk/mail_tools.py:229
+#: olladesk/mail_tools.py:231
 #: olladesk/widgets/chat_area.py:1199
 #: olladesk/widgets/project_dialog.py:61
 #: olladesk/web/app.js:924
 msgid "Scrivere file"
 msgstr ""
 
-#: olladesk/mail_tools.py:642
+#: olladesk/mail_tools.py:648
 #: olladesk/widgets/chat_area.py:977
 #: olladesk/widgets/message.py:48
 #: olladesk/web/app.js:933
@@ -1040,28 +1052,28 @@ msgstr ""
 msgid "Casella: {name}"
 msgstr ""
 
-#: olladesk/mail_tools.py:643
+#: olladesk/mail_tools.py:649
 #, python-brace-format
 msgid "Cartella: {folder}"
 msgstr ""
 
-#: olladesk/mail_tools.py:644
+#: olladesk/mail_tools.py:650
 #, python-brace-format
 msgid "A: {to}"
 msgstr ""
 
-#: olladesk/mail_tools.py:646
+#: olladesk/mail_tools.py:652
 #, python-brace-format
 msgid "Cc: {cc}"
 msgstr ""
 
-#: olladesk/mail_tools.py:647
-#: olladesk/write_tools.py:1465
+#: olladesk/mail_tools.py:653
+#: olladesk/write_tools.py:1469
 #, python-brace-format
 msgid "Oggetto: {subject}"
 msgstr ""
 
-#: olladesk/mail_tools.py:649
+#: olladesk/mail_tools.py:655
 #, python-brace-format
 msgid "In risposta a: «{subject}» — {sender}"
 msgstr ""
@@ -1677,85 +1689,90 @@ msgstr ""
 msgid "allegati salvati: {n}"
 msgstr ""
 
-#: olladesk/task_text.py:120
+#: olladesk/task_text.py:121
 #, python-brace-format
 msgid "cartelle create: {n}"
 msgstr ""
 
 #: olladesk/task_text.py:121
 #, python-brace-format
+msgid "mail salvate in PDF: {n}"
+msgstr ""
+
+#: olladesk/task_text.py:122
+#, python-brace-format
 msgid "copie fatte prima: {n}"
 msgstr ""
 
-#: olladesk/task_text.py:123
+#: olladesk/task_text.py:124
 #, python-brace-format
 msgid "Scritto: {what}."
 msgstr ""
 
-#: olladesk/task_text.py:125
+#: olladesk/task_text.py:126
 #, python-brace-format
 msgid "File non cambiati perché sarebbero sparite delle righe: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:126
+#: olladesk/task_text.py:127
 #, python-brace-format
 msgid "File non cambiati perché il contenuto non si può confrontare: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:127
+#: olladesk/task_text.py:128
 #, python-brace-format
 msgid "File non cambiati perché aperti in LibreOffice: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:128
+#: olladesk/task_text.py:129
 #, python-brace-format
 msgid "File non scritti perché importi o date non sono nei testi letti: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:129
+#: olladesk/task_text.py:130
 #, python-brace-format
 msgid "Azioni non permesse in questa attività: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:131
+#: olladesk/task_text.py:132
 #, python-brace-format
 msgid "Righe da controllare, con importi o date non trovati nei testi letti: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:134
+#: olladesk/task_text.py:135
 #, python-brace-format
 msgid "Righe probabilmente doppie, aggiunte con una nota: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:136
+#: olladesk/task_text.py:137
 #, python-brace-format
 msgid "Righe probabilmente doppie, non aggiunte: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:144
+#: olladesk/task_text.py:145
 msgid "OllaDesk si è chiusa prima della fine: non si ripete da sola."
 msgstr ""
 
-#: olladesk/task_text.py:146
+#: olladesk/task_text.py:147
 msgid "Errore non riconosciuto."
 msgstr ""
 
-#: olladesk/task_text.py:148
+#: olladesk/task_text.py:149
 #, python-brace-format
 msgid "Nuovo tentativo: {when}."
 msgstr ""
 
-#: olladesk/task_text.py:150
+#: olladesk/task_text.py:151
 #, python-brace-format
 msgid "Periodo: {dates}."
 msgstr ""
 
-#: olladesk/task_text.py:153
+#: olladesk/task_text.py:154
 #, python-brace-format
 msgid "Mail già trattate, non riprese: {n}"
 msgstr ""
 
-#: olladesk/task_text.py:158
+#: olladesk/task_text.py:159
 #, python-brace-format
 msgid "Non trovati: {names}."
 msgstr ""
@@ -1780,17 +1797,17 @@ msgstr ""
 msgid "venerdì"
 msgstr ""
 
-#: olladesk/task_text.py:160
+#: olladesk/task_text.py:161
 #, python-brace-format
 msgid "Ricerche web fermate perché ripetevano testi letti: {n}."
 msgstr ""
 
-#: olladesk/task_text.py:163
+#: olladesk/task_text.py:164
 #, python-brace-format
 msgid "Altre chiamate agli strumenti non riuscite: {n}. Le trovi nella chat."
 msgstr ""
 
-#: olladesk/task_text.py:166
+#: olladesk/task_text.py:167
 msgid "Il modello non aveva più spazio per lavorare. Prova con un periodo più corto, senza ragionamento o con «num_ctx» più alto in Impostazioni → Parametri modelli."
 msgstr ""
 
@@ -1802,11 +1819,11 @@ msgstr ""
 msgid "sabato"
 msgstr ""
 
-#: olladesk/task_text.py:172
+#: olladesk/task_text.py:173
 msgid "Avviso mandato su Telegram."
 msgstr ""
 
-#: olladesk/task_text.py:174
+#: olladesk/task_text.py:175
 msgid "Avviso su Telegram non mandato."
 msgstr ""
 
@@ -1936,80 +1953,85 @@ msgstr ""
 msgid "Ultima esecuzione: {when}"
 msgstr ""
 
-#: olladesk/task_writes.py:230
-#: olladesk/task_writes.py:254
-#: olladesk/task_writes.py:261
+#: olladesk/task_writes.py:231
+#: olladesk/task_writes.py:256
+#: olladesk/task_writes.py:263
 #, python-brace-format
 msgid "e altri {n}"
 msgstr ""
 
-#: olladesk/task_writes.py:234
+#: olladesk/task_writes.py:235
 #, python-brace-format
 msgid "File creati: {names}"
 msgstr ""
 
-#: olladesk/task_writes.py:235
+#: olladesk/task_writes.py:236
 #, python-brace-format
 msgid "File cambiati: {names}"
 msgstr ""
 
-#: olladesk/task_writes.py:236
+#: olladesk/task_writes.py:237
 #, python-brace-format
 msgid "Allegati salvati: {names}"
 msgstr ""
 
-#: olladesk/task_writes.py:237
+#: olladesk/task_writes.py:238
 #, python-brace-format
-msgid "Cartelle create: {names}"
+msgid "Mail salvate in PDF: {names}"
 msgstr ""
 
 #: olladesk/task_writes.py:239
 #, python-brace-format
-msgid "Copie dei file com'erano: {names}"
+msgid "Cartelle create: {names}"
 msgstr ""
 
 #: olladesk/task_writes.py:241
 #, python-brace-format
-msgid "Non cambiati, sarebbero sparite delle righe: {names}"
-msgstr ""
-
-#: olladesk/task_writes.py:242
-#, python-brace-format
-msgid "Non cambiati, il contenuto non si può confrontare: {names}"
+msgid "Copie dei file com'erano: {names}"
 msgstr ""
 
 #: olladesk/task_writes.py:243
 #, python-brace-format
-msgid "Non cambiati, aperti in LibreOffice: {names}"
+msgid "Non cambiati, sarebbero sparite delle righe: {names}"
 msgstr ""
 
 #: olladesk/task_writes.py:244
 #, python-brace-format
-msgid "Non scritti, importi o date non trovati nei testi letti: {names}"
+msgid "Non cambiati, il contenuto non si può confrontare: {names}"
 msgstr ""
 
 #: olladesk/task_writes.py:245
 #, python-brace-format
+msgid "Non cambiati, aperti in LibreOffice: {names}"
+msgstr ""
+
+#: olladesk/task_writes.py:246
+#, python-brace-format
+msgid "Non scritti, importi o date non trovati nei testi letti: {names}"
+msgstr ""
+
+#: olladesk/task_writes.py:247
+#, python-brace-format
 msgid "Azioni non permesse in questa attività: {names}"
 msgstr ""
 
-#: olladesk/task_writes.py:248
+#: olladesk/task_writes.py:250
 msgid "Da controllare, valori non trovati nei testi letti e scritti con una nota:"
 msgstr ""
 
-#: olladesk/task_writes.py:250
+#: olladesk/task_writes.py:252
 msgid "Da controllare, valori non trovati nei testi letti e lasciati fuori:"
 msgstr ""
 
-#: olladesk/task_writes.py:256
+#: olladesk/task_writes.py:258
 msgid "Righe probabilmente doppie, aggiunte con una nota:"
 msgstr ""
 
-#: olladesk/task_writes.py:257
+#: olladesk/task_writes.py:259
 msgid "Righe probabilmente doppie, non aggiunte:"
 msgstr ""
 
-#: olladesk/task_writes.py:263
+#: olladesk/task_writes.py:265
 msgid "Scritto da OllaDesk, non dal modello."
 msgstr ""
 
@@ -2634,6 +2656,7 @@ msgid ""
 "• Il modello cerca e legge le mail e gli allegati di testo, PDF e documenti. Per esempio: «Cosa devo pagare questa settimana?»\n"
 "• Con la tua conferma salva una bozza di risposta o segna una mail come letta. Non invia, non sposta e non cancella nulla: la bozza la mandi tu dal tuo programma di posta.\n"
 "• Con una cartella allegata e gli strumenti su «Scrivere file» o «Accesso completo» salva gli allegati originali (PDF, immagini, documenti, XML e P7M) nella cartella, con la tua conferma. I file che ci sono già non vengono sovrascritti.\n"
+"• Se chiedi le ricevute, una mail senza allegato si salva in PDF con mittente, data, oggetto e testo originale. Non scarica niente dalla rete, quindi le immagini mancano. È una copia leggibile, non un documento fiscale.\n"
 "• Su molte mail lavora a gruppi e alla fine mostra il resoconto. Se si interrompe, scrivi «continua» nella stessa conversazione.\n"
 "• Con più account, la freccia accanto alla busta sceglie la casella."
 msgstr ""
@@ -2645,7 +2668,7 @@ msgstr ""
 msgid "Posta"
 msgstr ""
 
-#: olladesk/widgets/about.py:146
+#: olladesk/widgets/about.py:149
 msgid ""
 "Aggiungi un account CalDAV (Nextcloud, Disroot, Fastmail, Radicale o un altro) in Impostazioni → Calendario, poi accendi il calendario nell'input, come per la posta.\n"
 "• Chiedi gli impegni di un periodo: «Che impegni ho sabato?»\n"
@@ -2654,20 +2677,20 @@ msgid ""
 "• Non modifica gli eventi che ci sono già e non invita persone; gli eventi che si ripetono e quelli con invitati si cancellano dal programma del calendario."
 msgstr ""
 
-#: olladesk/widgets/about.py:146
+#: olladesk/widgets/about.py:149
 #: olladesk/widgets/settings_dialog.py:463
 #: olladesk/widgets/settings_dialog.py:107
 #: olladesk/web/app.js:938
 msgid "Calendario"
 msgstr ""
 
-#: olladesk/widgets/about.py:157
-#: olladesk/widgets/about.py:235
+#: olladesk/widgets/about.py:160
+#: olladesk/widgets/about.py:238
 #: olladesk/widgets/task_dialog.py:406
 msgid "Attività programmate"
 msgstr ""
 
-#: olladesk/widgets/about.py:157
+#: olladesk/widgets/about.py:160
 msgid ""
 "«Attività» nella barra laterale (Ctrl+T) fa partire una richiesta da sola: una volta, ogni giorno, in certi giorni della settimana o del mese, ogni tot ore. Per esempio: «Riassumi le mail arrivate da ieri e gli impegni di oggi», ogni giorno alle 8.\n"
 "• OllaDesk deve essere aperta, anche solo nella tray. Un orario saltato si recupera una volta sola, se lo vuoi.\n"
@@ -2683,7 +2706,7 @@ msgid ""
 "• «Esegui ora» la prova subito, anche se è sospesa."
 msgstr ""
 
-#: olladesk/widgets/about.py:186
+#: olladesk/widgets/about.py:189
 msgid ""
 "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude.\n"
 "• Se il modello ha più livelli, la freccia accanto al cervello li elenca: la scelta resta salvata per quel modello e accende il ragionamento. I livelli bassi di solito rispondono prima.\n"
@@ -2691,50 +2714,50 @@ msgid ""
 "• Il livello si sceglie anche dal telefono, ed è lo stesso del PC."
 msgstr ""
 
-#: olladesk/widgets/about.py:186
+#: olladesk/widgets/about.py:189
 msgid "Ragionamento"
 msgstr ""
 
-#: olladesk/widgets/about.py:196
+#: olladesk/widgets/about.py:199
 msgid "Risposte e codice"
 msgstr ""
 
-#: olladesk/widgets/about.py:196
+#: olladesk/widgets/about.py:199
 msgid ""
 "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
 "• Il pulsante di copia del messaggio compare passando con il mouse.\n"
 "• Il pulsante di invio diventa un quadrato durante la risposta: premilo per interromperla."
 msgstr ""
 
-#: olladesk/widgets/about.py:200
+#: olladesk/widgets/about.py:203
 msgid "Companion web: OllaDesk dal telefono"
 msgstr ""
 
-#: olladesk/widgets/about.py:200
+#: olladesk/widgets/about.py:203
 msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC, con i progetti in cima all'elenco: una conversazione creata lì dentro nasce con le impostazioni del progetto. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
 msgstr ""
 
-#: olladesk/widgets/about.py:206
+#: olladesk/widgets/about.py:209
 msgid "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale si scrivono il prompt di sistema e quanti messaggi precedenti inviare."
 msgstr ""
 
-#: olladesk/widgets/about.py:206
+#: olladesk/widgets/about.py:209
 msgid "Modelli e parametri"
 msgstr ""
 
-#: olladesk/widgets/about.py:210
+#: olladesk/widgets/about.py:213
 msgid "In Impostazioni → Generale si aggiungono altri server con le API di Ollama, per esempio il gateway di Colibrì per i modelli pesanti. Si passa dall'uno all'altro con un clic sullo stato in alto a destra; lì si sceglie anche il modello delle nuove chat, uno per server. OllaDesk non avvia i server. Se un altro server di questo PC occupa la GPU, prima di inviare lo dice e lascia scegliere."
 msgstr ""
 
-#: olladesk/widgets/about.py:210
+#: olladesk/widgets/about.py:213
 msgid "Più server"
 msgstr ""
 
-#: olladesk/widgets/about.py:216
+#: olladesk/widgets/about.py:219
 msgid "Se qualcosa non va"
 msgstr ""
 
-#: olladesk/widgets/about.py:216
+#: olladesk/widgets/about.py:219
 msgid ""
 "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
 "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del modello o riduci allegati e messaggi inviati.\n"
@@ -2743,52 +2766,52 @@ msgid ""
 "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema»."
 msgstr ""
 
-#: olladesk/widgets/about.py:231
+#: olladesk/widgets/about.py:234
 #: olladesk/web/app.js:1012
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr ""
 
-#: olladesk/widgets/about.py:232
+#: olladesk/widgets/about.py:235
 msgid "Cerca tra le conversazioni"
 msgstr ""
 
-#: olladesk/widgets/about.py:233
+#: olladesk/widgets/about.py:236
 msgid "Mostra o nasconde la barra laterale"
 msgstr ""
 
-#: olladesk/widgets/about.py:234
+#: olladesk/widgets/about.py:237
 msgid "Gestione dei modelli"
 msgstr ""
 
-#: olladesk/widgets/about.py:236
+#: olladesk/widgets/about.py:239
 #: olladesk/widgets/companion_dialog.py:92
 msgid "Companion web"
 msgstr ""
 
-#: olladesk/widgets/about.py:237
+#: olladesk/widgets/about.py:240
 #: olladesk/widgets/settings_dialog.py:965
 #: olladesk/widgets/sidebar.py:198
 msgid "Impostazioni"
 msgstr ""
 
-#: olladesk/widgets/about.py:238
+#: olladesk/widgets/about.py:241
 msgid "Questo aiuto"
 msgstr ""
 
-#: olladesk/widgets/about.py:239
+#: olladesk/widgets/about.py:242
 msgid "Ctrl+Invio"
 msgstr ""
 
-#: olladesk/widgets/about.py:239
+#: olladesk/widgets/about.py:242
 msgid "Invia sempre, anche con «Invio rapido» spento"
 msgstr ""
 
-#: olladesk/widgets/about.py:240
+#: olladesk/widgets/about.py:243
 msgid "A capo nel messaggio"
 msgstr ""
 
-#: olladesk/widgets/about.py:240
+#: olladesk/widgets/about.py:243
 msgid "Shift+Invio"
 msgstr ""
 
@@ -3425,7 +3448,7 @@ msgid "Porta:"
 msgstr ""
 
 #: olladesk/widgets/companion_dialog.py:116
-#: olladesk/widgets/message.py:186
+#: olladesk/widgets/message.py:188
 msgid "Applica"
 msgstr ""
 
@@ -3463,7 +3486,7 @@ msgid "Chiudi"
 msgstr ""
 
 #: olladesk/widgets/companion_dialog.py:217
-#: olladesk/widgets/message.py:462
+#: olladesk/widgets/message.py:469
 #: olladesk/widgets/settings_dialog.py:694
 msgid "Copiato ✓"
 msgstr ""
@@ -3602,105 +3625,109 @@ msgstr ""
 msgid "nome@esempio.it"
 msgstr ""
 
-#: olladesk/widgets/message.py:124
+#: olladesk/widgets/message.py:126
 #, python-brace-format
 msgid "(+{added} −{removed})"
 msgstr ""
 
-#: olladesk/widgets/message.py:148
+#: olladesk/widgets/message.py:150
 msgid "Il testo continua: scorri fino in fondo prima di confermare."
 msgstr ""
 
-#: olladesk/widgets/message.py:153
+#: olladesk/widgets/message.py:155
 msgid "Elenco incompleto: finisce nel cestino anche ciò che qui non vedi."
 msgstr ""
 
-#: olladesk/widgets/message.py:155
+#: olladesk/widgets/message.py:157
 msgid "Modifica troppo lunga: qui ne vedi solo una parte. Se non sai cosa cambia nel resto del file, rifiutala."
 msgstr ""
 
-#: olladesk/widgets/message.py:158
+#: olladesk/widgets/message.py:160
 msgid "Righe molto lunghe: delle righe cambiate vedi il pezzo attorno alla modifica (⟪…⟫ segna le parti uguali omesse). Leggi tutto prima di applicare."
 msgstr ""
 
-#: olladesk/widgets/message.py:163
+#: olladesk/widgets/message.py:165
 #, python-brace-format
 msgid "⚠ Destinatari che non hai scritto tu e che non sono mittenti o destinatari delle mail viste: {addresses}. Il modello può averli presi dal testo di una mail o inventati: controllali prima di salvare."
 msgstr ""
 
-#: olladesk/widgets/message.py:166
+#: olladesk/widgets/message.py:168
 #, python-brace-format
 msgid "⚠ Destinatari che non compaiono nella mail a cui rispondi: {addresses}. Una mail può chiedere di mandare dati a un indirizzo scritto nel testo: controlla che siano quelli che vuoi prima di salvare."
 msgstr ""
 
-#: olladesk/widgets/message.py:174
+#: olladesk/widgets/message.py:176
 msgid "Il comando gira con i tuoi permessi. Quello che fa non si annulla con «Annulla le modifiche»: si rimedia solo con altri comandi."
 msgstr ""
 
-#: olladesk/widgets/message.py:177
+#: olladesk/widgets/message.py:179
 msgid "OllaDesk non può annullare questa cancellazione."
 msgstr ""
 
-#: olladesk/widgets/message.py:180
+#: olladesk/widgets/message.py:182
 #, python-brace-format
 msgid "Contiene {n} caratteri invisibili o di controllo, mostrati come ⟦U+…⟧: possono far sembrare il testo diverso da com'è. Se non sai perché ci sono, rifiuta."
 msgstr ""
 
-#: olladesk/widgets/message.py:188
+#: olladesk/widgets/message.py:190
 msgid "Rifiuta"
 msgstr ""
 
-#: olladesk/widgets/message.py:189
+#: olladesk/widgets/message.py:191
 msgid "Consenti per il resto della risposta"
 msgstr ""
 
-#: olladesk/widgets/message.py:190
+#: olladesk/widgets/message.py:192
 msgid "Applica questa modifica e le prossime di questa risposta senza chiedere di nuovo."
 msgstr ""
 
-#: olladesk/widgets/message.py:198
+#: olladesk/widgets/message.py:200
 msgid "Sposta nel cestino"
 msgstr ""
 
-#: olladesk/widgets/message.py:200
+#: olladesk/widgets/message.py:202
 msgid "Salva la bozza"
 msgstr ""
 
-#: olladesk/widgets/message.py:202
+#: olladesk/widgets/message.py:204
 msgid "Salva l'allegato"
 msgstr ""
 
-#: olladesk/widgets/message.py:203
+#: olladesk/widgets/message.py:205
 msgid "Consenti per gli altri allegati"
 msgstr ""
 
-#: olladesk/widgets/message.py:204
+#: olladesk/widgets/message.py:206
 msgid "Salva questo allegato e i prossimi di questa risposta senza chiedere di nuovo. Per le modifiche ai file la conferma resta."
 msgstr ""
 
-#: olladesk/widgets/message.py:207
-msgid "Cancella l'evento"
+#: olladesk/widgets/message.py:209
+msgid "Salva il PDF"
 msgstr ""
 
-#: olladesk/widgets/message.py:209
-msgid "Aggiungi al calendario"
+#: olladesk/widgets/message.py:210
+msgid "Consenti per le altre mail"
 msgstr ""
 
 #: olladesk/widgets/message.py:211
+msgid "Salva in PDF questa mail e le prossime di questa risposta senza chiedere di nuovo. Per le modifiche ai file la conferma resta."
+msgstr ""
+
+#: olladesk/widgets/message.py:214
+msgid "Cancella l'evento"
+msgstr ""
+
+#: olladesk/widgets/message.py:216
+msgid "Aggiungi al calendario"
+msgstr ""
+
+#: olladesk/widgets/message.py:218
 msgid "Esegui"
 msgstr ""
 
-#: olladesk/widgets/message.py:332
+#: olladesk/widgets/message.py:339
 #: olladesk/web/app.js:364
 msgid "🌐 Ricerca web"
-msgstr ""
-
-#: olladesk/widgets/message.py:418
-msgid "↶ Annulla le modifiche"
-msgstr ""
-
-#: olladesk/widgets/message.py:419
-msgid "Rimette i file com'erano prima di questa risposta"
 msgstr ""
 
 #: olladesk/widgets/message.py:42
@@ -3708,8 +3735,12 @@ msgstr ""
 msgid "Il modello vuole rinominare {path} in {name}"
 msgstr ""
 
-#: olladesk/widgets/message.py:436
-msgid "Copia messaggio"
+#: olladesk/widgets/message.py:425
+msgid "↶ Annulla le modifiche"
+msgstr ""
+
+#: olladesk/widgets/message.py:426
+msgid "Rimette i file com'erano prima di questa risposta"
 msgstr ""
 
 #: olladesk/widgets/message.py:44
@@ -3717,24 +3748,28 @@ msgstr ""
 msgid "Il modello vuole spostare {path} in {target}"
 msgstr ""
 
+#: olladesk/widgets/message.py:443
+msgid "Copia messaggio"
+msgstr ""
+
 #: olladesk/widgets/message.py:46
 #, python-brace-format
 msgid "Il modello vuole segnare come letta la mail {path}"
 msgstr ""
 
-#: olladesk/widgets/message.py:462
+#: olladesk/widgets/message.py:469
 msgid "Copia"
 msgstr ""
 
-#: olladesk/widgets/message.py:462
+#: olladesk/widgets/message.py:469
 msgid "codice"
 msgstr ""
 
-#: olladesk/widgets/message.py:488
+#: olladesk/widgets/message.py:495
 msgid "📋  Copia messaggio"
 msgstr ""
 
-#: olladesk/widgets/message.py:490
+#: olladesk/widgets/message.py:497
 msgid "Seleziona tutto"
 msgstr ""
 
@@ -3748,7 +3783,7 @@ msgstr ""
 msgid "Il modello vuole salvare una bozza nella casella {path} (non verrà inviata)"
 msgstr ""
 
-#: olladesk/widgets/message.py:543
+#: olladesk/widgets/message.py:550
 msgid "sta pensando…"
 msgstr ""
 
@@ -3757,12 +3792,12 @@ msgstr ""
 msgid "Il modello vuole aggiungere un evento al calendario {name}"
 msgstr ""
 
-#: olladesk/widgets/message.py:561
+#: olladesk/widgets/message.py:568
 #, python-brace-format
 msgid "Il modello sta preparando uno strumento… ({secs} s). Se dura troppo, interrompi con ■."
 msgstr ""
 
-#: olladesk/widgets/message.py:574
+#: olladesk/widgets/message.py:581
 msgid "(nessuna risposta)"
 msgstr ""
 
@@ -3771,12 +3806,12 @@ msgstr ""
 msgid "Il modello vuole cancellare un evento dal calendario {name}"
 msgstr ""
 
-#: olladesk/widgets/message.py:600
+#: olladesk/widgets/message.py:607
 #, python-brace-format
 msgid "{name}: attende la tua conferma"
 msgstr ""
 
-#: olladesk/widgets/message.py:602
+#: olladesk/widgets/message.py:609
 #: olladesk/web/app.js:320
 #, python-brace-format
 msgid "{name} in corso…"
@@ -3789,39 +3824,44 @@ msgstr ""
 
 #: olladesk/widgets/message.py:64
 #, python-brace-format
-msgid "Il modello vuole spostare nel cestino {path}"
+msgid "Il modello vuole salvare una mail in PDF in {path}"
 msgstr ""
 
 #: olladesk/widgets/message.py:66
 #, python-brace-format
-msgid "Il modello vuole creare la cartella {path}"
+msgid "Il modello vuole spostare nel cestino {path}"
 msgstr ""
 
 #: olladesk/widgets/message.py:68
 #, python-brace-format
-msgid "Il modello vuole creare {path}"
-msgstr ""
-
-#: olladesk/widgets/message.py:696
-msgid "Si aprono nel browser"
+msgid "Il modello vuole creare la cartella {path}"
 msgstr ""
 
 #: olladesk/widgets/message.py:70
 #, python-brace-format
-msgid "Il modello vuole riscrivere {path}"
+msgid "Il modello vuole creare {path}"
 msgstr ""
 
-#: olladesk/widgets/message.py:702
+#: olladesk/widgets/message.py:703
+msgid "Si aprono nel browser"
+msgstr ""
+
+#: olladesk/widgets/message.py:709
 #, python-brace-format
 msgid "{arrow} 🌐 Fonti ({n})"
 msgstr ""
 
-#: olladesk/widgets/message.py:71
+#: olladesk/widgets/message.py:72
+#, python-brace-format
+msgid "Il modello vuole riscrivere {path}"
+msgstr ""
+
+#: olladesk/widgets/message.py:73
 #, python-brace-format
 msgid "Il modello vuole modificare {path}"
 msgstr ""
 
-#: olladesk/widgets/message.py:812
+#: olladesk/widgets/message.py:819
 msgid "Nascondi questa nota"
 msgstr ""
 
@@ -5489,17 +5529,17 @@ msgstr ""
 msgid "(il file esistente viene sostituito per intero)"
 msgstr ""
 
-#: olladesk/write_tools.py:1463
+#: olladesk/write_tools.py:1466
+#, python-brace-format
+msgid "Mail salvata in PDF ({size}), senza immagini"
+msgstr ""
+
+#: olladesk/write_tools.py:1467
 #, python-brace-format
 msgid "Allegato: {name} ({size})"
 msgstr ""
 
-#: olladesk/write_tools.py:1464
-#, python-brace-format
-msgid "Da: {sender}"
-msgstr ""
-
-#: olladesk/write_tools.py:1467
+#: olladesk/write_tools.py:1471
 #, python-brace-format
 msgid "⚠ C'è già una copia identica: {path}"
 msgstr ""

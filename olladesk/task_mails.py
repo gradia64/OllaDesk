@@ -33,7 +33,6 @@ READ_SECONDS = 10       # per leggere un allegato salvato
 _ROWS = re.compile(r"\.(?:xlsx|xlsm|ods|csv)\b|\bfoglio?\b|tabell|spreadsheet|\bsheet|hoja|feuille|"
                    r"tableau|\brig(?:a|he)\b|\brows?\b|zeile|\bfilas?\b|\blignes?\b", re.I)
 _FILES = re.compile(r"allegat|attachment|anh[aä]ng|adjunt|pi[eè]ces?\s+jointe", re.I)
-_NOT_DOCUMENTS = (".p7s", ".asc", ".sig", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ics")
 
 
 def _path(task_id: str) -> Path:
@@ -112,6 +111,7 @@ class Ledger:
         self._listed: dict[tuple[str, str], dict] = {}
         self._docs: dict[tuple[str, str], _Doc] = {}
         self._files: dict[tuple[str, str], dict[str, str]] = {}      # allegato → percorso
+        self._pdf: set[tuple[str, str]] = set()      # da salvare in PDF, riuscito o no
         self._sheets: dict[str, mail_jobs.Sheet] = {}      # scritti in questa esecuzione
         self._read: dict[str, list] = {}                   # soltanto letti: le loro righe
 
@@ -154,6 +154,9 @@ class Ledger:
 
     def saw(self, folder: str, uid: object, text: str) -> None:
         self._docs.setdefault((folder, str(uid)), _Doc("")).add(text)
+
+    def wanted_pdf(self, folder: str, uid: object) -> None:
+        self._pdf.add((folder, str(uid)))
 
     def saved(self, folder: str, uid: object, name: str, label: str) -> None:
         self._files.setdefault((folder, str(uid)), {})[name] = label
@@ -210,9 +213,13 @@ class Ledger:
             no_row = item["marked"] and not item["data"].get("amount")
             ok = item["state"] == DONE and (bool(sheets) or no_row or (clean and not wants_rows))
             return DONE if ok else "", "", saved, sheets
-        need = [n for n in map(str, mail.get("attachments") or [])
-                if not n.lower().endswith(_NOT_DOCUMENTS)]
+        need = mail_jobs.documents(mail)
         files_ok = all(n in files for n in need) or not (self.wants_files or self._files)
+        if not need and (where in self._pdf
+                         or any(mail_jobs.MESSAGE in f for f in self._files.values())):
+            # le mail senza allegato qui si salvano in PDF: senza il suo non è
+            # finita, anche se la riga c'è (salvataggio fallito, 2026-12-31)
+            files_ok = bool(files)
         rows_ok = bool(sheets) or (clean and not wants_rows)
         ok = files_ok and rows_ok and bool(files or sheets)
         return DONE if ok else "", "", list(files.values()), sheets

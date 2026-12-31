@@ -60,7 +60,7 @@ def counts(answer: dict) -> dict[str, int]:
 
 def written(result: dict) -> dict[str, int]:
     wrote = result.get("wrote") or {}
-    out = {"written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments")),
+    out = {"written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments", "messages")),
            "held": sum((result.get("held") or {}).values()), "doubles": result.get("doubles") or 0,
            "unsure": result.get("unsure") or 0, "known": result.get("known") or 0}
     return {k: n for k, n in out.items() if n}

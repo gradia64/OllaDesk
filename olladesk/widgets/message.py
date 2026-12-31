@@ -60,6 +60,8 @@ def change_title(view: dict) -> str:
             name=view.get("target", ""))
     if kind == "attachment":
         return _("Il modello vuole salvare un allegato della posta in {path}").format(path=label)
+    if kind == "mail_pdf":
+        return _("Il modello vuole salvare una mail in PDF in {path}").format(path=label)
     if kind == "delete":
         return _("Il modello vuole spostare nel cestino {path}").format(path=label)
     if kind == "mkdir":
@@ -136,7 +138,7 @@ class ChangeCard(QFrame):
         self.diff.setHtml(diff_html(view.get("diff", ""), t["dim"],
                                     theme.palette_for(theme_name) is theme.palette_for("dark"),
                                     plain=view.get("kind") in ("draft", "command", "event", "event_delete",
-                                                                "attachment")))
+                                                                "attachment", "mail_pdf")))
         # alto quanto il diff, fino al tetto (poi si scorre); con l'a capo
         # l'altezza dipende dalla larghezza: si ricalcola quando cambia
         self.diff.document().documentLayout().documentSizeChanged.connect(self._fit_diff)
@@ -202,6 +204,11 @@ class ChangeCard(QFrame):
             self.apply_btn.setText(_("Salva l'allegato"))
             self.rest_btn.setText(_("Consenti per gli altri allegati"))
             self.rest_btn.setToolTip(_("Salva questo allegato e i prossimi di questa risposta senza "
+                                       "chiedere di nuovo. Per le modifiche ai file la conferma resta."))
+        elif view.get("kind") == "mail_pdf":
+            self.apply_btn.setText(_("Salva il PDF"))
+            self.rest_btn.setText(_("Consenti per le altre mail"))
+            self.rest_btn.setToolTip(_("Salva in PDF questa mail e le prossime di questa risposta senza "
                                        "chiedere di nuovo. Per le modifiche ai file la conferma resta."))
         elif view.get("kind") == "event_delete":
             self.apply_btn.setText(_("Cancella l'evento"))

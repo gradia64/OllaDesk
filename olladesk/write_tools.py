@@ -223,13 +223,13 @@ def binary_refusal(label: str, suffix: str) -> str:
 
 # modifiche coperte da «consenti per il resto della risposta»: spostare e
 # cestinare chiedono sempre
-ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir", "attachment"})
+ALLOW_REST_KINDS = frozenset({"create", "replace", "edit", "mkdir", "attachment", "mail_pdf"})
 # dato su un allegato vale solo per gli allegati, che sono sempre file nuovi: non
 # deve far passare senza scheda la riscrittura di un file che c'è già
 MAX_CHECKED_CHARS = 2_000_000
 ONLY_FILE = "This is about the file only: an index or a list may still miss it."
 BY_SUBFOLDER = "_by_subfolder"     # argomento interno: lavoro che divide in sottocartelle
-ALLOW_REST_OF = {"attachment": frozenset({"attachment"})}
+ALLOW_REST_OF = {k: frozenset({k}) for k in ("attachment", "mail_pdf")}
 # allegati della posta che si possono salvare (S1): documenti e immagini. Niente
 # programmi, script, HTML, archivi né documenti con macro: li manda chiunque
 ATTACHMENT_EXTS = frozenset({
@@ -244,7 +244,7 @@ MAX_LISTED_ENTRIES = 60          # voci elencate nella conferma di una cartella
 class Change:
     """Una modifica proposta, per la conferma."""
 
-    kind: str          # "create", "replace", "edit", "mkdir", "move", "delete", "attachment"
+    kind: str          # "create", "replace", "edit", "mkdir", "move", "delete", "attachment", "mail_pdf"
     label: str         # percorso per il modello e per l'utente (progetto/src/a.py)
     path: Path         # percorso vero
     diff: str = ""     # diff unificato (vuoto per mkdir e move; contenuto per delete)
@@ -1428,9 +1428,12 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if not data:
             raise ToolError("the attachment is empty: there is nothing to save. Tell the user.")
         check_parent(s, real, label)
-        twin = same_file(s, real, data)
+        # la mail stessa in PDF (F7): la copia si riconosce dall'impronta
+        mark = str(a.get("mark") or "")
+        same = "made from this same message" if mark else "byte for byte"
+        twin = same_file(s, real, data, mark)
         if twin is not None:
-            return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte. "
+            return (f"Already there: {_label_path(s, twin)} is the same file, {same}. "
                     f"Nothing was saved again. {ONLY_FILE}")
         if real.exists():
             raise ToolError(f"'{label}' already exists and is a DIFFERENT file: it was not "
@@ -1442,7 +1445,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         source = str(args.get("uid") or "").strip(), a["name"]
         warn = ""
         if source not in twin_told:
-            twin, whole = twin_elsewhere(s, real, data)
+            twin, whole = twin_elsewhere(s, real, data, mark)
             # in una sottocartella precisa («salva in Prove fatture») la copia può
             # essere voluta, e il modello spesso non insiste: decide l'utente dalla
             # scheda. Non se la copia è già lì sotto, né in un lavoro in cui la
@@ -1453,39 +1456,56 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 warn = _label_path(s, twin)
             elif twin is not None:
                 twin_told.add(source)
-                return (f"Already there: {_label_path(s, twin)} is the same file, byte for byte, "
+                return (f"Already there: {_label_path(s, twin)} is the same file, {same}, "
                         f"in another folder. Nothing was saved again: tell the user where it is. {ONLY_FILE} "
                         "Only if the user explicitly asked for a second copy, or for all the "
                         "files in this folder, make this same call again.")
         check_similar(s, real.parent, real)
         size = f"{len(data) // 1024 or 1} KB"
         view = "\n".join((
+            _("Mail salvata in PDF ({size}), senza immagini").format(size=size) if mark else
             _("Allegato: {name} ({size})").format(name=_one_line(a["name"]), size=size),
             _("Da: {sender}").format(sender=_one_line(a["from"])),
             _("Oggetto: {subject}").format(subject=_one_line(a["subject"])),
             _("Data: {date}").format(date=a["date"]),
             *([_("⚠ C'è già una copia identica: {path}").format(path=_one_line(warn))]
               if warn else []))) + "\n"
+        if mark:
+            shown = a["text"].splitlines()
+            more = len(shown) > document.MAX_PREVIEW_LINES
+            view += "\n" + "\n".join(shown[:document.MAX_PREVIEW_LINES] + ["…"] * more) + "\n"
         try:
-            apply_data(s, raw, real, label, None, data, "attachment", view)
+            apply_data(s, raw, real, label, None, data, "mail_pdf" if mark else "attachment", view)
         except Rejected:
             if not warn:
                 raise
-            return (f"Already there: {warn} is the same file, byte for byte, in another folder. "
+            return (f"Already there: {warn} is the same file, {same}, in another folder. "
                     "The user chose not to make a second copy: do not ask again.")
         twin_told.discard(source)      # una copia in più: per un'altra ancora si richiede
         # Nanbeige (prova del 2026-12-29) passava solo la cartella e poi diceva
         # di aver messo la data nel nome, come chiesto
-        own = (" The file kept the attachment's own name: nothing was added to it." if into
-               else "")
+        own = "" if not into else (
+            " OllaDesk made the file name from date, sender and subject." if mark else
+            " The file kept the attachment's own name: nothing was added to it.")
         if warn:
             own += f" An identical copy was already in {warn}: tell the user."
         if not whole:
             own += (" The shared folder has too many files to check them all: tell the user that "
                     "the same file may already be in another subfolder.")
-        return f"Saved {label} ({size}): the original attachment, unchanged.{own}"
+        what = ("a PDF of the original text of the message, without its images." if mark
+                else "the original attachment, unchanged.")
+        return f"Saved {label} ({size}): {what}{own}"
 
-    def same_file(s: Shared, real: Path, data: bytes) -> str | None:
+    def is_twin(path: Path, st: os.stat_result, data: bytes, mark: str) -> bool:
+        if mark:
+            if path.suffix.lower() != ".pdf":
+                return False
+            with path.open("rb") as fh:
+                fh.seek(max(0, st.st_size - 1024))
+                return document.mail_mark(fh.read()) == mark
+        return st.st_size == len(data) and path.read_bytes() == data
+
+    def same_file(s: Shared, real: Path, data: bytes, mark: str = "") -> str | None:
         """Percorso relativo di un file identico nella cartella di `real`: il
         modello può dare allo stesso allegato un nome diverso ogni volta."""
         try:
@@ -1497,9 +1517,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             path = real.parent / name
             try:
                 st = path.lstat()
-                if (stat.S_ISREG(st.st_mode) and st.st_size == len(data)
+                if (stat.S_ISREG(st.st_mode)
                         and not targets.files.excluded(s, [*base, name], False)
-                        and path.read_bytes() == data):
+                        and is_twin(path, st, data, mark)):
                     return "/".join((*base, name))
             except OSError:
                 continue
@@ -1507,7 +1527,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
 
     twin_told: set[tuple[str, str]] = set()
 
-    def twin_elsewhere(s: Shared, real: Path, data: bytes) -> tuple[str | None, bool]:
+    def twin_elsewhere(s: Shared, real: Path, data: bytes,
+                       mark: str = "") -> tuple[str | None, bool]:
         """Un file identico nel resto della cartella condivisa: 15 PDF già nelle
         sottocartelle dei fornitori sono stati salvati di nuovo nella cartella
         che le contiene (prova del 2026-12-29). Solo tra i file che il modello
@@ -1524,9 +1545,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 path = Path(dirpath, name)
                 try:
                     st = path.lstat()
-                    if (stat.S_ISREG(st.st_mode) and st.st_size == len(data)
+                    if (stat.S_ISREG(st.st_mode)
                             and not targets.files.excluded(s, [*base, name], False)
-                            and path.read_bytes() == data):
+                            and is_twin(path, st, data, mark)):
                         return "/".join((*base, name)), True
                 except OSError:
                     continue
@@ -1815,7 +1836,10 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             {"type": "object", "required": ["uid", "name", "path"], "properties": {
                 "uid": {"type": "string", "description": "The uid of the message."},
                 "name": {"type": "string",
-                         "description": "The attachment name shown by search_mail or read_mail."},
+                         "description": "The attachment name shown by search_mail or read_mail. "
+                                        "\"message\" saves the text of the message itself as a PDF: "
+                                        "only for a message without attachments, when the user asked "
+                                        "for receipts or for the messages."},
                 "path": {"type": "string", "description": (
                     "Where to save it, starting with a shared folder and ending with the "
                     "file name, same extension. If the user asked for something in the name "

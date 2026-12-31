@@ -189,6 +189,45 @@ def _draw_emoji(doc: QTextDocument) -> None:
         cur.insertImage(fmt)
 
 
+_MARK_RE = re.compile(rb"%OllaDesk-mail ([0-9a-f]{64})\n")
+
+
+def mail_pdf(subject: str, lines: list[str], text: str, note: str, mark: str) -> bytes:
+    """Una mail in PDF (F7): il suo testo com'è, non come Markdown. `mark`,
+    un'impronta della mail, resta in un commento del PDF: due PDF della stessa
+    mail non sono uguali byte per byte, perché dentro c'è l'ora."""
+    if not isinstance(QCoreApplication.instance(), QGuiApplication):
+        raise DocumentError("documents cannot be built here (no Qt application).")
+    doc = QTextDocument()
+    font = QFont()
+    font.setPointSizeF(11)
+    if hasattr(font, "setFeature"):      # Qt 6.7: «fi» resta due lettere, così si cerca
+        font.setFeature(QFont.Tag("liga"), 0)
+    doc.setDefaultFont(font)
+    doc.setMetaInformation(QTextDocument.MetaInformation.DocumentTitle, subject)
+    plain, title, small = QTextCharFormat(), QTextCharFormat(), QTextCharFormat()
+    title.setFontPointSize(15)
+    title.setFontWeight(QFont.Weight.Bold)
+    small.setFontPointSize(9)
+    small.setForeground(QColor("#666666"))
+    cur = QTextCursor(doc)
+    cur.insertText(subject + "\n", title)
+    cur.insertText("\n".join(lines) + "\n", plain)
+    cur.insertText(note + "\n\n", small)
+    cut = len(text) > MAX_CHARS
+    cur.insertText(text[:MAX_CHARS] + ("\n[…]" if cut else ""), plain)
+    data = build_pdf(doc)
+    # prima di «startxref»: le posizioni degli oggetti non cambiano
+    head, key, tail = data.rpartition(b"startxref")
+    return head + b"%OllaDesk-mail " + mark.encode("ascii") + b"\n" + key + tail
+
+
+def mail_mark(tail: bytes) -> str:
+    """L'impronta della mail nella fine di un PDF fatto da `mail_pdf`, o ""."""
+    m = _MARK_RE.search(tail)
+    return m[1].decode("ascii") if m else ""
+
+
 def build_pdf(doc: QTextDocument) -> bytes:
     """Il PDF; `doc` cambia (a capo del codice, emoji) e poi non serve più."""
     _wrap_code(doc)

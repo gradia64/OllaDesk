@@ -31,6 +31,8 @@ MAX_ERRORS = 3           # salvataggi falliti della stessa mail
 MAX_PLACES = 20       # cartelle nominate nel resoconto
 MAX_REST = 10            # allegati non salvati nominati al modello
 MAX_ABSENT = 15          # documenti che mancano nel foglio, nominati
+MESSAGE = "message"      # al posto del nome di un allegato: la mail stessa in PDF (F7)
+NOT_DOCUMENTS = (".p7s", ".asc", ".sig", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ics")
 MAX_IDLE = 2             # gruppi di fila senza nessuna mail finita, poi ci si ferma
 MAX_TEXT = 60_000        # testo tenuto per controllare importi e date
 
@@ -62,6 +64,15 @@ _MONTHS = (("gen", "jan", "ene"), ("feb", "fév", "fev"), ("mar", "mär"), ("apr
 
 
 _THERE = " (already there)"
+
+
+def documents(mail: dict) -> list[str]:
+    """Gli allegati di una mail che possono essere un documento."""
+    return [n for n in map(str, mail.get("attachments") or []) if not n.lower().endswith(NOT_DOCUMENTS)]
+
+
+def is_message(name: object) -> bool:
+    return str(name or "").strip().lower() in (MESSAGE, MESSAGE + ".pdf")
 
 
 def _plain(saved: str) -> str:

@@ -26,9 +26,9 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from . import mail_jobs
+from . import document, mail_jobs
 from .i18n import _
-from email.utils import getaddresses
+from email.utils import getaddresses, parseaddr
 
 from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, address_list,
                    build_draft, quoted, reply_fields)
@@ -87,8 +87,10 @@ SAVE_NOTE = (
     " You can save the ORIGINAL file of an attachment in a shared folder with "
     "save_mail_attachment, one call per attachment (the user confirms). Never rebuild an "
     "attachment with write_file or write_document: it would not be the original. Existing "
-    "files are never overwritten. A message without attachments has no file to save: tell "
-    "the user which ones."
+    "files are never overwritten. A message without attachments has no file: only if the user "
+    "asked for receipts, or for the messages themselves, save it with name \"message\" and OllaDesk "
+    "makes a PDF of its original text. If the user asked for attachments, do not: tell the user "
+    "which ones have none."
 )
 NO_SAVE_NOTE = (
     " In this conversation you CANNOT save attachments as files: you can only read their text. "
@@ -325,6 +327,10 @@ def job_board(job: mail_jobs.MailJob) -> str:
                          "supplier, date and amount with mark_mails;")
         elif not first["save_to"]:
             steps.append("- read what you need, then call mark_mails with status done;")
+        if first["save_to"] and any(not mail_jobs.documents(i["mail"]) for i in job.group):
+            steps.append("- a message without attachments: only if the user asked for receipts, or for "
+                         "the messages themselves, save it with save_mail_attachment and name "
+                         f"\"{mail_jobs.MESSAGE}\"; otherwise it has nothing to save;")
         steps.append("- if it is not what the user asked for, or it has nothing to save, call "
                      "mark_mails with status skipped and a short reason in the user's language: the "
                      "user reads it.")
@@ -909,7 +915,11 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             uid, folder = folder_of(args)
             item = job.get(folder, uid)
             name = str(args.get("name") or "")
+            if mail_jobs.is_message(name):
+                name = mail_jobs.MESSAGE
             if item is None:
+                if box.ledger is not None and name == mail_jobs.MESSAGE:
+                    box.ledger.wanted_pdf(folder or box.default_folder, uid)
                 out = run(args)
                 if box.ledger is not None:
                     box.ledger.saved(folder or box.default_folder, uid, name, saved_label(out))
@@ -1026,8 +1036,53 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         if saves[0] > MAX_SAVES:
             raise ToolError(f"attachment limit reached ({MAX_SAVES} in this answer): stop here "
                             "and tell the user which attachments are left to save.")
-        return get_attachment(args, box.attachment_file)
+        try:
+            return get_attachment(args, box.attachment_file)
+        except ToolError as e:
+            # un allegato che si chiama davvero «message» ha la precedenza
+            if isinstance(e.__context__, AttachmentNotFound):
+                if mail_jobs.is_message(args.get("name")):
+                    return message_file(args)
+                if not e.__context__.names:
+                    raise ToolError(f"{e}\nIf the user asked for receipts, or for the messages "
+                                    f"themselves, use name \"{mail_jobs.MESSAGE}\": OllaDesk saves the "
+                                    "text of this message as a PDF.") from None
+            raise
     box.fetch_file = fetch_file
+
+    whole_told: set[tuple[str, str]] = set()
+
+    def message_file(args: dict) -> dict:
+        """La mail stessa in PDF (F7). Il testo lo prende OllaDesk dalla
+        casella: il modello non lo riscrive. Niente si scarica dalla rete."""
+        uid, folder = folder_of(args)
+        try:
+            m = box.message_file(uid, folder)
+        except MailError as e:
+            raise ToolError(str(e)) from None
+        where = m["folder"], m["uid"]
+        if (docs := mail_jobs.documents(m)) and where not in whole_told:
+            whole_told.add(where)
+            raise ToolError("nothing was saved: this message has attachments, and the document is "
+                            "usually there. Save them by name:\n" + untrusted("; ".join(docs))
+                            + "\nOnly if the user asked for the text of the message too, make this "
+                            "same call again.")
+        if not m["text"].strip():
+            raise ToolError("this message has no text, only images: a PDF would be empty. Nothing "
+                            "was saved: tell the user.")
+        try:
+            data = document.mail_pdf(m["subject"], [
+                _("Da: {sender}").format(sender=m["from"]), _("Data: {date}").format(date=m["date"])],
+                m["text"], _("Testo della mail salvato da OllaDesk il {date}. Immagini, impaginazione "
+                             "e allegati non ci sono.").format(date=dt.date.today().isoformat()),
+                m["mark"])
+        except document.DocumentError as e:
+            raise ToolError(str(e)) from None
+        job.add_text(m["folder"], m["uid"], m["text"])
+        box.saw(m["folder"], m["uid"], "\n".join((m["date"], m["from"], m["subject"], m["text"])))
+        who = parseaddr(m["from"])
+        return {**m, "data": data, "name": " ".join((
+            m["date"][:10].replace("?", ""), (who[0] or who[1])[:40], m["subject"][:80])).strip() + ".pdf"}
 
     def attachment(args: dict) -> str:
         guard()

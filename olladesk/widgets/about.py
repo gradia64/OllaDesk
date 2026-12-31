@@ -140,6 +140,9 @@ HELP_SECTIONS = (
         "• Con una cartella allegata e gli strumenti su «Scrivere file» o «Accesso completo» "
         "salva gli allegati originali (PDF, immagini, documenti, XML e P7M) nella cartella, con la tua conferma. I "
         "file che ci sono già non vengono sovrascritti.\n"
+        "• Se chiedi le ricevute, una mail senza allegato si salva in PDF con mittente, data, oggetto e "
+        "testo originale. Non scarica niente dalla rete, quindi le immagini mancano. È una copia "
+        "leggibile, non un documento fiscale.\n"
         "• Su molte mail lavora a gruppi e alla fine mostra il resoconto. Se si interrompe, "
         "scrivi «continua» nella stessa conversazione.\n"
         "• Con più account, la freccia accanto alla busta sceglie la casella.")),

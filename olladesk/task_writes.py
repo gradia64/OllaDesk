@@ -25,7 +25,8 @@ from .tools import ToolError
 
 DOUBLES = ("report", "add")        # riga doppia: segnalarla, o aggiungerla con una nota
 KINDS = {"create": "created", "replace": "changed", "edit": "changed",
-         "attachment": "attachments", "mkdir": "folders"}
+         "attachment": "attachments", "mail_pdf": "messages",
+         "mkdir": "folders"}
 MAX_CHECKED_CHARS = 2_000_000
 MAX_PAIRS = 4_000_000              # righe confrontate a coppie
 MAX_NAMES = 10                     # nomi nella nota per l'utente
@@ -234,6 +235,7 @@ class TaskWrites:
                 ("created", _("File creati: {names}")),
                 ("changed", _("File cambiati: {names}")),
                 ("attachments", _("Allegati salvati: {names}")),
+                ("messages", _("Mail salvate in PDF: {names}")),
                 ("folders", _("Cartelle create: {names}"))) if self.written.get(key)]
             if self.copies:
                 lines.append(_("Copie dei file com'erano: {names}").format(names=names(self.copies)))

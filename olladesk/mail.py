@@ -32,6 +32,7 @@ import base64
 import datetime as dt
 import email
 import email.policy
+import hashlib
 import html
 import imaplib
 import mimetypes
@@ -944,18 +945,14 @@ class Mailbox:
             out["labels"] = labels
         return out
 
-    def attachment_file(self, uid, name: str, folder: str = "") -> dict:
-        """Un allegato com'è nella mail (byte originali), con mittente, oggetto
-        e data del messaggio per la scheda di conferma. Il messaggio si scarica
-        con BODY.PEEK[]: resta non letto."""
+    def _whole(self, uid, folder: str):
+        """(uid, cartella, messaggio) scaricato per intero con BODY.PEEK[]:
+        resta non letto."""
         s = self._s
         s.ensure()
         uid = str(uid or "").strip()
         if not uid.isdigit():
             raise MailError("uid must be the number shown by search_mail")
-        wanted = clean(str(name or "")).strip()
-        if not wanted:
-            raise MailError("name must be an attachment name shown by read_mail")
         folder = (folder or "").strip() or self.default_folder
         s.examine(folder)
         typ, data = s._cmd("uid", "FETCH", uid, "(UID RFC822.SIZE)")
@@ -966,7 +963,7 @@ class Mailbox:
         if not sz:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
         if int(sz.group(1)) > MAX_ATTACH_MESSAGE:
-            raise MailError("the message is too large to get its attachments "
+            raise MailError("the message is too large to download "
                             f"(over {MAX_ATTACH_MESSAGE // 1_000_000} MB)")
         typ, data = s._cmd("uid", "FETCH", uid, "(UID BODY.PEEK[])")
         if typ != "OK":
@@ -974,7 +971,33 @@ class Mailbox:
         bodies = dict(_fetched(data))
         if uid not in bodies:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
-        msg = email.message_from_bytes(bodies[uid], policy=email.policy.default)
+        return uid, folder, email.message_from_bytes(bodies[uid], policy=email.policy.default)
+
+    @staticmethod
+    def _about(msg) -> dict:
+        """Mittente, oggetto e data per la scheda di conferma."""
+        d = message_date(msg)
+        return {"from": address_header(msg, "From"),
+                "subject": header(msg, "Subject") or "(no subject)",
+                "date": d.strftime("%Y-%m-%d %H:%M") if d else "?"}
+
+    def message_file(self, uid, folder: str = "") -> dict:
+        """Il testo intero di una mail, per salvarla in PDF (F7)."""
+        uid, folder, msg = self._whole(uid, folder)
+        text, names = body_text(msg)
+        about = self._about(msg)
+        # la stessa mail si riconosce anche se il PDF è fatto in un altro momento
+        same = (about["from"], header(msg, "Message-ID") or header(msg, "Date"), about["subject"], text)
+        return {"uid": uid, "folder": folder, "text": text, "attachments": names, **about,
+                "mark": hashlib.sha256("\n".join(same).encode("utf-8", "replace")).hexdigest()}
+
+    def attachment_file(self, uid, name: str, folder: str = "") -> dict:
+        """Un allegato com'è nella mail (byte originali), con mittente, oggetto
+        e data del messaggio per la scheda di conferma."""
+        wanted = clean(str(name or "")).strip()
+        if not wanted:
+            raise MailError("name must be an attachment name shown by read_mail")
+        uid, folder, msg = self._whole(uid, folder)
         found = attachment_parts(msg)
         match = [(part, n) for part, n in found if n == wanted] or \
                 [(part, n) for part, n in found if n.lower() == wanted.lower()]
@@ -992,11 +1015,7 @@ class Mailbox:
         if len(payload) > MAX_ATTACHMENT:
             raise MailError(f"the attachment is too large "
                             f"(over {MAX_ATTACHMENT // 1_000_000} MB)")
-        d = message_date(msg)
-        return {"uid": uid, "folder": folder, "name": wanted, "data": payload,
-                "from": address_header(msg, "From"),
-                "subject": header(msg, "Subject") or "(no subject)",
-                "date": d.strftime("%Y-%m-%d %H:%M") if d else "?"}
+        return {"uid": uid, "folder": folder, "name": wanted, "data": payload, **self._about(msg)}
 
     def attachment(self, uid, name: str, folder: str = "") -> dict:
         """Testo di un allegato (PDF, documenti, testo), con lo stesso codice

@@ -7290,6 +7290,171 @@ def test_save_mail_attachment():
         assert write_tools.similar_names(a, b) is same, (a, b)
 
 
+def test_save_mail_as_pdf():
+    """0.12, F7: una ricevuta senza allegato si salva in PDF con il suo testo,
+    che il modello non riscrive. Copie, scheda, annullamento, lavori e
+    registro delle attività funzionano come per gli allegati."""
+    import dataclasses
+    from email.message import EmailMessage
+
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import context, document, file_tools, mail_jobs, mail_tools, task_mails, tools, write_tools
+    from olladesk.task_writes import TaskWrites
+    from olladesk.widgets.message import ChangeCard
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    srv = _mail_server()
+
+    def put(subject, body, *files, html=None):
+        m = EmailMessage()
+        m["From"], m["Subject"] = "Pago <ricevute@pago.example>", subject
+        m["Date"], m["Message-ID"] = "Tue, 22 Dec 2026 10:00:00 +0100", f"<{abs(hash(subject))}@pago.example>"
+        m.set_content(body)
+        if html:
+            m.add_alternative(html, subtype="html")
+        for name in files:
+            m.add_attachment(b"%PDF-1.4 x", maintype="application", subtype="octet-stream", filename=name)
+        srv.add(m.as_bytes())
+
+    long = "\n".join(f"riga {n} del testo" for n in range(900))
+    put("Ricevuta uno", "# Totale: 59,31 € EUR\n* non è un elenco\n<b>x</b> ![a](file:///etc/passwd) 😀\n" + long)
+    put("Ricevuta due", "", html="<style>p{}</style><p>Importo <b>7,70 EUR</b></p>"
+        "<img src='https://spia.example/p.png'><script>rubato()</script>")
+    put("Ricevuta tre", "in allegato", "tre.pdf")
+    put("Ricevuta quattro", "", html="<img src='https://spia.example/x.png'>")
+    put("Ricevuta cinque", "Totale 5,00 EUR", "message")
+    reg, box, call_mail = _mail_tools(srv)
+    try:
+        out, err = call_mail("search_mail", query="Ricevuta", limit=20)
+        uids = {w: re.search(rf"Ricevuta {w}\n +uid (\d+)", out)[1]
+                for w in ("uno", "due", "tre", "quattro", "cinque")}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Ricevute"
+            root.mkdir()
+            shared = [file_tools.Shared("Ricevute", root, True)]
+            seen, answer = [], [True]
+            journal = write_tools.WriteJournal()
+
+            def approve(ch):
+                seen.append(ch)
+                return answer[0]
+
+            def registry(ask, jr=None, task=None):
+                return tools.ToolRegistry([
+                    dataclasses.replace(t, run=box.save_in_job(t.run)) if t.name == "save_mail_attachment" else t
+                    for t in write_tools.make_write_tools(shared, ask, write_tools.WriteJournal() if jr is None else jr,
+                                                          attachments=box.fetch_file, task=task)])
+            wreg = registry(approve, journal)
+
+            def save(word, path, name="message", reg=None):
+                return tools.run_call(reg or wreg, {"name": "save_mail_attachment", "arguments": {
+                    "uid": uids[word], "name": name, "path": path}})
+
+            # la scheda mostra il testo; rifiutata non scrive niente
+            answer[0] = False
+            out, err = save("uno", "Ricevute/a.pdf")
+            assert err and "the user rejected" in out and not list(root.iterdir()), out
+            view = write_tools.Request(1, seen[-1]).view()
+            assert view["kind"] == "mail_pdf" and view["allow_rest"] is True
+            for piece in ("ricevute@pago.example", "2026-12-22", "Ricevuta uno", "59,31 €", "…"):
+                assert piece in view["diff"], piece
+            assert "riga 800" not in view["diff"]
+            card = ChangeCard(view, "dark")
+            assert "una mail in PDF" in card.title.text() and card.apply_btn.text() == "Salva il PDF"
+            assert "altre mail" in card.rest_btn.text()
+            answer[0] = True
+            out, err = save("uno", "Ricevute/a.pdf")
+            assert not err and out.startswith("Saved Ricevute/a.pdf") and "original text" in out, out
+            assert mail_tools.saved_label(out) == "Ricevute/a.pdf"
+            text, note = context.extract_text(root / "a.pdf")
+            flat = " ".join(text.split())
+            for piece in ("Ricevuta uno", "Pago <ricevute@pago.example>", "2026-12-22", "# Totale: 59,31 € EUR",
+                          "* non è un elenco", "<b>x</b> ![a](file:///etc/passwd)", "riga 899 del testo",
+                          "salvato da OllaDesk"):
+                assert piece in flat, (piece, flat[-300:])
+            data = (root / "a.pdf").read_bytes()
+            assert data.startswith(b"%PDF") and data.rstrip().endswith(b"%%EOF") and not note
+            # la posizione dell'indice è rimasta giusta
+            at = int(data.rpartition(b"startxref")[2].split()[0])
+            assert data[at:at + 4] == b"xref" or b" obj" in data[at:at + 20], data[at:at + 20]
+            # rifatto più tardi non è uguale byte per byte: si riconosce lo stesso
+            n = len(seen)
+            for path in ("Ricevute/a.pdf", "Ricevute/altro nome.pdf", "Ricevute"):
+                out, err = save("uno", path)
+                assert not err and out.startswith("Already there: Ricevute/a.pdf"), out
+                assert mail_tools.saved_label(out) == "Ricevute/a.pdf" and "byte for byte" not in out
+            assert len(seen) == n and [p.name for p in root.iterdir()] == ["a.pdf"]
+            # un'altra mail non prende il suo posto
+            out, err = save("due", "Ricevute/a.pdf")
+            assert err and "DIFFERENT" in out and (root / "a.pdf").read_bytes() == data, out
+            # in una cartella il nome lo fa OllaDesk; dall'HTML solo il testo
+            out, err = save("due", "Ricevute/", "Message.pdf")
+            assert not err and "OllaDesk made the file name" in out, out
+            f = root / "2026-12-22 Pago Ricevuta due.pdf"
+            text = " ".join(context.extract_text(f)[0].split())
+            assert "7,70 EUR" in text and "rubato" not in text and "spia" not in text, text
+            assert b"spia.example" not in f.read_bytes()
+            # con un allegato vero si salva quello; il testo solo se si insiste
+            out, err = save("tre", "Ricevute/tre.pdf")
+            assert err and "tre.pdf" in out and mail_tools.MAIL_DATA_OPEN in out, out
+            out, err = save("tre", "Ricevute/tre.pdf")
+            assert not err and b"OllaDesk-mail" in (root / "tre.pdf").read_bytes(), out
+            # solo immagini: niente PDF vuoto. Un allegato di nome «message» resta un allegato
+            n = len(seen)
+            out, err = save("quattro", "Ricevute/q.pdf")
+            assert err and "only images" in out, out
+            out, err = save("cinque", "Ricevute/c.pdf")
+            assert err and "cannot be saved" in out and len(seen) == n, out
+            # senza allegati, un nome inventato: gli si dice che cosa può fare
+            out, err = save("due", "Ricevute/x.pdf", "ricevuta.pdf")
+            assert err and '"message"' in out, out
+            out, err = save("tre", "Ricevute/x.pdf", "ricevuta.pdf")
+            assert err and '"message"' not in out, out
+            assert journal.undo([root]) == [] and not list(root.iterdir())
+            assert not srv.written(), srv.written()
+
+            # in un lavoro: basta il PDF, e il gruppo dice come si fa
+            box.job.save_labels = ("Ricevute",)
+            out, err = call_mail("start_mail_job", query="Ricevuta due", save_to="Ricevute", task="ricevute")
+            assert not err and 'name "message"' in out, out
+            out, err = save("due", "Ricevute/")
+            item = next(iter(box.job.items.values()))
+            assert not err and item["state"] == mail_jobs.DONE and item["parts"].keys() == {"message"}, item
+
+            # in un'attività: resoconto e registro
+            rules = TaskWrites(unsure="off")
+            led = task_mails.Ledger("abcdef7777", 1.0, "Salva le ricevute")
+            led.box, led.roots, box.ledger, box.saw = "x", {"Ricevute": root}, led, led.saw
+            for word in ("uno", "due"):
+                call_mail("search_mail", query=f"Ricevuta {word}")
+            out, err = save("uno", "Ricevute/uno.pdf", reg=registry(rules.ask, task=rules))
+            assert not err and rules.result()["wrote"]["messages"] == 1, out
+            assert "Mail salvate in PDF: Ricevute/uno.pdf" in rules.note() and "Allegati" not in rules.note()
+            led.commit(True)
+            left = task_mails._load("abcdef7777")
+            assert [m["saved"] for m in left.values()] == [["Ricevute/uno.pdf"]], left
+            # PDF non riuscito: la mail resta da fare, anche con la riga nel foglio
+            task_mails.clear("abcdef7777")
+            led = task_mails.Ledger("abcdef7777", 2.0, "Salva le ricevute, con una riga per ciascuna")
+            led.box, led.roots, box.ledger, box.saw = "x", {"Ricevute": root}, led, led.saw
+            box.job.items.clear()
+            call_mail("search_mail", query="Ricevuta uno")
+            led.reading(lambda _a: "Pago\t2026-12-22\t59.31")({"path": "Ricevute/spese.xlsx"})
+            where = next(w for w, m in led._listed.items() if m["subject"] == "Ricevuta uno")
+            led.saw(*where, "2026-12-22 totale 59,31 €")
+            assert led._rows(where) and led._outcome(where, led._listed[where], True)[0] == "done"
+            out, err = save("uno", "Ricevute/uno.txt", reg=registry(rules.ask, task=rules))
+            assert err and led._outcome(where, led._listed[where], True)[0] == "", out
+            out, err = save("uno", "Ricevute/uno.pdf", reg=registry(rules.ask, task=rules))
+            assert not err and led._outcome(where, led._listed[where], True)[0] == "done", out
+            task_mails.clear("abcdef7777")
+    finally:
+        box.close()
+    assert document.mail_mark(b"%OllaDesk-mail zz\n") == "" and not mail_jobs.is_message("messaggio.pdf")
+    assert write_tools.ALLOW_REST_OF["mail_pdf"] == {"mail_pdf"}
+
+
 def test_save_mail_attachment_card_and_notes():
     """La scheda di conferma, e la nota che dice cosa non si può fare (S3)."""
     from olladesk import mail, mail_tools

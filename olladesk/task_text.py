@@ -117,7 +117,8 @@ def _writes(result: dict) -> list[str]:
     lines, wrote, held = [], result.get("wrote") or {}, result.get("held") or {}
     parts = [text.format(n=wrote[k]) for k, text in (
         ("created", _("file creati: {n}")), ("changed", _("file cambiati: {n}")),
-        ("attachments", _("allegati salvati: {n}")), ("folders", _("cartelle create: {n}")),
+        ("attachments", _("allegati salvati: {n}")),
+        ("messages", _("mail salvate in PDF: {n}")), ("folders", _("cartelle create: {n}")),
         ("copies", _("copie fatte prima: {n}"))) if wrote.get(k)]
     if parts:
         lines.append(_("Scritto: {what}.").format(what=", ".join(parts)))
