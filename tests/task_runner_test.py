@@ -599,6 +599,97 @@ assert runner.run_now(tid) and runner.remove(tid) and idle()
 assert runner.tasks() == [] == schedule.load()
 print("8. arresto, disco pieno e chat eliminata OK")
 
+# --------------------- 9. la posta rifiuta, il modello scrive male una chiamata
+
+import imaplib  # noqa: E402
+from email.message import EmailMessage  # noqa: E402
+
+from fake_imap import FakeImap  # noqa: E402
+from olladesk import engine as engine_mod, mail, mail_tools  # noqa: E402
+
+srv = FakeImap(gmail=False)
+m = EmailMessage()
+m["From"], m["To"], m["Subject"] = "Delta <a@delta.example>", srv.USER, "Fattura 7"
+m["Date"] = datetime.datetime.fromtimestamp(START + 49 * DAY).astimezone().strftime("%a, %d %b %Y %H:%M:%S %z")
+m.set_content("Fattura, totale 25,00 EUR")
+srv.add(bytes(m))
+box = {"id": "mb1", "name": "Casa", "address": srv.USER, "host": "mail.example.com"}
+settings["mail_accounts"] = [box]
+local = mail.Account(srv.USER, "mail.example.com", password=srv.PASSWORD)
+mail_account.account_from_entry = lambda e, password=None: local if e else None
+mail_account.configured = lambda _s: True
+make_tools = mail_tools.make_tools
+mail_tools.make_tools = lambda *a, **k: make_tools(*a, **{**k, "connect": lambda: imaplib.IMAP4(
+    "127.0.0.1", srv.port, timeout=5)})
+FIND = [{"name": "search_mail", "arguments": {"query": "Fattura"}}]
+READ = [{"name": "read_mail", "arguments": {"uid": "1", "folder": "INBOX"}}]
+real_call = tools.run_call
+
+
+def refuse(first, last, name):
+    """Il server rifiuta dalla chiamata `first` alla `last` allo strumento `name`."""
+    seen = [0]
+
+    def call(reg, c):
+        if c.get("name") == name:
+            seen[0] += 1
+            srv.refuse_fetch = first <= seen[0] <= last
+        try:
+            return real_call(reg, c)
+        finally:
+            srv.refuse_fetch = False
+    tools.run_call = call
+
+
+try:
+    AGAIN = [{"name": "search_mail", "arguments": {"query": "Fattura", "limit": 5}}]
+    for script, broken, half in (([FIND], (1, 9, "search_mail"), True), ([FIND, AGAIN], (1, 1, "search_mail"), False),
+                                 ([AGAIN, FIND], (2, 2, "search_mail"), True),
+                                 ([FIND, READ], (1, 9, "read_mail"), True), ([FIND, READ], (9, 9, "read_mail"), False)):
+        clear()
+        clock[0] = START + 50 * DAY
+        tid = add("registra le fatture", mail=True, period={"kind": "last"})
+        fake.script = [list(s) for s in script]
+        refuse(*broken)
+        clock[0] += HOUR + 20
+        runner.tick()
+        assert idle()
+        r = last_result(tid)
+        assert r["outcome"] == "done" and (r.get("cut") == "server") == half, (script, broken, r)
+        assert bool(runner.task(tid)["last_ok"]) != half
+        assert ("la posta non ha risposto" in task_text.outcome(r)) == half, task_text.outcome(r)
+        if half:        # il giorno dopo la fattura si trova ancora
+            tools.run_call = real_call
+            clock[0] += DAY
+            fake.script = [FIND]
+            runner.tick()
+            assert idle() and last_result(tid)["outcome"] == "done"
+            found = engine.chat(runner.task(tid)["chat"])["messages"][-1]["tool_rounds"][0]["calls"][0]["result"]
+            assert "Fattura 7" in found and runner.task(tid)["last_ok"], found
+finally:
+    tools.run_call, mail_tools.make_tools = real_call, make_tools
+
+# una chiamata scritta male si ripete, senza perdere i giri già fatti (Inkling, 2026-12-31)
+clear()
+tid = add("leggi", paths=[docs])
+LIST = [{"name": "list_files", "arguments": {}}]
+fake.script = [LIST, "", "Salvo il file.", LIST]
+assert runner.run_now(tid) and idle()
+answer = engine.chat(runner.task(tid)["chat"])["messages"][-1]
+assert last_result(tid)["outcome"] == "done" and len(answer["tool_rounds"]) == 2, last_result(tid)
+assert answer["content"].startswith("Salvo il file.\n\n"), answer["content"]
+asked = [m["content"] for m in fake.payloads[-1]["messages"]]
+assert asked.count(engine_mod.BAD_CALL_REQUEST) == 2 and "Inkling2" not in json.dumps(asked)
+# sempre: si ferma con l'errore e il suggerimento, non gira all'infinito
+fake.script, before = ["x"] * 9, len(fake.payloads)
+assert runner.run_now(tid) and idle()
+r = last_result(tid)
+assert r["outcome"] == "failed" and "tool call" in r["error"], r
+assert len(fake.payloads) - before == engine_mod.MAX_BAD_CALLS + 1 and engine_mod.failure_hint(r["error"])
+assert not engine_mod.failure_hint("Errore dal server: modello esploso")
+fake.script = []
+print("9. posta che rifiuta e chiamate scritte male OK")
+
 (mail_account.account_from_entry, mail_account.configured,
  calendar_account.configured, calendar_account.usable) = real
 runner.stop()

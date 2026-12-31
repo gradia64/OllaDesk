@@ -165,7 +165,12 @@ class FakeOllama:
                     if m["role"] == "assistant" and m.get("tool_calls"):
                         done_rounds += 1
                 try:
-                    if fake.script and offers:
+                    if fake.script and offers and isinstance(fake.script[0], str):
+                        # come Ollama con una chiamata scritta male: 200, poi l'errore
+                        self._line({"message": {"content": fake.script.pop(0)}})
+                        self._line({"error": "invalid Inkling2 tool call: invalid character '}' "
+                                             "after top-level value"})
+                    elif fake.script and offers:
                         self._line({"message": {"content": "", "tool_calls": [
                             {"function": c} for c in fake.script.pop(0)]}})
                         self._line({"done": True})

@@ -236,6 +236,12 @@ def _pdf_text(path: Path, limit: int, deadline: float | None = None) -> tuple[st
         return "", _('impossibile leggere il PDF {name}: {error}').format(name=path.name, error=e)
 
 
+def _foreign(text: str) -> str:
+    from . import sheet_edit       # qui: importa a sua volta gli allegati
+    code = sheet_edit.code(text)
+    return code if code != sheet_edit.CODES.get(sheet_edit.home_currency()) else ""
+
+
 def extract_text(path: Path, limit: int = MAX_TEXT_CHARS,
                  deadline: float | None = None) -> tuple[str, str | None]:
     """Restituisce (contenuto, nota di errore o None), al massimo `limit` caratteri.
@@ -251,7 +257,8 @@ def extract_text(path: Path, limit: int = MAX_TEXT_CHARS,
     if kind == "pdf":
         text, note = _pdf_text(path, limit, deadline)
     elif kind == "document":
-        text, note = office_text(path, limit, deadline)
+        # «25 USD» se la cella lo dice solo nel formato: il modello crederebbe euro
+        text, note = office_text(path, limit, deadline, money=_foreign)
     else:
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as fh:

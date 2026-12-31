@@ -225,8 +225,8 @@ def _cell_cents(text: str) -> set[int]:
 
 
 def row_currency(line: str, value: int) -> str:
-    """La valuta che una riga di `Sheet` scrive per quei centesimi; "" se mostra
-    solo il numero: il formato della cella nel testo non si vede."""
+    """La valuta che una riga di `Sheet` scrive per quei centesimi, anche solo nel
+    formato (`office_text` con `money`); "" se non la dice."""
     cells = [c.strip() for c in line.split("\t")]
     for n, x in enumerate(cells):
         if value in _cell_cents(x) and not sheet_edit._days(x):

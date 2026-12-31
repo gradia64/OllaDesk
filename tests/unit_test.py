@@ -12709,6 +12709,96 @@ def test_final_review_012():
         assert "tizio" not in got and (got == want if want else "Ho finito" in got), got
 
 
+def test_final_review_012_second():
+    """Ultima verifica di GPT-6 sulla 0.12: fogli uniti in uno, valuta detta solo dal
+    formato della cella, formato ereditato dalla riga sopra."""
+    import zipfile
+
+    from olladesk import context, file_tools, office, sheet_edit, spreadsheet, task_mails, tools, write_tools
+    from olladesk.task_writes import TaskWrites, lost_rows
+    head, day, usd = ["Fornitore", "Data", "Importo", "Note"], "2026-12-20", spreadsheet.Money(25, "$")
+    eur = spreadsheet.Money(25, "€")
+
+    def run(name, args, sheets, mails=(), ext=".xlsx"):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / f"x{ext}"
+            f.write_bytes(spreadsheet.build(ext, sheets))
+            rules = TaskWrites(unsure="blank" if mails else "off")
+            for n, m in enumerate(mails, 1):
+                rules.rows.saw_mail("INBOX", str(n), m)
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", Path(tmp), True)], rules.ask, write_tools.WriteJournal(), task=rules))
+            _out, err = tools.run_call(reg, {"name": name, "arguments": {"path": f"doc/x{ext}", **args}})
+            return err, office.office_text(f, 9999, money=sheet_edit.code)[0], rules
+
+    def sheet(name, *rows, titles=head):
+        return {"name": name, "rows": [titles, *map(list, rows)]}
+    one, two = ["Delta", day, 25, ""], ["Delta", day, 35, ""]
+    # 1: una riga nuova non vale per due vecchie; unire o rinominare senza perdite si può
+    for ext in (".xlsx", ".ods"):
+        for other in (one, two):
+            old = [sheet("Casa", one), sheet("Ufficio", other)]
+            assert run("write_spreadsheet", {"sheets": [sheet("Riepilogo", one)]}, old, ext=ext)[0], (ext, other)
+            for new in ([sheet("Riepilogo", one, other)], [sheet("A", one), sheet("B", other)]):
+                err, text, _r = run("write_spreadsheet", {"sheets": new}, old, ext=ext)
+                assert not err and "Casa" not in text, (ext, other, text)
+    assert len(lost_rows("## Foglio: A\na b\nx 1 y\n\n## Foglio: B\na b\nx 1 y\n", "## Foglio: C\na b\nx 1 y\n")) == 1
+
+    # 3: la valuta che sta solo nel formato; se la dice una colonna «Valuta» basta quella
+    with tempfile.TemporaryDirectory() as tmp:
+        for ext in (".xlsx", ".ods"):
+            f = Path(tmp) / f"x{ext}"
+            f.write_bytes(spreadsheet.build(ext, [sheet("A", ["Uno", day, usd, ""], ["Due", day, eur, ""], ["Tre", day, 7, ""])]))
+            full = office.office_text(f, 9999, money=sheet_edit.code)[0]
+            assert "\t25 USD" in full and "\t25 EUR" in full and "\t7" in full, full
+            assert "USD" not in office.office_text(f, 9999)[0]
+            shown = context.extract_text(f)[0]          # al modello solo quelle che non sono di casa
+            assert "\t25 USD" in shown and "EUR" not in shown, shown
+        tid = "abcdef012379"
+        for cell, mail, n in ((usd, "25,00 €", 0), (eur, "25,00 €", 1), (eur, "25,00 USD", 0), (usd, "25,00 USD", 1),
+                              (25, "25,00 €", 1), (25, "25,00 USD", 1)):
+            f = Path(tmp) / "x.xlsx"
+            f.write_bytes(spreadsheet.build(".xlsx", [sheet("A", ["Delta", day, cell, ""])]))
+            task_mails.clear(tid)
+            shared = [file_tools.Shared("doc", Path(tmp), True)]
+            led = task_mails.Ledger(tid, 1.0, "registra le fatture nel foglio")
+            led.box, led.resolve = "a@x", file_tools.resolver(shared)
+            led.listed("INBOX", {"uid": "1", "from": "Delta <a@delta.example>", "date": day + " 10:00", "subject": "Fattura",
+                                 "snippet": "s", "attachments": []}, "9")
+            led.saw("INBOX", "1", f"Fattura del {day}, totale {mail}")
+            read = next(t for t in file_tools.make_tools(shared) if t.name == "read_file")
+            led.reading(read.run)({"path": "doc/x.xlsx"})
+            led.commit(True)
+            assert task_mails.counts(tid)[0] == n, (cell, getattr(cell, "currency", ""), mail)
+    for cell, wrote, mail in ((usd, "25,00 €", "25,00 USD"), (eur, "25,00 USD", "25,00 €")):
+        assert run("write_spreadsheet", {"sheets": [sheet("A", ["Delta", day, wrote, ""])]},
+                   [sheet("A", ["Delta", day, cell, ""])], [f"Fattura del {day}, totale {mail}"])[0], wrote
+    # riscritta com'era, o senza dire la valuta: non si perde
+    for wrote in ("25,00 USD", 25):
+        err, text, rules = run("write_spreadsheet", {"sheets": [sheet("A", ["Delta", day, wrote, ""], ["Uno", day, 3, ""])]},
+                               [sheet("A", ["Delta", day, usd, ""])], [f"Fattura Uno del {day}, totale 3,00 €"])
+        assert not err and "25,00 USD" in text and not rules.result().get("unsure"), (wrote, text)
+
+    # 4: la riga nuova prende il formato di quella sopra, la valuta no
+    titles = ["Fornitore", "Data", "Importo", "Valuta"]
+    for sign, near, mine, total in (("€", "EUR", "USD", "30,00 € · 25,00 USD"), ("$", "USD", "EUR", "25,00 € · 30,00 USD")):
+        rows = [sheet("A", ["Uno", "2026-12-01", spreadsheet.Money(10, sign), near],
+                      ["Due", "2026-12-02", spreadsheet.Money(20, sign), near], titles=titles)]
+        err, text, rules = run("edit_spreadsheet", {"add": [dict(zip(titles, ["Delta", day, 25, mine], strict=True))]}, rows,
+                               [f"Fattura Delta del {day}, totale 25,00 {mine}"])
+        assert not err and rules.totals == {"doc/x.xlsx": f"Importo {total}"}, (text, rules.totals)
+        with tempfile.TemporaryDirectory() as tmp:       # anche il formato della cella è quello giusto
+            f = Path(tmp) / "x.xlsx"
+            f.write_bytes(spreadsheet.build(".xlsx", rows))
+            out = sheet_edit.edit(f.read_bytes(), [dict(zip(titles, ["Delta", day, 25, mine], strict=True))],
+                                  [{"where": {"Fornitore": "Due"}, "set": {"Valuta": mine}}])
+            f.write_bytes(out.data)
+            with zipfile.ZipFile(f) as zf:
+                xml = zf.read("xl/worksheets/sheet1.xml").decode()
+            styles = re.findall(r'<c r="C\d+"[^>]* s="(\d+)"', xml)[-3:]
+            assert styles[1] == styles[2] != styles[0], xml
+
+
 def test_foreign_expenses_and_totals():
     """25 USD non sono 25 €: restano scritti, si cercano con la loro valuta e hanno un totale loro."""
     from unittest import mock

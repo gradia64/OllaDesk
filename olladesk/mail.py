@@ -88,6 +88,10 @@ class MailError(Exception):
     """Errore della posta, con un testo in inglese che il modello legge."""
 
 
+class ServerError(MailError):
+    """Il server non risponde o rifiuta: la stessa richiesta può riuscire dopo."""
+
+
 class AttachmentNotFound(MailError):
     """Nessun allegato con quel nome. I nomi veri sono in ``names`` e non nel
     testo: li scrive il mittente, e mail_tools li passa al modello dentro il
@@ -598,7 +602,7 @@ class _Session:
         except (OSError, imaplib.IMAP4.error, ssl.SSLError) as e:
             if self._aborted:
                 raise MailError("stopped") from None
-            raise MailError(f"cannot reach the mail server {self.account.host}: {e}") from None
+            raise ServerError(f"cannot reach the mail server {self.account.host}: {e}") from None
         with self._lock:
             self.imap = imap
         try:
@@ -612,7 +616,7 @@ class _Session:
             # mai il testo del server: può ripetere il comando, password
             # compresa, e questo errore arriva alla chat, al modello e al telefono
             app = "password" in str(e).lower() and "app" in str(e).lower()
-            raise MailError("login refused by the mail server: wrong user name or password"
+            raise ServerError("login refused by the mail server: wrong user name or password"
                             + (" (it may need an app password)" if app else "")) from None
         caps = set(getattr(imap, "capabilities", ()) or ())
         self.gmail = "X-GM-EXT-1" in caps
@@ -666,18 +670,18 @@ class _Session:
             if self._aborted:
                 raise MailError("stopped") from None
             if late.is_set():
-                raise MailError("the mail server took too long to answer") from None
-            raise MailError(f"connection to the mail server lost: {e}") from None
+                raise ServerError("the mail server took too long to answer") from None
+            raise ServerError(f"connection to the mail server lost: {e}") from None
         except imaplib.IMAP4.abort as e:
             self.imap = None
             self._folder = None
             if self._aborted:
                 raise MailError("stopped") from None
             if late.is_set():
-                raise MailError("the mail server took too long to answer") from None
+                raise ServerError("the mail server took too long to answer") from None
             # durante il LOGIN il testo del server può ripetere la password
             why = "" if name == "login" else f": {_text(e)}"
-            raise MailError(f"the mail server closed the connection{why}") from None
+            raise ServerError(f"the mail server closed the connection{why}") from None
         finally:
             timer.cancel()
 
@@ -836,6 +840,7 @@ class Mailbox:
         # argomenti del tool → allegato originale, per save_mail_attachment
         # (write_tools), con gli stessi controlli sull'uid degli altri tool
         self.fetch_file = None
+        self.lost: set = set()       # ricerche e mail che il server ha rifiutato, non riprovate con successo
         self.matched = 0             # mail trovate dall'ultima ricerca, oltre il limite
         # (cartella, uid) già elencati al modello in questa risposta
         self.shown: set[tuple[str, str]] = set()
@@ -907,9 +912,9 @@ class Mailbox:
         try:
             typ, data = s._cmd("uid", "SEARCH", *(crit or ["ALL"]))
         except imaplib.IMAP4.error as e:
-            raise MailError(f"the server refused the search: {_text(e)}") from None
+            raise ServerError(f"the server refused the search: {_text(e)}") from None
         if typ != "OK":
-            raise MailError("the server refused the search")
+            raise ServerError("the server refused the search")
         uids = [u.decode() for u in (data[0] or b"").split() if u.isdigit()]
         total = len(uids)
         if self.ledger is not None:
@@ -985,6 +990,8 @@ class Mailbox:
         folder = (folder or "").strip() or self.default_folder
         s.examine(folder)
         got = self._fetch([uid])
+        if uid in self._refused:
+            raise ServerError("the server refused to send the message")
         if uid not in got:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
         msg, meta = got[uid]
@@ -1015,7 +1022,7 @@ class Mailbox:
         s.examine(folder)
         typ, data = s._cmd("uid", "FETCH", uid, "(UID RFC822.SIZE)")
         if typ != "OK":
-            raise MailError("the server refused to send the message")
+            raise ServerError("the server refused to send the message")
         sz = re.search(rb"RFC822\.SIZE (\d+)", b" ".join(
             p if isinstance(p, bytes) else p[0] for p in data or [] if p))
         if not sz:
@@ -1025,7 +1032,7 @@ class Mailbox:
                             f"(over {MAX_ATTACH_MESSAGE // 1_000_000} MB)")
         typ, data = s._cmd("uid", "FETCH", uid, "(UID BODY.PEEK[])")
         if typ != "OK":
-            raise MailError("the server refused to send the message")
+            raise ServerError("the server refused to send the message")
         bodies = dict(_fetched(data))
         if uid not in bodies:
             raise MailError(f"no message with uid {uid} in {folder!r}: search again")
@@ -1189,7 +1196,7 @@ class Mailbox:
         extra = " X-GM-LABELS" if s.gmail else ""
         typ, data = s._cmd("uid", "FETCH", ",".join(uids), f"(UID RFC822.SIZE FLAGS{extra})")
         if typ != "OK":
-            raise MailError("the server refused to send the messages")
+            raise ServerError("the server refused to send the messages")
         sizes, metas = {}, {}
         for part in data or []:
             raw = part[0] if isinstance(part, tuple) else part
@@ -1218,7 +1225,7 @@ class Mailbox:
         for batch, _size in batches:        # più comandi: ognuno ha il suo tempo massimo
             typ, data = s._cmd("uid", "FETCH", ",".join(batch), "(UID BODY.PEEK[])")
             if typ != "OK":
-                raise MailError("the server refused to send the messages")
+                raise ServerError("the server refused to send the messages")
             for uid, body in _fetched(data):
                 out[uid] = (email.message_from_bytes(body, policy=email.policy.default),
                             metas.get(uid, b""))

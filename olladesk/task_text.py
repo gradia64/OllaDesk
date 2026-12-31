@@ -72,6 +72,7 @@ def outcome(result: dict) -> str:
     if result.get("outcome") == "done" and result.get("cut"):
         return "⚠ " + (_("finita a metà, limite di strumenti raggiunto") if result["cut"] == "rounds"
                        else _("finita a metà, restano delle mail") if result["cut"] == "mails"
+                       else _("finita a metà, la posta non ha risposto") if result["cut"] == "server"
                        else _("finita a metà, contesto pieno"))
     return {
         "running": _("in corso…"),
@@ -202,6 +203,9 @@ def _more(result: dict, now: float) -> list[str]:
     elif result.get("cut") == "mails":
         lines.append(_("Alcune mail non sono state finite: le riprende la prossima esecuzione, o "
                        "«Esegui ora»."))
+    elif result.get("cut") == "server":
+        lines.append(_("Il server di posta ha rifiutato una ricerca o una mail: può mancare "
+                       "qualcosa. La prossima esecuzione riprende da qui, o usa «Esegui ora»."))
     elif result.get("cut"):
         lines.append(_("Il modello non aveva più spazio per lavorare. Prova con un periodo più corto, "
                        "senza ragionamento o con «num_ctx» più alto in Impostazioni → Parametri "

@@ -26,7 +26,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config, context, mail_jobs, payments
+from . import config, context, mail_jobs, office, payments, sheet_edit
 from .task_checks import _LINE_NO, _Doc
 
 DONE, SKIPPED = mail_jobs.DONE, mail_jobs.SKIPPED
@@ -125,6 +125,7 @@ class Ledger:
         self.wants_docs = writes and bool(_DOCS.search(prompt))
         self.hide = hide                    # le mail già trattate non compaiono nelle ricerche
         self.box = ""                       # indirizzo della casella
+        self.resolve = None                 # percorso del modello → file vero, None se non c'è
         self.roots: dict[str, Path] = {}    # cartelle condivise: nome → percorso
         self.payments = None                # payments.Payments della risposta
         self.job = None                     # mail_jobs.MailJob della risposta
@@ -240,6 +241,23 @@ class Ledger:
     def sheet(self, label: str, text: str) -> None:
         self._sheets[label] = mail_jobs.Sheet(text)
 
+    def _with_currency(self, path: str, out: str) -> str:
+        """Le righe lette dal modello con la valuta che sta solo nel formato:
+        25 in dollari non è la fattura da 25 €."""
+        real = self.resolve(path) if self.resolve is not None else None
+        if real is None:
+            return _LINE_NO.sub("", out)
+        text, _note = office.office_text(real, context.MAX_TEXT_CHARS, money=sheet_edit.code)
+        full = text.splitlines()
+        lines = []
+        for x in out.splitlines():
+            m = re.match(r"\s*(\d+)  ", x)
+            n = int(m[1]) - 1 if m else -1
+            plain = _LINE_NO.sub("", x)
+            same = 0 <= n < len(full) and full[n].count("\t") == plain.count("\t")
+            lines.append(full[n] if same else plain)
+        return "\n".join(lines)
+
     def reading(self, run):
         """`read_file` che ricorda le righe dei fogli. Se ci sono già tutte il
         modello legge e non scrive niente: le mail sono trattate lo stesso
@@ -248,7 +266,7 @@ class Ledger:
             out = run(args)
             path = str(args.get("path") or "").strip("/")
             if path.lower().endswith((".xlsx", ".xlsm", ".xls", ".ods")):
-                have, new = self._read.setdefault(path, []), mail_jobs.Sheet(_LINE_NO.sub("", out)).rows
+                have, new = self._read.setdefault(path, []), mail_jobs.Sheet(self._with_currency(path, out)).rows
                 # riletto, il foglio non ha il doppio delle righe
                 for row in new:
                     if have.count(row) < new.count(row):

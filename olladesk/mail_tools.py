@@ -25,12 +25,13 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from contextlib import contextmanager
 
 from . import document, mail_jobs
 from .i18n import _
 from email.utils import getaddresses, parseaddr
 
-from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, address_list,
+from .mail import (MAX_RESULTS, Account, AttachmentNotFound, MailError, Mailbox, ServerError, address_list,
                    build_draft, quoted, reply_fields)
 from .tools import MAX_RESULT_CHARS, Tool, ToolError, calls_spent, shorten
 
@@ -776,6 +777,17 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             "before": args.get("before") or extra.get("before"),
             "unread_only": bool(args.get("unread_only") or extra.get("unread_only"))}
 
+    @contextmanager
+    def asking(what):
+        """Ricorda che cosa il server non ha dato: l'attività non può dirsi
+        riuscita, a meno che la stessa richiesta riesca dopo."""
+        try:
+            yield
+        except ServerError:
+            box.lost.add(what)
+            raise
+        box.lost.discard(what)
+
     def search(args: dict) -> str:
         guard()
         try:
@@ -784,7 +796,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             limit = 10
         try:
             query, how = filters(args)
-            folder, results = box.search(limit=limit, **how)
+            with asking("search"):
+                folder, results = box.search(limit=limit, **how)
         except MailError as e:
             raise ToolError(str(e)) from None
         remember(folder, results)
@@ -833,7 +846,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                             "files cannot be saved in this conversation: leave save_to out.")
         try:
             _query, how = filters(args)
-            folder, results = box.search(limit=mail_jobs.MAX_MAILS, cap=mail_jobs.MAX_MAILS, **how)
+            with asking("search"):
+                folder, results = box.search(limit=mail_jobs.MAX_MAILS, cap=mail_jobs.MAX_MAILS, **how)
         except MailError as e:
             raise ToolError(str(e)) from None
         if pending is not None and not job.items and not told and any(
@@ -1001,7 +1015,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         guard()
         uid, folder = folder_of(args)
         try:
-            m = box.read(uid, folder)
+            with asking((folder, uid)):
+                m = box.read(uid, folder)
         except MailError as e:
             raise ToolError(str(e)) from None
         log.extend((m["text"], m["subject"], m["from"], m["to"], m["cc"], m["reply_to"],
@@ -1026,7 +1041,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     def get_attachment(args: dict, get) -> dict:
         uid, folder = folder_of(args)
         try:
-            return get(uid, str(args.get("name") or ""), folder)
+            with asking((folder, uid, str(args.get("name") or ""))):
+                return get(uid, str(args.get("name") or ""), folder)
         except AttachmentNotFound as e:
             # i nomi li sceglie il mittente: dentro il riquadro, come in read_mail
             listed = ", ".join(e.names) if e.names else "none"
@@ -1064,7 +1080,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         casella: il modello non lo riscrive. Niente si scarica dalla rete."""
         uid, folder = folder_of(args)
         try:
-            m = box.message_file(uid, folder)
+            with asking((folder, uid, mail_jobs.MESSAGE)):
+                m = box.message_file(uid, folder)
         except MailError as e:
             raise ToolError(str(e)) from None
         where = m["folder"], m["uid"]

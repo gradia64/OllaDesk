@@ -116,8 +116,8 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
     lascia la cella vuota e segnala la riga. Un pagamento PayPal la cui fattura è nel foglio va
     nelle note di quella riga e non diventa un'altra spesa; i casi dubbi restano, segnati da
     controllare. Un importo in un'altra valuta resta scritto com'è, senza conversione, e in fondo
-    alla chat c'è un totale per ogni valuta (euro, dollari, sterline e franchi svizzeri). Se i
-    passaggi o il contesto finiscono prima del lavoro, l'esito dice «finita a metà» e l'esecuzione
+    alla chat c'è un totale per ogni valuta (euro, dollari, sterline e franchi svizzeri):
+    contano le righe con una data, una colonna con formule non si somma. Se i passaggi o il contesto finiscono prima del lavoro, l'esito dice «finita a metà» e l'esecuzione
     dopo riprende le mail che mancano.
   - Le mail con gli allegati salvati e la riga nel foglio non tornano nelle esecuzioni dopo,
     finché non scegli di ricominciare da capo.

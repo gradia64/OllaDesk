@@ -1193,7 +1193,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         if sheet_written is None:
             return ""
         try:
-            text, note = office.office_text(real, MAX_CHECKED_CHARS)
+            text, note = office.office_text(real, MAX_CHECKED_CHARS, money=sheet_edit.code)
         except Exception:      # il foglio è già scritto: il controllo non lo fa fallire
             return ""
         # letto solo in parte, direbbe che mancano righe che ci sono

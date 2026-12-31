@@ -19,7 +19,7 @@ import threading
 from collections import Counter
 from pathlib import Path
 
-from . import mail_jobs, office
+from . import mail_jobs, office, sheet_edit
 from .i18n import _
 from .task_checks import RowCheck
 from .tools import ToolError
@@ -50,15 +50,22 @@ def lost_rows(old: str, new: str) -> list[str]:
     """Le righe di `old` che in `new` non ci sono più, nemmeno corrette.
 
     Ogni foglio si confronta con sé stesso: una riga passata in un altro
-    foglio nel suo non c'è più. Un foglio che manca si cerca in quelli nuovi,
-    può aver cambiato nome.
+    foglio nel suo non c'è più. I fogli che mancano si cercano tutti insieme
+    in quelli nuovi: possono aver cambiato nome, o essere stati uniti in uno, e
+    una riga nuova vale per una sola delle vecchie.
     """
     was, now = _sheets(old), _sheets(new)
     fresh = "\n".join(text for name, text in now.items() if name not in was)
-    lost = []
+    lost, gone, heads = [], [], set()
     for name, text in was.items():
-        lost += _lost(text, now.get(name, fresh))
-    return lost
+        if name in now:
+            lost += _lost(text, now[name])
+            continue
+        head, _nl, body = text.lstrip("\n").partition("\n")
+        # due fogli uniti in uno hanno una sola intestazione
+        gone.append(body if head in heads else text)
+        heads.add(head)
+    return lost + _lost("\n".join(gone), fresh)
 
 
 def _sheets(text: str) -> dict[str, str]:
@@ -108,7 +115,7 @@ def _lost(old: str, new: str) -> list[str]:
     return lost
 
 
-def _text_of(data: bytes, ext: str) -> str | None:
+def _text_of(data: bytes, ext: str, money=None) -> str | None:
     """Il testo di un file, None se non si può leggere per intero."""
     if ext == ".pdf":
         return None
@@ -121,7 +128,7 @@ def _text_of(data: bytes, ext: str) -> str | None:
         fh.write(data)
         fh.flush()
         try:
-            text, note = office.office_text(Path(fh.name), MAX_CHECKED_CHARS)
+            text, note = office.office_text(Path(fh.name), MAX_CHECKED_CHARS, money=money)
         except Exception:  # noqa: BLE001 — illeggibile: non si può confrontare
             return None
     return None if note or len(text) >= MAX_CHECKED_CHARS else text
@@ -130,14 +137,22 @@ def _text_of(data: bytes, ext: str) -> str | None:
 def known_rows(old: bytes | None, ext: str):
     """Dice se importi e date stanno in una riga che il foglio aveva già. Una
     riga in dollari non è quella in euro; una senza valuta vale per tutte."""
-    text = _text_of(old, ext) if old is not None else None
+    text = _text_of(old, ext, sheet_edit.code) if old is not None else None
     have = mail_jobs.Sheet(text).rows if text else []
+
+    def currency(amount, dates: list) -> str:
+        """La valuta di quell'importo nella riga che c'era già, "" se non la dice."""
+        c = round(abs(amount) * 100)
+        found = {mail_jobs.row_currency(line, c) for _uid, cents, when, line in have
+                 if c in cents and all(d & when for d in dates)}
+        return found.pop() if len(found) == 1 else ""
 
     def known(amounts: list, dates: list, units: list[str] = ()) -> bool:
         wanted = [(round(abs(v) * 100), u) for v, u in zip_longest(amounts, units, fillvalue="")]
         return any(all(c in cents for c, _u in wanted) and all(d & when for d in dates)
                    and all(not u or mail_jobs.row_currency(line, c) in ("", u) for c, u in wanted)
                    for _uid, cents, when, line in have)
+    known.currency = currency
     return known
 
 

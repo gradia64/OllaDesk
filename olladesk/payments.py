@@ -359,4 +359,3 @@ class Payments:
                 "PayPal", *(d.isoformat() for d in sorted(x.days)[:1]),
                 money(max(x.amounts), foreign))))
         return Verdict("doubt", pool[0]) if pool else None
-

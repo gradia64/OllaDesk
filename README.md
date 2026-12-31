@@ -112,7 +112,8 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
     whose invoice is in the spreadsheet goes in the notes of that row instead of becoming another
     expense; doubtful cases stay, marked as to be checked. An amount in another currency stays as
     written, with no conversion, and at the end of the chat there is one total per currency
-    (euros, dollars, pounds and Swiss francs). If the tool calls or the context run out before the
+    (euros, dollars, pounds and Swiss francs): rows with a date count, a column with formulas is
+    not added up. If the tool calls or the context run out before the
     work is done, the result says "stopped halfway" and the next run takes the messages left.
   - Messages whose attachments are saved and whose row is in the spreadsheet are left out by later
     runs, until you choose to start over.

@@ -72,6 +72,14 @@ QUIET_SECONDS = 12
 TOOLS_MAX_TOKENS = 16_384
 
 
+MAX_BAD_CALLS = 3
+_BAD_CALL = re.compile(r"\b(?:invalid|malformed|pars\w+)\b.{0,60}\btool.?call|"
+                       r"\btool.?call.{0,60}\b(?:invalid|malformed|pars\w+)\b", re.I | re.S)
+BAD_CALL_REQUEST = ("[OllaDesk] Your last tool call was not valid JSON, so it was NOT run. Make it again, "
+                    "with one complete JSON object as arguments. If it was long, split the work into "
+                    "smaller calls.")
+
+
 def failure_hint(err: str, server: str = servers.DEFAULT_NAME) -> str:
     """Suggerimento da mostrare sotto un errore della generazione, o "".
 
@@ -95,6 +103,9 @@ def failure_hint(err: str, server: str = servers.DEFAULT_NAME) -> str:
                  "Riduci allegati e cronologia o inizia una nuova chat.").format(
                      used=m.group(2), limit=m.group(1))
     if server_replied(err):
+        if _BAD_CALL.search(err):
+            return _("Suggerimento: il modello ha scritto male la chiamata a uno strumento, anche "
+                     "riprovando. Ripeti la richiesta o dividila, oppure prova un altro modello.")
         return ""
     if "timed out" in (err or "").lower():
         return _("Suggerimento: il server non ha mandato nulla per 10 minuti. Il modello si è "
@@ -269,6 +280,7 @@ class ChatEngine(QObject):
         self._result_entries: list[tuple[dict, str]] = []
         self._cut_calls: set[str] = set()
         self._cut_told = False                # avviso già dato in questa risposta
+        self._bad_calls = 0                   # chiamate scritte male in questa risposta
         self._round_base = 0                  # giri già fatti all'inizio del gruppo (mail_jobs)
         self._turn_start = 0                  # primo messaggio dopo la domanda, nella richiesta
         self._sent_cost = 0                   # token stimati dell'ultima richiesta
@@ -744,6 +756,7 @@ class ChatEngine(QObject):
                 extra = [dataclasses.replace(t, run=rules.rows.reading(t.run))
                          if t.name == "read_file" else t for t in extra]
             if ledger is not None and box is not None:
+                ledger.resolve = file_tools.resolver(shared)
                 extra = [dataclasses.replace(t, run=ledger.reading(t.run))
                          if t.name == "read_file" else t for t in extra]
             if level == "full":
@@ -1887,6 +1900,7 @@ class ChatEngine(QObject):
         self._result_entries = []
         self._cut_calls = set()
         self._round_base = 0
+        self._bad_calls = 0
         self._cut_told = False
         self._end_note = ""
 
@@ -2135,6 +2149,9 @@ class ChatEngine(QObject):
         if self._run is not None and self._mail_box is not None and self._mail_box.job is not None \
                 and self._mail_box.job.unfinished:
             self._run.setdefault("cut", "mails")        # il periodo si riprende da capo
+        if self._run is not None and self._mail_box is not None and self._mail_box.lost:
+            # una ricerca rifiutata non dice «nessuna mail»: il periodo resta aperto
+            self._run.setdefault("cut", "server")
         if held:
             note = "⚠ " + _(
                 'Il modello ha provato a chiamare uno strumento non disponibile invece di '
@@ -2530,6 +2547,8 @@ class ChatEngine(QObject):
             return
         self._mark_activity()
         self._release_held()
+        if self._retry_call(err):
+            return
         n = context_size_from_error(err)
         if n and self._payload and self._payload.get("model") and (
                 self.fixed_context() or not (self._payload.get("options") or {}).get("num_ctx")):
@@ -2539,6 +2558,23 @@ class ChatEngine(QObject):
         # se il modello aveva già prodotto testo, conservalo nella conversazione
         self._save_assistant(None)
         self._set_idle()
+
+    def _retry_call(self, err: str) -> bool:
+        """Il modello ha scritto male una chiamata e Ollama ha chiuso la risposta
+        («invalid Inkling2 tool call», prova del 2026-12-31 al tredicesimo giro):
+        niente è stato eseguito, si ripete il giro dicendoglielo."""
+        if "tools" not in (self._payload or {}) or self._bad_calls >= MAX_BAD_CALLS \
+                or not server_replied(err) or not _BAD_CALL.search(err):
+            return False
+        self._bad_calls += 1
+        if text := self._pending_stream[self._stream_mark:]:
+            self._payload["messages"].append({"role": "assistant", "content": text})
+            self._emit_text("\n\n")
+            self._stream_mark = len(self._pending_stream)
+        self._think_mark = len(self._pending_think)
+        self._payload["messages"].append({"role": "user", "content": BAD_CALL_REQUEST})
+        self._launch_chat()
+        return True
 
     def stop(self) -> None:
         if self._run is not None:

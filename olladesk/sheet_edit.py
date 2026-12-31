@@ -113,6 +113,12 @@ _PRICED = re.compile(rf"(?<!\d)({_AMOUNT_IN})\s?(?:[€$£]|(?:eur|euro|usd|gbp|
                      rf"(?:[€$£]|\b(?:eur|euro|usd|gbp|chf))\s?({_AMOUNT_IN})", re.I)
 
 
+def code(text) -> str:
+    """Il codice (EUR, USD…) della valuta di un formato di cella o di un testo."""
+    # «[$€-410]»: il dollaro lì apre solo la valuta
+    return CODES.get(currency(str(text).replace("[$", "[")), "")
+
+
 def _stated(value, others, note: str = "") -> str:
     """La valuta che per un numero dicono le altre celle: una colonna «Valuta»,
     o le note («Valuta: USD»). «25 USD, addebitati 23,10 €» e «importo
@@ -628,9 +634,8 @@ class _Book:
         if "xl/styles.xml" in self.names:
             self._plain_xml("xl/styles.xml")
         self.date_styles = office._xlsx_date_styles(self.zf, office._Out(1, None))
-        # «[$€-410]»: il dollaro lì apre solo la valuta
-        self.currencies = [currency(code.replace("[$", "["))
-                           for _f, code in office.xlsx_formats(self.zf, office._Out(1, None))]
+        self.currencies = [_CODES.get(code(fmt).casefold(), "")
+                           for _f, fmt in office.xlsx_formats(self.zf, office._Out(1, None))]
         self.styles: bytes | None = None             # xl/styles.xml con i formati aggiunti
 
     def money_style(self, base: str, cur: str) -> str | None:
@@ -1063,6 +1068,14 @@ def check_sheets(sheets: list[dict], known: Callable[..., bool],
             amounts = {c: (titles[c], vs[0]) for c, vs in read.items()}
             dates = {c: (t, d) for c, (t, x) in cells if not due_title(t) and c not in amounts
                      and (d := _days(x))}
+            for c in read:
+                # riscritta senza la valuta che aveva: la riprende
+                if dates and not _cell_currency(row[c], titles[c], row, note_col) \
+                        and (cur := known.currency(v := number(row[c]), [d for _t, d in dates.values()])) \
+                        and cur != home_currency() and not any(
+                            x is not row and c < len(x) and number(x[c]) == v
+                            and any(_days(y) & d for y in x for _t, d in dates.values()) for x in sh["rows"][1:]):
+                    row[c] = money_text(v, cur)
             units = {c: _cell_currency(row[c], titles[c], row, note_col) or home_currency() for c in read}
             if amounts and dates and not known([number(row[c]) for c in amounts],
                                                [d for _t, d in dates.values()], [units[c] for c in amounts]):
@@ -1152,11 +1165,18 @@ class _Table:
             own = row.units.get(col, "")
         elif cell is None or not cell.text:
             return ""
-        if not own and style.isdigit() and int(style) < len(self.currencies):
-            own = self.currencies[int(style)]
+        # il formato può venire dalla riga sopra: una colonna «Valuta» vale di più
+        own = own or self._coded(row, col) or self._styled(style)
         # «Valuta: USD» sotto il titolo «Importo (EUR)»: vale la riga
         return own or self._said(row, col) \
             or (currency(self.titles.get(col, "")) if own_only else self.currency.get(col, ""))
+
+    def _styled(self, style: str) -> str:
+        return self.currencies[int(style)] if style.isdigit() and int(style) < len(self.currencies) else ""
+
+    def _coded(self, row: _Row, col: int) -> str:
+        """La valuta scritta da sola in un'altra cella della riga."""
+        return _stated(0, [row.text(c) for c in self.titles if c != col])
 
     def keep_units(self, book: _Book) -> None:
         """La valuta scritta dal modello («5,00 €» tra numeri che non la dicono)
@@ -1167,10 +1187,11 @@ class _Table:
                 if not isinstance(row.new.get(c), (int, float)):
                     continue
                 del row.units[c]
-                if self._unit(row, c, own_only=True) == cur:
-                    continue
                 cell = row.cells.get(c)
-                style = book.money_style(cell.style if cell is not None else row.styles.get(c, ""), cur)
+                base = cell.style if cell is not None else row.styles.get(c, "")
+                if (self._styled(base) or self._unit(row, c, own_only=True)) == cur:
+                    continue
+                style = book.money_style(base, cur)
                 if style is None:
                     self.mark(row, CODES[cur])
                 elif cell is not None:
@@ -1346,6 +1367,15 @@ class _Table:
             if cur and c not in row.new and cell is not None and cell.kind == "n" and not cell.formula \
                     and not self._currency_of(row, c, own_only=True):
                 row.new[c], row.units[c] = row.number(c), cur
+        named = any(currency(str(row.new.get(c, ""))) and not re.search(r"\d", str(row.new[c])) for c in shown)
+        for c, title in self.titles.items():
+            # cambiata la colonna «Valuta», o l'importo accanto: anche il formato
+            cell, cur = row.cells.get(c), self._coded(row, c)
+            if not cur or not amount_title(title) or c in row.units:
+                continue
+            if isinstance(row.new[c], (int, float)) if c in row.new else (
+                    named and cell is not None and cell.kind == "n" and cell.text and not cell.formula):
+                row.new[c], row.units[c] = row.number(c), cur
         self.touched.append((row, was, head, shown))
 
     def same_with_gaps(self, row: _Row, gaps: set[int]) -> bool:
@@ -1386,6 +1416,10 @@ class _Table:
         row = _Row(0, new=values, units={
             c: cur for c, v in given.items() if isinstance(v, str) and not isinstance(values[c], str)
             and (cur := currency(v))})
+        for c, v in values.items():
+            # 25 con «USD» nella colonna «Valuta»: anche il formato della cella
+            if isinstance(v, (int, float)) and amount_title(self.titles[c]) and (cur := self._coded(row, c)):
+                row.units.setdefault(c, cur)
         return row
 
     def double(self, row: _Row) -> _Row | None:

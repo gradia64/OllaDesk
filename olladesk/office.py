@@ -61,6 +61,7 @@ class _Out:
     """Testo raccolto, fino a `limit` caratteri (poi solleva _Stop)."""
 
     def __init__(self, limit: int, deadline: float | None):
+        self.money = None          # vedi `office_text`
         self.parts: list[str] = []
         self.size = 0
         self.limit = limit
@@ -164,7 +165,11 @@ def _col_index(ref: str) -> int:
     return n - 1
 
 
-def _emit_row(out: _Out, cells: dict[int, str]) -> None:
+def _emit_row(out: _Out, cells: dict[int, str], units: dict[int, str] | None = None) -> None:
+    if units and not any(out.money(v) for v in cells.values() if v and not re.search(r"\d", v)
+                         and len(v.strip()) <= 4):
+        # la valuta che si vede solo nel formato; se la dice una colonna «Valuta» basta quella
+        cells = {c: f"{v} {units[c]}" if c in units else v for c, v in cells.items()}
     cells = {c: v for c, v in cells.items() if v.strip() and 0 <= c < MAX_COLS}
     if not cells:
         return
@@ -294,10 +299,12 @@ def _xlsx(path: Path, out: _Out) -> None:
                         out.partial = True   # le celle oltre restano vuote
                         break
         date_styles = _xlsx_date_styles(zf, out)
+        money = [out.money(code) for _f, code in xlsx_formats(zf, out)] if out.money else []
 
         for sheet_name, target in sheets:
             out.add(_("## Foglio: {name}\n").format(name=sheet_name))
             cells: dict[int, str] = {}
+            units: dict[int, str] = {}
             col: int | None = -1
             ctype = style = ""
             value: str | None = None
@@ -322,7 +329,7 @@ def _xlsx(path: Path, out: _Out) -> None:
                     elif name == "is":
                         in_is = True
                     elif name == "row":
-                        cells, col = {}, -1   # la prima cella senza «r» è la colonna A
+                        cells, units, col = {}, {}, -1   # la prima cella senza «r» è la colonna A
                     continue
                 if name == "v":
                     value = el.text or ""
@@ -334,8 +341,11 @@ def _xlsx(path: Path, out: _Out) -> None:
                     if col is not None and 0 <= col < MAX_COLS:
                         cells[col] = _xlsx_cell(ctype, style, value, inline, shared,
                                                 date_styles, date1904)
+                        if ctype == "n" and value and style.isdigit() and int(style) < len(money) \
+                                and money[int(style)]:
+                            units[col] = money[int(style)]
                 elif name == "row":
-                    _emit_row(out, cells)
+                    _emit_row(out, cells, units)
                     cells = {}
                     el.clear()
                     out.tick()
@@ -457,6 +467,7 @@ def _ods_value(cell: ET.Element) -> str:
 def _ods(path: Path, out: _Out) -> None:
     with zipfile.ZipFile(path) as zf:
         cells: dict[int, str] = {}
+        units: dict[int, str] = {}
         col = 0
         rows_rep = 1
         for ev, el in _iterparse(zf, "content.xml"):
@@ -465,7 +476,7 @@ def _ods(path: Path, out: _Out) -> None:
                 if tag == _TABLE + "table":
                     out.add(_("## Foglio: {name}\n").format(name=el.get(_TABLE + "name", "")))
                 elif tag == _TABLE + "table-row":
-                    cells, col = {}, 0
+                    cells, units, col = {}, {}, 0
                     try:
                         rows_rep = int(el.get(_TABLE + "number-rows-repeated", "1"))
                     except ValueError:
@@ -478,8 +489,14 @@ def _ods(path: Path, out: _Out) -> None:
                     rep = 1
                 text = _ods_value(el)
                 if text.strip():
+                    # dal valore si perde la valuta, che è nell'attributo o in ciò che si vede
+                    unit = out.money(el.get(_OFFICE + "currency") or "".join(
+                        _odf_inline(p) for p in el.iter(_TEXT + "p"))) \
+                        if out.money and el.get(_OFFICE + "value-type") in ("float", "currency") else ""
                     for i in range(max(0, min(rep, MAX_COLS - col))):
                         cells[col + i] = text
+                        if unit:
+                            units[col + i] = unit
                 col += max(rep, 1)
                 el.clear()
             elif tag == _TABLE + "table-row":
@@ -487,7 +504,7 @@ def _ods(path: Path, out: _Out) -> None:
                 # foglio) non scrivono niente; quelle con contenuto si
                 # ripetono, fino a MAX_REPEAT_ROWS
                 for _i in range(max(1, min(rows_rep, MAX_REPEAT_ROWS))):
-                    _emit_row(out, cells)
+                    _emit_row(out, cells, units)
                 el.clear()
                 out.tick()
             elif tag == _TABLE + "table":
@@ -944,17 +961,22 @@ def _zip_reader(zf: zipfile.ZipFile, sheet_ext: bool):
     raise KeyError("no document part")
 
 
-def office_text(path: Path, limit: int, deadline: float | None = None) -> tuple[str, str | None]:
+def office_text(path: Path, limit: int, deadline: float | None = None,
+                money=None) -> tuple[str, str | None]:
     """Testo di un documento d'ufficio, al massimo circa `limit` caratteri.
 
     Senza `deadline` (un file allegato da solo) la lettura si ferma comunque
     dopo MAX_SECONDS: avviene nel thread dell'interfaccia.
+
+    `money`: da un formato o un testo al codice della valuta, "" se non ne ha.
+    Con questa un importo che la dice solo nel formato si legge «25 USD» (.xlsx e .ods).
     """
     ext = path.suffix.lower()
     sheet_ext = ext in XLSX_EXTS | XLS_EXTS | ODS_EXTS
     if deadline is None:
         deadline = time.monotonic() + MAX_SECONDS
     out = _Out(limit, deadline)
+    out.money = money
     note = None
     try:
         # il formato si decide dal contenuto: un .docx salvato come .doc, o
