@@ -89,7 +89,9 @@ HELP_SECTIONS = (
     (N_("Conversazioni"), N_(
         "• «＋» in alto o Ctrl+N: nuova conversazione.\n"
         "• L'elenco è diviso per data; il campo di ricerca (Ctrl+K) filtra i titoli.\n"
-        "• Tasto destro su una conversazione: rinomina, archivia o elimina.\n"
+        "• Tasto destro su una conversazione: rinomina, archivia, esporta o elimina.\n"
+        "• «Esporta…» la salva in un file Markdown, PDF, Word o OpenDocument. Ragionamento e "
+        "strumenti usati ci entrano solo se lo scegli; di allegati e immagini resta il nome.\n"
         "• L'archivio (accanto al campo di ricerca) contiene le conversazioni archiviate: "
         "non sono eliminate e si ripristinano con il tasto destro.\n"
         "• OllaDesk si apre una volta sola: se la avvii di nuovo compare la finestra già aperta.")),

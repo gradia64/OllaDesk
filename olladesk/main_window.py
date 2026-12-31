@@ -9,12 +9,13 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import (__version__, app_update, calendar_account, companion, config, icons,
+from . import (__version__, app_update, calendar_account, companion, config, export, icons,
                mail_account, mail_jobs, servers, theme, tools, updater, web_search)
 from .i18n import _
 from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint, gpu_note
@@ -38,6 +39,7 @@ from .widgets.model_manager import ModelManagerDialog
 from .widgets.ollama_update import OllamaUpdateDialog
 from .widgets.companion_dialog import CompanionDialog
 from .widgets.settings_dialog import SettingsDialog
+from .widgets.export_dialog import ExportDialog
 from .widgets.project_dialog import ProjectSettingsDialog
 from .widgets.sidebar import ChatSidebar
 from .workers import WorkerRegistry
@@ -88,6 +90,7 @@ class MainWindow(QMainWindow):
         self._preferred_model: str | None = self.engine.server()["model"] or None
         self._gpu_worker = None        # controllo o liberazione della GPU prima di un invio
         self._workers = WorkerRegistry()
+        self._export_ext, self._export_dir = ".md", ""   # ultime scelte, finché è aperta
         # l'invio partito da questa finestra svuota l'input al commit; uno
         # partito dal telefono no (la bozza sul PC resta)
         self._clear_input_for: str | None = None
@@ -263,6 +266,7 @@ class MainWindow(QMainWindow):
         self.sidebar.chatRenamed.connect(self._rename_chat)
         self.sidebar.chatDeleted.connect(self._delete_chat)
         self.sidebar.chatArchived.connect(self._archive_chat)
+        self.sidebar.chatExported.connect(self._export_chat)
         self.sidebar.chatMoved.connect(self._move_chat)
         self.sidebar.projectCreated.connect(self._create_project)
         self.sidebar.newChatInProject.connect(self._new_chat_in)
@@ -813,6 +817,66 @@ class MainWindow(QMainWindow):
         # la chat aperta resta aperta: archiviare la toglie solo dall'elenco
         self.engine.set_archived(chat_id, archived)
         self.sidebar.set_chats(self.engine.chats(), self._view_id)
+
+    # -- esportazione
+
+    def _export_chat(self, chat_id: str) -> None:
+        chat = self.engine.chat(chat_id)
+        if chat is None:
+            QMessageBox.warning(self, _("Esporta conversazione"),
+                                _("Impossibile leggere la conversazione."))
+            return
+        answering = self.engine.busy() and self.engine.active_chat_id() == chat_id
+        dlg = ExportDialog(chat.get("title") or _("Conversazione"), self._export_ext,
+                           answering, self)
+        ok = dlg.exec() == ExportDialog.DialogCode.Accepted
+        ext, thinking, with_tools = dlg.choices()
+        dlg.deleteLater()
+        if not ok:
+            return
+        self._export_ext = ext
+        folder = self._export_dir or QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation)
+        chosen, _f = QFileDialog.getSaveFileName(
+            self, _("Esporta conversazione"),
+            str(Path(folder) / export.file_name(chat.get("title"), ext)),
+            f"{dict(export.FORMATS)[ext]} (*{ext})")
+        if not chosen:
+            return
+        path, ext = export.target_path(chosen, ext)
+        # con l'estensione aggiunta qui, la finestra di salvataggio non ha
+        # potuto chiedere se sostituire il file
+        if str(path) != chosen and path.exists() and QMessageBox.question(
+                self, _("Esporta conversazione"),
+                _("«{name}» esiste già. Sostituirlo?").format(name=path.name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._export_dir = str(path.parent)
+        w = export.ExportWorker(chat, path, ext, thinking, with_tools, self)
+        w.done.connect(self._on_exported)
+        w.finished.connect(w.deleteLater)
+        self._workers.track(w)
+        w.start()
+
+    def _on_exported(self, path: str, error: str) -> None:
+        if self._closing:
+            return
+        box = QMessageBox(QMessageBox.Icon.Warning if error else QMessageBox.Icon.Information,
+                          _("Esporta conversazione"), "", parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        open_btn = None
+        if error:
+            box.setText(_("Esportazione non riuscita: {error}").format(error=error))
+        else:
+            box.setText(_("Conversazione esportata in {path}").format(path=path))
+            open_btn = box.addButton(_("Apri il file"), QMessageBox.ButtonRole.ActionRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Close))
+        box.exec()
+        clicked = box.clickedButton()
+        box.deleteLater()
+        if open_btn is not None and clicked is open_btn:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _create_project(self, name: str, chat_id: str) -> None:
         project = self.engine.create_project(name)

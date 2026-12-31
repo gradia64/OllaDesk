@@ -97,6 +97,11 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   nuovo messaggio in una chat archiviata la riporta nell'elenco. Facoltativa
   l'archiviazione automatica all'avvio delle chat senza messaggi da un certo
   numero di giorni (Impostazioni → Generale, spenta di default).
+- **Esportare una conversazione** (tasto destro → «Esporta…», anche dall'archivio):
+  un file Markdown, PDF, Word (`.docx`) o OpenDocument (`.odt`) con titolo, date, domande,
+  risposte e fonti web, salvato dove vuoi. Ragionamento e strumenti usati ci entrano solo se
+  lo scegli, perché possono contenere testi di mail e file; di allegati e immagini resta il
+  nome. Si fa tutto sul PC, senza passare da un modello.
 - **Allegati come contesto** (📎 nell'input): file di testo e codice (inlinati
   nel messaggio), PDF (richiede il pacchetto opzionale `pypdf`), documenti
   Word, Excel e OpenDocument (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -726,6 +731,7 @@ olladesk/
   calendar_tools.py         tool list_events, add_event e delete_event (ogni aggiunta e cancellazione confermata dall'utente)
   mail_account.py           account dalle impostazioni, modelli pronti, errori spiegati
   document.py               documenti (.pdf, .docx, .odt) dal Markdown per write_document
+  export.py                 esportare una chat in .md, .pdf, .docx o .odt
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard
   sheet_edit.py             righe aggiunte e celle corrette in un .xlsx (edit_spreadsheet)
   workers.py                registro dei worker QThread attivi e in arresto
@@ -738,6 +744,7 @@ olladesk/
     chat_area.py            area messaggi + input (allegati, ricerca web)
     mail_account_dialog.py  dialogo di un account di posta (modulo, prova)
     project_dialog.py       finestra delle impostazioni di un progetto (cartelle, modello, istruzioni)
+    export_dialog.py        finestra per esportare una conversazione
     calendar_settings.py    Impostazioni → Calendario: elenco degli account e prova della connessione
     message.py              bolle dei messaggi
     sidebar.py              elenco conversazioni

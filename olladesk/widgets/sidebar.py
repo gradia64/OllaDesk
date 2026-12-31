@@ -75,6 +75,7 @@ class ChatSidebar(QWidget):
     chatRenamed = Signal(str, str)  # id, nuovo titolo
     chatDeleted = Signal(str)       # id
     chatArchived = Signal(str, bool)  # id, True = archivia / False = ripristina
+    chatExported = Signal(str)        # id: si sceglie formato e cartella
     chatMoved = Signal(str, str)      # id, progetto ("" = fuori dai progetti)
     projectCreated = Signal(str, str)  # nome, chat da metterci ("" = nessuna)
     newChatInProject = Signal(str)     # id del progetto
@@ -514,10 +515,13 @@ class ChatSidebar(QWidget):
         else:
             self._move_menu(menu, chat_id)
             act_archive = menu.addAction(_("🗄  Archivia"))
+        act_export = menu.addAction(_("💾  Esporta…"))
         act_del = menu.addAction(_("🗑  Elimina"))
         chosen = menu.exec(self.list.mapToGlobal(pos))
         if chosen is act_archive:
             self.chatArchived.emit(chat_id, not self._show_archived)
+        elif chosen is act_export:
+            self.chatExported.emit(chat_id)
         elif chosen is act_rename:
             from PySide6.QtWidgets import QInputDialog
 

@@ -92,6 +92,11 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   new message in an archived chat brings it back into the list. Optional
   automatic archiving on startup of chats with no messages for a given number
   of days (Settings → General, off by default).
+- **Export a conversation** (right-click → "Export…", also from the archive):
+  a Markdown, PDF, Word (`.docx`) or OpenDocument (`.odt`) file with title, dates, questions,
+  answers and web sources, saved wherever you want. The reasoning and the tools used are
+  included only if you choose so, because they may contain text from messages and files; only
+  the names of attachments and images are kept. It all happens on the PC, without a model.
 - **Attachments as context** (📎 in the input): text and code files (inlined
   in the message), PDFs (requires the optional `pypdf` package), Word, Excel
   and OpenDocument documents (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -703,6 +708,7 @@ olladesk/
   calendar_tools.py         list_events, add_event and delete_event tools (each addition and deletion confirmed by the user)
   mail_account.py           account from the settings, presets, errors explained
   document.py               documents (.pdf, .docx, .odt) from Markdown for write_document
+  export.py                 export a chat to .md, .pdf, .docx or .odt
   spreadsheet.py            spreadsheets (.xlsx, .ods) for write_spreadsheet, standard library only
   sheet_edit.py             added rows and corrected cells in an .xlsx (edit_spreadsheet)
   workers.py                registry of active and stopping QThread workers
@@ -715,6 +721,7 @@ olladesk/
     chat_area.py            message area + input (attachments, web search)
     mail_account_dialog.py  mail account dialog (form, test connection)
     project_dialog.py       project settings window (folders, model, instructions)
+    export_dialog.py        dialog to export a conversation
     calendar_settings.py    Settings → Calendar: account list and connection test
     message.py              message bubbles
     sidebar.py              conversation list

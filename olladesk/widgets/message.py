@@ -22,11 +22,9 @@ from PySide6.QtWidgets import (
 from ..md import COPY_LINK, code_blocks, md_to_html
 from .. import icons, theme
 from ..i18n import _
-from ..tools import arguments_summary, result_preview
+from ..tools import calls_text
 
 _ANIM_FRAMES = ["·", "··", "···"]
-TOOL_PREVIEW_LINES = 6       # righe del risultato di un tool mostrate nella bolla
-TOOL_PREVIEW_CHARS = 500
 DIFF_MAX_HEIGHT = 300        # altezza massima del diff nella scheda di conferma
 DIFF_MEASURE_WIDTH = 600
 # righe aggiunte e tolte del diff: (tema scuro, tema chiaro), leggibili su entrambi
@@ -610,33 +608,7 @@ class MessageWidget(QFrame):
         self.tools_label.setVisible(self._tools_expanded)
 
     def _tools_text(self) -> str:
-        blocks = []
-        outcomes = {"rejected": _("rifiutata"), "undone": _("annullata"),
-                    "stopped": _("fermato")}
-        for c in self._tool_calls:
-            outcome = c.get("outcome")
-            mark = "…" if c.get("state") in ("running", "waiting") else \
-                "↶" if outcome == "undone" else \
-                ("✗" if c.get("error") or outcome == "stopped" else "✓")
-            head = f"{mark} {c['name']}({arguments_summary(c.get('arguments') or {})})"
-            if outcome in outcomes:
-                head += f" — {outcomes[outcome]}"
-            lines = [head]
-            result = result_preview(c["name"], c.get("result") or "")
-            if result and c.get("state") == "running":
-                # output di un comando che gira: si vedono le ultime righe
-                tail = result[-TOOL_PREVIEW_CHARS:].splitlines()[-TOOL_PREVIEW_LINES:]
-                lines += ["    …"] * (len(tail) < len(result.splitlines())) + \
-                    ["    " + ln for ln in tail]
-            elif result:
-                preview = result[:TOOL_PREVIEW_CHARS].splitlines()[:TOOL_PREVIEW_LINES]
-                more = len(result) > TOOL_PREVIEW_CHARS or \
-                    len(result.splitlines()) > TOOL_PREVIEW_LINES
-                lines += ["    " + ln for ln in preview]
-                if more:
-                    lines.append("    …")
-            blocks.append("\n".join(lines))
-        return "\n\n".join(blocks)
+        return calls_text(self._tool_calls)
 
     def set_undo_available(self, on: bool) -> None:
         self.undo_btn.setVisible(on)

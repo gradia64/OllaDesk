@@ -10432,5 +10432,192 @@ def test_window_switches_server():
         a.close()
 
 
+def _export_sample() -> dict:
+    """Conversazione finta con ciò che può rompere un documento esportato."""
+    from olladesk import web_search
+
+    page = "https://example.org/wiki/Rame_(metallo)"
+    calls = [{"name": "read_file", "arguments": {"path": "conti.txt"}, "done": True,
+              "result": "IBAN-SEGRETO\n```\nriga", "error": False}]
+    return {"id": "e" * 32, "title": "Prova *grassa* <b>: conti/2026", "model": "finto:7b",
+            "messages": [
+                {"role": "user", "display": "Prima riga\nseconda riga", "ts": 1798700000,
+                 "attachments": ["conti_2026.pdf", "foto.png"],
+                 "attachments_meta": [{"path": "/home/tizio/conti_2026.pdf",
+                                       "name": "conti_2026.pdf", "kind": "pdf"}],
+                 "image_paths": ["/home/tizio/foto.png"],
+                 "web_block": web_search.format_results("rame", [("Rame [1]", page, "testo web")])},
+                {"role": "assistant", "content": "| a | b |\n|---|---|\n| uno | due |\n\n"
+                 "```python\nprint('ciao')\n\nx = 1", "ts": 1798700060,
+                 "thinking": "PENSO\n```\naperto", "tool_rounds": [{"content": "", "calls": calls}]},
+                {"role": "user", "display": "E dopo? 🙂", "ts": 1798700100},
+                {"role": "assistant", "content": "Ultima risposta.", "notice": "⚠ fermata"}]}
+
+
+def test_export_markdown():
+    from olladesk import export
+
+    chat = _export_sample()
+    before = json.dumps(chat)
+    text = export.chat_markdown(chat)
+    assert text.startswith("# Prova \\*grassa\\* \\<b\\>: conti/2026\n"), text
+    assert "Prima riga  \nseconda riga\n" in text            # a capo come nella chat
+    assert "Allegati: conti\\_2026.pdf, foto.png" in text
+    assert "finto:7b" in text and "⚠ fermata" in text
+    assert "](<https://example.org/wiki/Rame_(metallo)>)" in text
+    assert "|---|---|\n| uno | due |\n" in text                 # tabelle intatte
+    # il blocco lasciato aperto si chiude, e quello che segue resta fuori
+    assert "x = 1\n```\n" in text
+    assert text.index("## Domanda") < text.index("## Risposta") < text.index("E dopo?")
+    # fuori se non li si chiede; i percorsi mai
+    everything = export.chat_markdown(chat, thinking=True, with_tools=True)
+    for secret in ("PENSO", "IBAN-SEGRETO", "read_file"):
+        assert secret not in text and secret in everything, secret
+    assert "/home/tizio" not in everything and "testo web" not in everything
+    assert "> PENSO" in everything and "````\n✓ read_file" in everything
+    assert json.dumps(chat) == before
+    # chat modificate a mano o vuote
+    odd = {"title": None, "messages": [{"role": "user", "display": None, "ts": "x",
+                                        "attachments": "no"}, {"role": "boh"},
+                                       {"role": "assistant", "content": None, "tool_rounds": [3]}]}
+    assert export.chat_markdown(odd, True, True).startswith("# Conversazione\n")
+
+
+def test_export_files():
+    import zipfile
+
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import document, export
+
+    _app = QApplication.instance() or QApplication([])
+    chat = _export_sample()
+    # il tetto dei documenti scritti dal modello qui non vale
+    chat["messages"][3]["content"] = "parola " * (document.MAX_CHARS // 7 + 10) + "FINE"
+    with tempfile.TemporaryDirectory() as tmp:
+        for ext in export.EXTS:
+            path = Path(tmp) / export.file_name(chat["title"], ext)
+            assert path.name == "Prova grassa b conti 2026" + ext
+            assert export.write(path, export.build(chat, ext)) == ""
+            data = path.read_bytes()
+            if ext == ".md":
+                assert data.decode().rstrip().endswith("⚠ fermata")
+            elif ext == ".pdf":
+                assert data.startswith(b"%PDF")
+            else:
+                inner = "word/document.xml" if ext == ".docx" else "content.xml"
+                xml = zipfile.ZipFile(path).read(inner).decode()
+                assert "FINE" in xml and "Ultima" not in xml and "E dopo? 🙂" in xml
+                assert "IBAN" not in xml and "/home/" not in xml
+        # non riuscita: il motivo, e il file di prima resta
+        assert export.write(Path(tmp) / "manca" / "a.md", b"x")
+        old = Path(tmp) / "vecchio.md"
+        old.write_bytes(b"prima")
+        os.chmod(tmp, 0o555)
+        try:
+            if not os.access(tmp, os.W_OK):
+                assert export.write(old, b"dopo") and old.read_bytes() == b"prima"
+        finally:
+            os.chmod(tmp, 0o755)
+    assert export.file_name("///", ".md") == "Conversazione.md"
+    assert len(export.file_name("a" * 500, ".md")) == export.MAX_NAME + 3
+    assert export.target_path("/x/a.PDF", ".md") == (Path("/x/a.PDF"), ".pdf")
+    assert export.target_path("/x/versione 1.2", ".odt") == (Path("/x/versione 1.2.odt"), ".odt")
+
+
+def test_window_exports_chat():
+    import zipfile
+    from unittest import mock
+
+    from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+
+    from olladesk import config, main_window
+
+    app = QApplication.instance() or QApplication([])
+    chat = _export_sample()
+    chat["archived"] = True
+    assert config.save_chat(chat)
+    win = main_window.MainWindow()
+    boxes, asked = [], []
+
+    class Dialog(main_window.ExportDialog):
+        def exec(self):
+            self.format_combo.setCurrentIndex(self.format_combo.findData(".odt"))
+            self.tools_check.setChecked(True)
+            return QDialog.DialogCode.Accepted
+
+    def question(*a, **_k):
+        asked.append(a[2])
+        return QMessageBox.StandardButton.No
+
+    with tempfile.TemporaryDirectory() as tmp:
+        names = []
+
+        def save(_parent, _title, proposed, _filter):
+            names.append(proposed)
+            return str(Path(tmp) / "scelto"), ""
+
+        try:
+            with mock.patch.object(main_window, "ExportDialog", Dialog), \
+                    mock.patch.object(QFileDialog, "getSaveFileName", save), \
+                    mock.patch.object(QMessageBox, "question", question), \
+                    mock.patch.object(QMessageBox, "exec", lambda b: boxes.append(b.text())):
+                win.sidebar.chatExported.emit(chat["id"])
+                assert _spin(app, lambda: boxes)
+                out = Path(tmp) / "scelto.odt"
+                assert names[0].endswith("/Prova grassa b conti 2026.odt"), names
+                assert str(out) in boxes[0] and not asked
+                xml = zipfile.ZipFile(out).read("content.xml").decode()
+                assert "read_file" in xml and "PENSO" not in xml
+                # l'estensione l'ha aggiunta OllaDesk: chiede prima di sostituire
+                stamp = out.stat().st_mtime_ns
+                win.sidebar.chatExported.emit(chat["id"])
+                assert asked and "scelto.odt" in asked[0]
+                assert out.stat().st_mtime_ns == stamp and len(boxes) == 1
+                assert names[1].startswith(tmp)       # riparte dall'ultima cartella
+            assert config.load_chat(chat["id"]) == chat     # resta com'è, archiviata
+        finally:
+            win._really_quit = True
+            win.close()
+            config.delete_chat(chat["id"])
+
+
+def test_document_code_emoji_lists():
+    """Difetti visti esportando una chat: codice tagliato ed emoji vuote nel PDF,
+    numeri che ripartivano in ODT, prima cella spostata dopo un blocco di codice."""
+    import zipfile
+    import io
+
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import document
+
+    _app = QApplication.instance() or QApplication([])
+    doc = document.parse("```\n" + "x" * 300 + "\n```\n\n| a | b |\n|---|---|\n| c | d |")
+    table = document._walk(doc)[1]
+    head = [cell for cell in table.rows[0]]
+    assert [[(r.text, r.bold) for p in cell for r in p.runs] for cell in head] == \
+        [[("a", True)], [("b", True)]] and all(len(cell) == 1 for cell in head)
+    document._wrap_code(doc)
+    assert not doc.begin().blockFormat().nonBreakableLines()
+
+    # le emoji diventano immagini solo se il font è a colori (in CI può mancare)
+    doc = document.parse("🙂 prima **dopo 🚀** fine é")
+    colour = document._emoji_image("🚀") is not None
+    document._draw_emoji(doc)
+    text = doc.begin().text()
+    assert "🚀" not in text and text.count("\ufffc") == 2 if colour else "🚀" in text
+    assert " prima dopo " in text and text.endswith(" fine é"), text
+
+    def odt(md):
+        data = document.build(".odt", md)
+        return zipfile.ZipFile(io.BytesIO(data)).read("content.xml").decode()
+
+    xml = odt("1. uno\n   - dentro\n\n   ```\n   cod\n   ```\n2. due\n\ntesto\n\n- altro")
+    # un elenco solo fino a «due», col codice dentro; il puntato annidato resta puntato
+    assert xml.count('text:style-name="LN"') == 1 and xml.count('text:style-name="LB"') == 2, xml
+    assert xml.index("cod") < xml.index("due") < xml.index("</text:list><text:p") < \
+        xml.index("testo") < xml.index("altro")
+
 if __name__ == "__main__":
     sys.exit(main())

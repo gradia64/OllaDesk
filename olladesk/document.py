@@ -22,13 +22,15 @@ QTextDocument e QPdfWriter non sono widget, ma serve una QGuiApplication.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
 from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QIODevice, QMarginsF, Qt
-from PySide6.QtGui import (QFont, QGuiApplication, QPageLayout, QPageSize, QPdfWriter,
-                           QTextCursor, QTextDocument, QTextFormat, QTextListFormat)
+from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPageLayout, QPageSize,
+                           QPainter, QPdfWriter, QTextCharFormat, QTextCursor, QTextDocument,
+                           QTextFormat, QTextImageFormat, QTextLayout, QTextListFormat)
 
 EXTS = (".pdf", ".odt", ".docx")
 MAX_CHARS = 200_000          # Markdown accettato per un documento
@@ -41,6 +43,12 @@ _LINE_SEP, _PARA_SEP = chr(0x2028), chr(0x2029)   # a capo dentro un blocco di Q
 _NUMBERED = (QTextListFormat.Style.ListDecimal, QTextListFormat.Style.ListLowerAlpha,
              QTextListFormat.Style.ListUpperAlpha, QTextListFormat.Style.ListLowerRoman,
              QTextListFormat.Style.ListUpperRoman)
+# una emoji con ciò che la compone (variante, colore della pelle, unioni), una
+# bandiera o un tasto; quali siano davvero a colori lo dice il font
+_SYM = "[\u203c-\u3299\U0001f000-\U0001faff]\ufe0f?[\U0001f3fb-\U0001f3ff]?"
+_EMOJI_RE = re.compile("[\U0001f1e6-\U0001f1ff]{2}|[0-9#*]\ufe0f?\u20e3|"
+                       f"{_SYM}(?:\u200d{_SYM})*")
+_EMOJI_PX = 96               # lato dell'immagine di una emoji nel PDF
 _MONO = "Liberation Mono"
 _SANS = "Liberation Sans"
 
@@ -49,13 +57,13 @@ class DocumentError(ValueError):
     """Contenuto non valido: il messaggio va al modello."""
 
 
-def parse(markdown, title: str = "") -> QTextDocument:
+def parse(markdown, title: str = "", limit: int | None = MAX_CHARS) -> QTextDocument:
     """QTextDocument dal Markdown, senza HTML e senza immagini."""
     if not isinstance(markdown, str) or not markdown.strip():
         raise DocumentError("content must be the document text in Markdown, not empty.")
-    if len(markdown) > MAX_CHARS:
+    if limit is not None and len(markdown) > limit:
         raise DocumentError(f"the document is too long ({len(markdown)} characters, at most "
-                            f"{MAX_CHARS}).")
+                            f"{limit}).")
     if not isinstance(QCoreApplication.instance(), QGuiApplication):
         # con la sola QCoreApplication (o nessuna) Qt abortisce al primo font
         raise DocumentError("documents cannot be built here (no Qt application).")
@@ -66,6 +74,7 @@ def parse(markdown, title: str = "") -> QTextDocument:
     feats = QTextDocument.MarkdownFeature
     doc.setMarkdown(markdown, feats.MarkdownDialectGitHub | feats.MarkdownNoHTML)
     _drop_images(doc)
+    _fix_first_cells(doc)
     if title:
         doc.setMetaInformation(QTextDocument.MetaInformation.DocumentTitle, title)
     return doc
@@ -92,7 +101,98 @@ def _drop_images(doc: QTextDocument) -> None:
         cur.insertText(f"[{alt}]")
 
 
+def _fix_first_cells(doc: QTextDocument) -> None:
+    """Prima cella di una tabella che segue un blocco di codice: Qt vi mette
+    davanti un paragrafo vuoto e perde il grassetto dell'intestazione."""
+    block = doc.begin()
+    while block.isValid():
+        table = QTextCursor(block).currentTable()
+        if table is not None and block.position() == table.firstPosition():
+            cell = table.cellAt(0, 0)
+            if not block.text() and block.next().position() <= cell.lastPosition():
+                cur = QTextCursor(block)
+                cur.deleteChar()
+                block = doc.findBlock(table.firstPosition())
+                cur = QTextCursor(block)
+                fmt = cur.blockFormat()
+                fmt.setTopMargin(0)
+                fmt.setBottomMargin(0)
+                cur.setBlockFormat(fmt)
+                cur.movePosition(QTextCursor.MoveOperation.EndOfBlock,
+                                 QTextCursor.MoveMode.KeepAnchor)
+                bold = QTextCharFormat()
+                bold.setFontWeight(QFont.Weight.Bold)
+                cur.mergeCharFormat(bold)
+        block = block.next()
+
+
+def _wrap_code(doc: QTextDocument) -> None:
+    """Righe di codice lunghe a capo: nel PDF uscivano dal foglio, tagliate."""
+    block = doc.begin()
+    while block.isValid():
+        fmt = block.blockFormat()
+        if fmt.nonBreakableLines():
+            fmt.setNonBreakableLines(False)
+            QTextCursor(block).setBlockFormat(fmt)
+        block = block.next()
+
+
+def _emoji_image(text: str) -> QImage | None:
+    """La emoji disegnata, o None se il font che la disegna non è a colori."""
+    font = QFont()
+    font.setPixelSize(_EMOJI_PX * 3 // 4)
+    layout = QTextLayout(text, font)
+    layout.beginLayout()
+    line = layout.createLine()
+    layout.endLayout()
+    if not any("emoji" in run.rawFont().familyName().lower() for run in layout.glyphRuns()):
+        return None
+    image = QImage(max(1, round(line.naturalTextWidth())), max(1, round(line.height())),
+                   QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(image)
+    layout.draw(painter, line.position())
+    painter.end()
+    return image
+
+
+def _draw_emoji(doc: QTextDocument) -> None:
+    """Emoji a colori come immagini: QPdfWriter ne incorpora il font ma non i
+    disegni, e nel PDF restava uno spazio vuoto."""
+    images: dict[str, QImage | None] = {}
+    found = []
+    block = doc.begin()
+    while block.isValid():
+        # posizioni di Qt: unità UTF-16, due per le emoji fuori dal piano base
+        text = block.text()
+        for m in _EMOJI_RE.finditer(text):
+            if m[0] not in images:
+                images[m[0]] = _emoji_image(m[0])
+            if images[m[0]] is not None:
+                start = block.position() + len(text[:m.start()].encode("utf-16-le")) // 2
+                found.append((start, len(m[0].encode("utf-16-le")) // 2, m[0]))
+        block = block.next()
+    for text, image in images.items():
+        if image is not None:
+            doc.addResource(QTextDocument.ResourceType.ImageResource, f"emoji:{text}", image)
+    base = QFont(doc.defaultFont()).pointSizeF() * 96 / 72
+    for pos, length, text in reversed(found):
+        cur = QTextCursor(doc)
+        cur.setPosition(pos)
+        cur.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+        step = cur.charFormat().intProperty(QTextFormat.Property.FontSizeAdjustment)
+        fmt = QTextImageFormat()
+        fmt.setName(f"emoji:{text}")
+        height = base * {1: 1.2, 2: 1.5, 3: 2.0}.get(step, 1.0) * 1.15
+        fmt.setHeight(height)
+        fmt.setWidth(height * images[text].width() / images[text].height())
+        cur.insertImage(fmt)
+
+
 def build_pdf(doc: QTextDocument) -> bytes:
+    """Il PDF; `doc` cambia (a capo del codice, emoji) e poi non serve più."""
+    _wrap_code(doc)
+    _draw_emoji(doc)
     data = QByteArray()
     buf = QBuffer(data)
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -528,15 +628,21 @@ class _Odt:
                 f"{''.join(rows)}</table:table>")
 
     def lists(self, items: list[_Para]) -> str:
-        """Un elenco (anche annidato) dai suoi paragrafi consecutivi."""
-        style = "LN" if items[0].numbered else "LB"
-        out = [f'<text:list text:style-name="{style}">']
+        """Un elenco (anche annidato) dai suoi paragrafi consecutivi. Quelli
+        senza elenco (codice, citazioni) stanno dentro la voce che li precede."""
+        def start(p: _Para) -> str:
+            return f'<text:list text:style-name="{"LN" if p.numbered else "LB"}">'
+
+        out = [start(items[0])]
         depth = 0
         for n, p in enumerate(items):
+            if not p.list_id:
+                out.append(self.paragraph(p))
+                continue
             level = min(p.level, depth + 1) if n else 0
             if n:
                 if level > depth:
-                    out.append("<text:list>")
+                    out.append(start(p))
                 else:
                     out.append("</text:list-item>")
                     for _ in range(depth - level):
@@ -549,6 +655,24 @@ class _Odt:
         out.append("</text:list>")
         return "".join(out)
 
+    def _in_list(self, j: int, list_id: int) -> bool:
+        """Il blocco `j` fa parte dell'elenco `list_id` cominciato prima?
+        Anche un paragrafo fuori elenco, se poi l'elenco continua: chiuderlo
+        lì faceva ricominciare i numeri da 1."""
+        outside = False
+        for b in self.blocks[j:]:
+            if not isinstance(b, _Para) or b.heading or b.kind == "hr":
+                return False
+            if b.list_id == list_id:
+                return True
+            if not b.list_id:
+                outside = True
+            elif b.level == 0:
+                return False         # un altro elenco
+            elif not outside:
+                return True
+        return False
+
     def body(self) -> str:
         out, i = [], 0
         while i < len(self.blocks):
@@ -557,9 +681,7 @@ class _Odt:
                 out.append(self.table(b))
             elif b.list_id:
                 j = i
-                while (j < len(self.blocks) and isinstance(self.blocks[j], _Para)
-                       and self.blocks[j].list_id
-                       and (self.blocks[j].list_id == b.list_id or self.blocks[j].level > 0)):
+                while self._in_list(j, b.list_id):
                     j += 1
                 out.append(self.lists(self.blocks[i:j]))
                 i = j
@@ -697,8 +819,9 @@ _ODT_STYLES = (
 
 # ---------------------------------------------------------------- comuni
 
-def build(ext: str, markdown, title: str = "") -> bytes:
-    doc = parse(markdown, title)
+def build(ext: str, markdown, title: str = "", limit: int | None = MAX_CHARS) -> bytes:
+    """Il file. `limit`: caratteri accettati (None = quanti sono)."""
+    doc = parse(markdown, title, limit)
     if ext == ".pdf":
         return build_pdf(doc)
     if ext == ".docx":

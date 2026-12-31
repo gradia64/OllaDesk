@@ -612,6 +612,9 @@ def change_outcome(call: dict) -> str:
         "already rejected" in str(call.get("result") or "") else "failed"
 
 
+PREVIEW_LINES = 6            # righe del risultato di un tool mostrate all'utente
+PREVIEW_CHARS = 500
+
 _WEB_TITLE_RE = re.compile(r"^\[\d+\] ")
 
 
@@ -646,3 +649,34 @@ def arguments_summary(args: dict, limit: int = 80) -> str:
             text = text[:limit - 1] + "…"
         parts.append(f"{k}={text}")
     return ", ".join(parts)
+
+
+def calls_text(calls: list[dict]) -> str:
+    """Le chiamate di `calls_view` da leggere: nella bolla e nella chat esportata."""
+    blocks = []
+    outcomes = {"rejected": _("rifiutata"), "undone": _("annullata"),
+                "stopped": _("fermato")}
+    for c in calls:
+        outcome = c.get("outcome")
+        mark = "…" if c.get("state") in ("running", "waiting") else \
+            "↶" if outcome == "undone" else \
+            ("✗" if c.get("error") or outcome == "stopped" else "✓")
+        head = f"{mark} {c['name']}({arguments_summary(c.get('arguments') or {})})"
+        if outcome in outcomes:
+            head += f" — {outcomes[outcome]}"
+        lines = [head]
+        result = result_preview(c["name"], c.get("result") or "")
+        if result and c.get("state") == "running":
+            # output di un comando che gira: si vedono le ultime righe
+            tail = result[-PREVIEW_CHARS:].splitlines()[-PREVIEW_LINES:]
+            lines += ["    …"] * (len(tail) < len(result.splitlines())) + \
+                ["    " + ln for ln in tail]
+        elif result:
+            preview = result[:PREVIEW_CHARS].splitlines()[:PREVIEW_LINES]
+            more = len(result) > PREVIEW_CHARS or \
+                len(result.splitlines()) > PREVIEW_LINES
+            lines += ["    " + ln for ln in preview]
+            if more:
+                lines.append("    …")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
