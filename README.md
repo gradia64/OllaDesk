@@ -45,6 +45,10 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/project-settings.png" alt="Project settings: folders, tools, model, mailbox and instructions" width="39%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/tasks.png" alt="Scheduled tasks: schedule, next run and last result" width="50%" />
+  <img src="docs/screenshots/task-edit.png" alt="A task: request, schedule, period and permissions" width="39%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Web companion on phone" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Phone: change waiting for confirmation on the PC" width="30%" />
 </p>
@@ -97,21 +101,33 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   answers and web sources, saved wherever you want. The reasoning and the tools used are
   included only if you choose so, because they may contain text from messages and files; only
   the names of attachments and images are kept. It all happens on the PC, without a model.
-- **Scheduled tasks** ("Tasks" in the sidebar, Ctrl+T): a request that starts by itself
-  once, every day, on certain days of the week or month, or every few hours, with the model,
-  folders, mailbox, calendar and web search chosen for it. It only reads, unless you
-  allow it to write in the chosen folders: then it creates and changes files without asking, keeps a
-  copy of each file before changing it, stops if rows would disappear and lists what it wrote in
-  the chat. In spreadsheets it looks for the amounts and dates of new rows in the messages and files
-  it read: if they are not there it leaves the cell empty and reports the row. A PayPal payment whose invoice is in the spreadsheet goes in the notes of that row instead of becoming another expense; doubtful cases stay, marked as to be checked. Messages whose attachments are saved and whose row is in
-  the spreadsheet are left out by later runs, until you choose to start over. With separate permissions, off at first, it can also move and rename files, prepare draft replies (never sent, one per message) and add events to the calendar (never repeated); it does not delete anything. If you choose a period (previous month, last days, since the last successful run) OllaDesk computes the dates, and
-  mail searches do not go beyond them. The answers are collected in its own chat. OllaDesk must be open, even just in the tray; a missed run
-  is made up for only once. At the end a notification says how it went, without the model's
-  answer, and clicking it opens the chat. If you choose so, a Telegram bot of yours also
-  sends a short report written by the model: amounts, e-mail addresses, IBANs, long numbers, links
-  and file names are covered before sending, names of people and companies are not, and OllaDesk
-  receives nothing from Telegram. If the model or the mailbox is missing it does not start, and the
-  list says why.
+- **Scheduled tasks** ("Tasks" in the sidebar, Ctrl+T): a request that starts by itself once,
+  every day, on certain days of the week or month, or every few hours, with the model, folders,
+  mailbox, calendar and web search chosen for it.
+  - It only reads, unless you allow it to write in the chosen folders: then it creates and changes
+    files without asking, keeps a copy of each file before changing it, stops if rows would
+    disappear and lists what it wrote in the chat.
+  - In spreadsheets it looks for the amounts and dates of new rows in the messages and files it
+    read: if they are not there it leaves the cell empty and reports the row. A PayPal payment
+    whose invoice is in the spreadsheet goes in the notes of that row instead of becoming another
+    expense; doubtful cases stay, marked as to be checked. An amount in another currency stays as
+    written, with no conversion, and at the end of the chat there is one total per currency
+    (euros, dollars, pounds and Swiss francs). If the tool calls or the context run out before the
+    work is done, the result says "stopped halfway" and the next run takes the messages left.
+  - Messages whose attachments are saved and whose row is in the spreadsheet are left out by later
+    runs, until you choose to start over.
+  - With separate permissions, off at first, it can also move and rename files, prepare draft
+    replies (never sent, one per message) and add events to the calendar (never repeated); it does
+    not delete anything.
+  - If you choose a period (previous month, last days, since the last successful run) OllaDesk
+    computes the dates, and mail searches do not go beyond them.
+  - The answers are collected in its own chat. OllaDesk must be open, even just in the tray; a
+    missed run is made up for only once. At the end a notification says how it went, without the
+    model's answer, and clicking it opens the chat.
+  - If you choose so, a Telegram bot of yours also sends a short report written by the model:
+    amounts, e-mail addresses, IBANs, long numbers, links and file names are covered before
+    sending, names of people and companies are not, and OllaDesk receives nothing from Telegram.
+  - If the model or the mailbox is missing it does not start, and the list says why.
 - **Attachments as context** (📎 in the input): text and code files (inlined
   in the message), PDFs (requires the optional `pypdf` package), Word, Excel
   and OpenDocument documents (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -344,7 +360,7 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   suited to how it was installed (.deb, .rpm, AUR, AppImage, pip or sources). Just a
   notice: no automatic download or install. You can skip a version, check
   manually or disable the check in Settings → Updates.
-- **Settings** (General, Appearance, Web search, Mail, Calendar, Model parameters, Updates, Help and About pages, chosen from the menu on the left; F1 opens Help, with the main features and the shortcuts; About has versions, license, links and "Copy system information" for bug reports): server list, dark/light/**system**
+- **Settings** (General, Appearance, Web search, Mail, Calendar, Telegram, Model parameters, Updates, Help and About pages, chosen from the menu on the left; F1 opens Help, with the main features and the shortcuts; About has versions, license, links and "Copy system information" for bug reports): server list, dark/light/**system**
   theme (follows KDE Plasma, even hot when you change it), font size,
   streaming on/off, send with Enter, timestamps in messages, example questions on the start page (they can be hidden), tray icon, amount
   of context sent to the model, automatic archiving of inactive chats, default
@@ -733,12 +749,16 @@ olladesk/
   document.py               documents (.pdf, .docx, .odt) from Markdown for write_document
   export.py                 export a chat to .md, .pdf, .docx or .odt
   schedule.py               scheduled task times: next run, missed runs, file
+  task_checks.py            amounts and dates of rows looked up in the texts read
+  task_mails.py             messages a task has already handled
   desktop_notify.py         desktop notifications, with the click
   task_report.py            Telegram report of the tasks
-  task_runner.py            runs the scheduled tasks, read-only
+  task_runner.py            runs the scheduled tasks
   task_text.py              schedule, next run and result in words
+  task_writes.py            what a task may write, and what it wrote
   telegram.py               sending to Telegram and what is covered first
   spreadsheet.py            spreadsheets (.xlsx, .ods) for write_spreadsheet, standard library only
+  payments.py               PayPal payments matched to their invoice
   sheet_edit.py             added rows and corrected cells in an .xlsx (edit_spreadsheet)
   workers.py                registry of active and stopping QThread workers
   companion.py              web companion: HTTP server on LAN and pairing
@@ -761,6 +781,7 @@ olladesk/
     model_manager.py        model download/deletion dialog
     ollama_update.py        Ollama update (settings and status indicator)
     server_settings.py      Settings → General: server list and the dialog for one
+    telegram_settings.py    Settings → Telegram: bot and test message
     settings_dialog.py      settings window (2 tabs + updates)
     companion_dialog.py     companion window: service, pairing, devices
 tests/gui_smoke.py          offscreen automated check (base)

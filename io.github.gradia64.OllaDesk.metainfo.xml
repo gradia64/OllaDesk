@@ -181,6 +181,14 @@
       <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/calendar.png</image>
     </screenshot>
     <screenshot>
+      <caption>Scheduled tasks: schedule, next run and last result</caption>
+      <caption xml:lang="it">Attività programmate: orario, prossima esecuzione ed esito</caption>
+      <caption xml:lang="fr">Tâches programmées : horaire, prochaine exécution et dernier résultat</caption>
+      <caption xml:lang="de">Geplante Aufgaben: Zeitplan, nächste Ausführung und letztes Ergebnis</caption>
+      <caption xml:lang="es">Tareas programadas: horario, próxima ejecución y último resultado</caption>
+      <image>https://raw.githubusercontent.com/gradia64/OllaDesk/main/docs/screenshots/tasks.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Model manager</caption>
       <caption xml:lang="it">Gestore dei modelli</caption>
       <caption xml:lang="fr">Gestionnaire de modèles</caption>

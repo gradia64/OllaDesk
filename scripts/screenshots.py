@@ -324,6 +324,11 @@ TEXTS["it"].update(
     calendars=["Personale", "Studio"],
     project="Contratti", project_dir="/home/anna/Documenti/Contratti",
     project_note="Rispondi in modo breve.\nScrivi le date come 2026-12-31 e gli importi in euro.",
+    tasks=[("Fatture del mese", "Cerca le fatture e le ricevute del periodo, salva gli allegati "
+            "nella cartella e aggiungi una riga per ognuna in Spese.xlsx."),
+           ("Riepilogo del mattino", "Riassumi le mail arrivate da ieri e gli impegni di oggi."),
+           ("Novità di Python", "Cerca le novità di Python della settimana.")],
+    task_dir="/home/anna/Documenti/Fatture",
 )
 TEXTS["en"].update(
     draft_q="Reply to Bianchi Accountants that they can pay the tax for me",
@@ -339,6 +344,11 @@ TEXTS["en"].update(
     calendars=["Personal", "Studio"],
     project="Contracts", project_dir="/home/anna/Documents/Contracts",
     project_note="Keep answers short.\nWrite dates as 2026-12-31 and amounts in euros.",
+    tasks=[("Monthly invoices", "Find the invoices and receipts of the period, save the attachments "
+            "in the folder and add a row for each one to Expenses.xlsx."),
+           ("Morning summary", "Summarise the messages since yesterday and today's events."),
+           ("Python news", "Look up this week's Python news.")],
+    task_dir="/home/anna/Documents/Invoices",
 )
 TX = TEXTS[LANG]
 
@@ -875,6 +885,44 @@ def main() -> int:
     pdlg.done(0)
     win._new_chat()
     win.engine.delete_project(pid)
+
+    # attività programmate: l'elenco con gli esiti e la finestra di una. Il
+    # runner non è avviato: nessuna attività parte davvero
+    from olladesk.widgets.task_dialog import TaskDialog, TasksDialog
+    win.task_runner.stop()
+    now = time.time()
+    done = {"outcome": "done", "planned": now - 7200, "started": now - 7200, "ended": now - 6960}
+    (n1, p1), (n2, p2), (n3, p3) = TX["tasks"]
+    ids = [win.task_runner.add(n1, p1, {"kind": "monthly", "day": 1, "time": "08:00"},
+                               model="qwen3:8b", paths=[folder], mail=True, mail_account="m1",
+                               write=True, period={"kind": "month"}),
+           win.task_runner.add(n2, p2, {"kind": "weekly", "days": [0, 1, 2, 3, 4], "time": "07:30"},
+                               model="qwen3:8b", mail=True, calendar=True),
+           win.task_runner.add(n3, p3, {"kind": "weekly", "days": [4], "time": "18:00"},
+                               model="gpt-oss:20b", web=True)]
+    win.task_runner.update(ids[0], result={
+        **done, "wrote": {"attachments": 6, "changed": 1, "copies": 1}, "paid": 1, "known": 2})
+    win.task_runner.update(ids[1], result=done)
+    tlist = TasksDialog(win.task_runner, lambda _t: None, win)
+    tlist.resize(900, 460)
+    tlist.refresh()
+    tlist.select(ids[0])
+    tlist.show()
+    wait(400)
+    save(tlist, "tasks.png")
+    tdlg = TaskDialog(win.task_runner.task(ids[0]), win.engine.chat_model_names(),
+                      mail_account.entries(win.engine.settings), True, tools_ok=lambda _m: True,
+                      host="http://localhost:11434", parent=win)
+    item = tdlg.picker.list.item(0)
+    item.setText(item.text().replace(folder, TX["task_dir"]))
+    tdlg.resize(700, 900)
+    tdlg.show()
+    wait(400)
+    save(tdlg, "task-edit.png")
+    tdlg.done(0)
+    tlist.done(0)
+    for task_id in ids:
+        win.task_runner.remove(task_id)
     win.engine._mail_ready = None
     win.engine.set_settings(before)
 

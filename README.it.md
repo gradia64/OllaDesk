@@ -45,6 +45,10 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   <img src="docs/screenshots/project-settings.png" alt="Impostazioni del progetto: cartelle, strumenti, modello, casella e istruzioni" width="39%" />
 </p>
 <p align="center">
+  <img src="docs/screenshots/tasks.png" alt="Attività programmate: orario, prossima esecuzione ed esito" width="50%" />
+  <img src="docs/screenshots/task-edit.png" alt="Un'attività: richiesta, orario, periodo e permessi" width="39%" />
+</p>
+<p align="center">
   <img src="docs/screenshots/phone.png" alt="Companion web sul telefono" width="30%" />
   <img src="docs/screenshots/phone-tools.png" alt="Telefono: modifica in attesa di conferma sul PC" width="30%" />
 </p>
@@ -102,21 +106,33 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   risposte e fonti web, salvato dove vuoi. Ragionamento e strumenti usati ci entrano solo se
   lo scegli, perché possono contenere testi di mail e file; di allegati e immagini resta il
   nome. Si fa tutto sul PC, senza passare da un modello.
-- **Attività programmate** («Attività» nella barra laterale, Ctrl+T): una richiesta che
-  parte da sola una volta, ogni giorno, in certi giorni della settimana o del mese, oppure ogni tot
-  ore, con il modello, le cartelle, la casella, il calendario e la ricerca web scelti per lei.
-  Legge soltanto, se non le permetti di scrivere nelle cartelle scelte: allora crea e cambia file
-  senza chiedere, fa una copia di ogni file prima di cambiarlo, si ferma se sparirebbero delle righe
-  ed elenca nella chat ciò che ha scritto. Nei fogli cerca importi e date delle righe nuove
-  nelle mail e nei file letti: se non ci sono lascia la cella vuota e segnala la riga. Un pagamento PayPal la cui fattura è nel foglio va nelle note di quella riga e non diventa un'altra spesa; i casi dubbi restano, segnati da controllare. Le mail con gli
-  allegati salvati e la riga nel foglio non tornano nelle esecuzioni dopo, finché non scegli di
-  ricominciare da capo. Con permessi a parte, spenti all'inizio, può anche spostare e rinominare file, preparare bozze di risposta (mai inviate, una per mail) e aggiungere eventi al calendario (mai ripetuti); non elimina niente. Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione
-  riuscita) le date le calcola OllaDesk, e le ricerche nella posta non ne escono. Le risposte si raccolgono nella sua chat. OllaDesk deve essere
-  aperta, anche solo nella tray; un orario saltato si recupera una volta sola. Alla fine una
-  notifica dice com'è andata, senza la risposta del modello, e il clic apre la chat. Se lo
-  scegli, un tuo bot Telegram manda anche un breve resoconto scritto dal modello: importi, indirizzi
-  email, IBAN, numeri lunghi, link e nomi di file si coprono prima dell'invio, i nomi di persone e
-  aziende no, e OllaDesk da Telegram non riceve niente. Se manca il modello o la casella non parte e l'elenco dice perché.
+- **Attività programmate** («Attività» nella barra laterale, Ctrl+T): una richiesta che parte da
+  sola una volta, ogni giorno, in certi giorni della settimana o del mese, oppure ogni tot ore,
+  con il modello, le cartelle, la casella, il calendario e la ricerca web scelti per lei.
+  - Legge soltanto, se non le permetti di scrivere nelle cartelle scelte: allora crea e cambia
+    file senza chiedere, fa una copia di ogni file prima di cambiarlo, si ferma se sparirebbero
+    delle righe ed elenca nella chat ciò che ha scritto.
+  - Nei fogli cerca importi e date delle righe nuove nelle mail e nei file letti: se non ci sono
+    lascia la cella vuota e segnala la riga. Un pagamento PayPal la cui fattura è nel foglio va
+    nelle note di quella riga e non diventa un'altra spesa; i casi dubbi restano, segnati da
+    controllare. Un importo in un'altra valuta resta scritto com'è, senza conversione, e in fondo
+    alla chat c'è un totale per ogni valuta (euro, dollari, sterline e franchi svizzeri). Se i
+    passaggi o il contesto finiscono prima del lavoro, l'esito dice «finita a metà» e l'esecuzione
+    dopo riprende le mail che mancano.
+  - Le mail con gli allegati salvati e la riga nel foglio non tornano nelle esecuzioni dopo,
+    finché non scegli di ricominciare da capo.
+  - Con permessi a parte, spenti all'inizio, può anche spostare e rinominare file, preparare bozze
+    di risposta (mai inviate, una per mail) e aggiungere eventi al calendario (mai ripetuti); non
+    elimina niente.
+  - Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione riuscita) le date
+    le calcola OllaDesk, e le ricerche nella posta non ne escono.
+  - Le risposte si raccolgono nella sua chat. OllaDesk deve essere aperta, anche solo nella tray;
+    un orario saltato si recupera una volta sola. Alla fine una notifica dice com'è andata, senza
+    la risposta del modello, e il clic apre la chat.
+  - Se lo scegli, un tuo bot Telegram manda anche un breve resoconto scritto dal modello: importi,
+    indirizzi email, IBAN, numeri lunghi, link e nomi di file si coprono prima dell'invio, i nomi
+    di persone e aziende no, e OllaDesk da Telegram non riceve niente.
+  - Se manca il modello o la casella non parte e l'elenco dice perché.
 - **Allegati come contesto** (📎 nell'input): file di testo e codice (inlinati
   nel messaggio), PDF (richiede il pacchetto opzionale `pypdf`), documenti
   Word, Excel e OpenDocument (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -363,7 +379,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   stata installata (.deb, .rpm, AUR, AppImage, pip o sorgenti). Solo un avviso: nessun
   download né installazione automatica. Si può saltare una versione, verificare
   a mano o disattivare il controllo in Impostazioni → Aggiornamenti.
-- **Impostazioni** (pagine Generale, Aspetto, Ricerca web, Posta, Calendario, Parametri modelli, Aggiornamenti, Aiuto e Info, scelte dal menu a sinistra; F1 apre l'Aiuto, con le funzioni principali e le scorciatoie; Info ha versioni, licenza, collegamenti e «Copia informazioni di sistema» per le segnalazioni): elenco dei server, tema
+- **Impostazioni** (pagine Generale, Aspetto, Ricerca web, Posta, Calendario, Telegram, Parametri modelli, Aggiornamenti, Aiuto e Info, scelte dal menu a sinistra; F1 apre l'Aiuto, con le funzioni principali e le scorciatoie; Info ha versioni, licenza, collegamenti e «Copia informazioni di sistema» per le segnalazioni): elenco dei server, tema
   scuro/chiaro/**sistema** (segue KDE Plasma, anche a caldo quando lo cambi),
   dimensione del carattere, streaming on/off, invio con Invio, orario nei
   messaggi, esempi di domanda nella pagina iniziale (si possono nascondere), icona nella tray, quantità di contesto
@@ -757,12 +773,16 @@ olladesk/
   document.py               documenti (.pdf, .docx, .odt) dal Markdown per write_document
   export.py                 esportare una chat in .md, .pdf, .docx o .odt
   schedule.py               orari delle attività programmate: prossima esecuzione, orari saltati, file
+  task_checks.py            importi e date delle righe cercati nei testi letti
+  task_mails.py             mail già trattate da un'attività
   desktop_notify.py         notifiche del desktop, con il clic
   task_report.py            avviso delle attività su Telegram: resoconto e testata
-  task_runner.py            esecuzione delle attività programmate, in sola lettura
+  task_runner.py            esecuzione delle attività programmate
   task_text.py              orari, prossima esecuzione ed esito in parole
+  task_writes.py            che cosa può scrivere un'attività, e che cosa ha scritto
   telegram.py               invio a Telegram e dati coperti prima
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard
+  payments.py               pagamenti PayPal abbinati alla loro fattura
   sheet_edit.py             righe aggiunte e celle corrette in un .xlsx (edit_spreadsheet)
   workers.py                registro dei worker QThread attivi e in arresto
   companion.py              companion web: server HTTP in LAN e abbinamento
@@ -785,6 +805,7 @@ olladesk/
     model_manager.py        dialog scaricamento/eliminazione modelli
     ollama_update.py        aggiornamento di Ollama (impostazioni e indicatore di stato)
     server_settings.py      Impostazioni → Generale: elenco dei server e dialogo di uno
+    telegram_settings.py    Impostazioni → Telegram: bot e messaggio di prova
     settings_dialog.py      finestra impostazioni (2 schede + aggiornamenti)
     companion_dialog.py     finestra della companion: servizio, abbinamento, dispositivi
 tests/gui_smoke.py          collaudo automatico offscreen (base)

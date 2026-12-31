@@ -81,7 +81,7 @@ def system_info(ollama_version: str = "") -> str:
 HELP_SECTIONS = (
     (N_("Per iniziare"), N_(
         "OllaDesk parla con Ollama, che deve essere in esecuzione su questo computer "
-        "o in rete (Impostazioni → Generale → «Server Ollama»).\n"
+        "o in rete (Impostazioni → Generale → «Server»).\n"
         "• Scegli il modello in alto e scrivi il messaggio: Invio lo invia, Shift+Invio va a capo.\n"
         "• Per scaricare o rimuovere modelli: «Modelli» nella barra laterale (Ctrl+M).\n"
         "• L'indicatore in alto a destra mostra lo stato di Ollama; un clic apre versione, "
@@ -175,6 +175,9 @@ HELP_SECTIONS = (
         "• Un pagamento PayPal la cui fattura è nel foglio va nelle note di quella riga e non diventa "
         "un'altra spesa: serve lo stesso importo, e la stessa data o lo stesso fornitore entro 7 giorni. "
         "Nel dubbio la riga resta, segnata da controllare. Vale anche in chat, con la posta accesa.\n"
+        "• 25 USD non sono 25 €: un importo in un'altra valuta resta scritto com'è, senza conversione, "
+        "e in fondo alla chat c'è un totale per ogni valuta. Si riconoscono euro, dollari, sterline e "
+        "franchi svizzeri.\n"
         "• Le mail già trattate, con gli allegati salvati e la riga nel foglio, le esecuzioni dopo non "
         "le riprendono. L'esito dice quante sono; «Ricomincia da capo» le rimette da fare. Con i fogli "
         ".csv vengono rilette ogni volta.\n"
@@ -233,6 +236,9 @@ HELP_SECTIONS = (
         " anche un account nelle Impostazioni.\n"
         "• Posta o calendario rifiutano la password: con la verifica in due passaggi serve una "
         "password per app, che si crea nelle impostazioni di quel servizio.\n"
+        "• Un'attività è «finita a metà»: il modello ha usato tutti i passaggi o il contesto era pieno. "
+        "Falla ripartire con «Esegui ora» e riprende le mail non ancora trattate; se succede spesso, "
+        "dividila in due attività.\n"
         "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema».")),
 )
 

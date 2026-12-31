@@ -2917,7 +2917,7 @@ msgid "Calendario"
 msgstr "Calendario"
 
 #: olladesk/widgets/about.py:160
-#: olladesk/widgets/about.py:245
+#: olladesk/widgets/about.py:251
 #: olladesk/widgets/task_dialog.py:455
 msgid "Attività programmate"
 msgstr "Tareas programadas"
@@ -2930,6 +2930,7 @@ msgid ""
 "• Se lo permetti, scrive nelle cartelle e nei file scelti senza conferma: crea, cambia e salva gli allegati, non elimina. Di ogni file cambiato resta prima una copia. Se sparirebbero delle righe si ferma. In fondo alla chat c'è l'elenco di ciò che ha scritto.\n"
 "• Importi e date delle righe nuove si cercano nelle mail e nei file letti: se non ci sono la cella resta vuota e la riga è segnalata. Il controllo dice che il numero c'è, non che sia il totale giusto.\n"
 "• Un pagamento PayPal la cui fattura è nel foglio va nelle note di quella riga e non diventa un'altra spesa: serve lo stesso importo, e la stessa data o lo stesso fornitore entro 7 giorni. Nel dubbio la riga resta, segnata da controllare. Vale anche in chat, con la posta accesa.\n"
+"• 25 USD non sono 25 €: un importo in un'altra valuta resta scritto com'è, senza conversione, e in fondo alla chat c'è un totale per ogni valuta. Si riconoscono euro, dollari, sterline e franchi svizzeri.\n"
 "• Le mail già trattate, con gli allegati salvati e la riga nel foglio, le esecuzioni dopo non le riprendono. L'esito dice quante sono; «Ricomincia da capo» le rimette da fare. Con i fogli .csv vengono rilette ogni volta.\n"
 "• Tre permessi a parte, spenti all'inizio: spostare e rinominare i file, preparare bozze di risposta, aggiungere eventi al calendario. Le bozze non partono mai da sole e una mail ne riceve una sola; un evento che c'è già non si ripete. Non elimina file, mail o eventi.\n"
 "• Con «Periodo» le date le calcola OllaDesk: mese precedente, ultimi giorni o dall'ultima esecuzione riuscita. Le ricerche nella posta non ne escono.\n"
@@ -2945,6 +2946,7 @@ msgstr ""
 "• Si lo permites, escribe en las carpetas y los archivos elegidos sin confirmación: crea, cambia y guarda los adjuntos, no elimina. De cada archivo cambiado queda antes una copia. Si desaparecieran filas, se detiene. Al final del chat está la lista de lo que ha escrito.\n"
 "• Los importes y las fechas de las filas nuevas se buscan en los correos y archivos leídos: si no están, la celda queda vacía y la fila se señala. La comprobación dice que el número está, no que sea el total correcto.\n"
 "• Un pago de PayPal cuya factura está en la hoja va a las notas de esa fila y no se convierte en otro gasto: hace falta el mismo importe, y la misma fecha o el mismo proveedor en un plazo de 7 días. En caso de duda la fila se queda, marcada para revisar. Vale también en el chat, con el correo activado.\n"
+"• 25 USD no son 25 €: un importe en otra moneda se queda como está, sin conversión, y al final del chat hay un total por cada moneda. Se reconocen euros, dólares, libras y francos suizos.\n"
 "• Los correos ya tratados, con los adjuntos guardados y la fila en la hoja, se omiten en las ejecuciones siguientes. El resultado dice cuántos son; «Empezar de cero» los deja pendientes otra vez. Con las hojas .csv se vuelven a leer cada vez.\n"
 "• Tres permisos aparte, desactivados al principio: mover y renombrar archivos, preparar borradores de respuesta, añadir eventos al calendario. Los borradores nunca se envían solos y un correo recibe uno solo; un evento que ya existe no se repite. No elimina archivos, correos ni eventos.\n"
 "• Con «Periodo» las fechas las calcula OllaDesk: mes anterior, últimos días o desde la última ejecución correcta. Las búsquedas en el correo no salen de ahí.\n"
@@ -2954,7 +2956,7 @@ msgstr ""
 "• Si falta algo, como el modelo o el buzón, no se inicia y la lista dice por qué. Si Ollama no responde o el llavero está bloqueado, vuelve a intentarlo a los 10 minutos.\n"
 "• «Ejecutar ahora» la prueba enseguida, aunque esté suspendida."
 
-#: olladesk/widgets/about.py:196
+#: olladesk/widgets/about.py:199
 msgid ""
 "Il cervello nell'input attiva o spegne il ragionamento dei modelli che lo supportano (badge con il cervello accanto al modello). Il pensiero compare sopra la risposta, in un blocco che si apre e si chiude.\n"
 "• Se il modello ha più livelli, la freccia accanto al cervello li elenca: la scelta resta salvata per quel modello e accende il ragionamento. I livelli bassi di solito rispondono prima.\n"
@@ -2966,15 +2968,15 @@ msgstr ""
 "• «mín» junto al cerebro apagado: ese modelo no puede dejar de razonar y usa su nivel más bajo.\n"
 "• El nivel también se elige desde el teléfono, y es el mismo que en el PC."
 
-#: olladesk/widgets/about.py:196
+#: olladesk/widgets/about.py:199
 msgid "Ragionamento"
 msgstr "Razonamiento"
 
-#: olladesk/widgets/about.py:206
+#: olladesk/widgets/about.py:209
 msgid "Risposte e codice"
 msgstr "Respuestas y código"
 
-#: olladesk/widgets/about.py:206
+#: olladesk/widgets/about.py:209
 msgid ""
 "• Ogni blocco di codice ha il nome del linguaggio e «Copia».\n"
 "• Il pulsante di copia del messaggio compare passando con il mouse.\n"
@@ -2984,99 +2986,101 @@ msgstr ""
 "• El botón de copia del mensaje aparece al pasar el ratón.\n"
 "• El botón de enviar se convierte en un cuadrado durante la respuesta: púlsalo para interrumpirla."
 
-#: olladesk/widgets/about.py:210
+#: olladesk/widgets/about.py:213
 msgid "Companion web: OllaDesk dal telefono"
 msgstr "Companion web: OllaDesk desde el teléfono"
 
-#: olladesk/widgets/about.py:210
+#: olladesk/widgets/about.py:213
 msgid "«Companion» nella barra laterale (Ctrl+D) avvia una pagina web per il telefono, sulla stessa rete. Il telefono si abbina con un codice di 6 cifre o con il QR code; le conversazioni sono le stesse del PC, con i progetti in cima all'elenco: una conversazione creata lì dentro nasce con le impostazioni del progetto. Modifiche ai file, comandi, bozze ed eventi si confermano solo dal PC."
 msgstr "«Companion» en la barra lateral (Ctrl+D) inicia una página web para el teléfono, en la misma red. El teléfono se empareja con un código de 6 cifras o con el código QR; las conversaciones son las mismas que en el PC, con los proyectos arriba en la lista: una conversación creada dentro de uno empieza con los ajustes del proyecto. Los cambios en archivos, comandos, borradores y eventos se confirman solo en el PC."
 
-#: olladesk/widgets/about.py:216
+#: olladesk/widgets/about.py:219
 msgid "In Impostazioni → Parametri modelli ogni modello ha i suoi parametri (temperatura, finestra di contesto…): si inviano solo quelli spuntati. In Impostazioni → Generale si scrivono il prompt di sistema e quanti messaggi precedenti inviare."
 msgstr "En Ajustes → Parámetros de modelos cada modelo tiene sus propios parámetros (temperatura, ventana de contexto…): solo se envían los marcados. En Ajustes → General se escriben el prompt de sistema y cuántos mensajes anteriores enviar."
 
-#: olladesk/widgets/about.py:216
+#: olladesk/widgets/about.py:219
 msgid "Modelli e parametri"
 msgstr "Modelos y parámetros"
 
-#: olladesk/widgets/about.py:220
+#: olladesk/widgets/about.py:223
 msgid "In Impostazioni → Generale si aggiungono altri server con le API di Ollama, per esempio il gateway di Colibrì per i modelli pesanti. Si passa dall'uno all'altro con un clic sullo stato in alto a destra; lì si sceglie anche il modello delle nuove chat, uno per server. OllaDesk non avvia i server. Se un altro server di questo PC occupa la GPU, prima di inviare lo dice e lascia scegliere."
 msgstr "En Ajustes → General se añaden otros servidores con la API de Ollama, por ejemplo la pasarela de Colibrì para los modelos pesados. Se pasa de uno a otro con un clic en el estado, arriba a la derecha; ahí también se elige el modelo de los chats nuevos, uno por servidor. OllaDesk no inicia los servidores. Si otro servidor de este PC ocupa la GPU, lo dice antes de enviar y te deja elegir."
 
-#: olladesk/widgets/about.py:220
+#: olladesk/widgets/about.py:223
 msgid "Più server"
 msgstr "Varios servidores"
 
-#: olladesk/widgets/about.py:226
+#: olladesk/widgets/about.py:229
 msgid "Se qualcosa non va"
 msgstr "Si algo no funciona"
 
-#: olladesk/widgets/about.py:226
+#: olladesk/widgets/about.py:229
 msgid ""
 "• «offline» in alto: controlla che Ollama sia avviato (ollama serve) e l'indirizzo del server.\n"
 "• Il modello dimentica l'inizio della conversazione: aumenta «num_ctx» nei parametri del modello o riduci allegati e messaggi inviati.\n"
 "• Mancano la chiave inglese, la busta o il calendario: scegli un modello che usa gli strumenti (badge con la chiave inglese accanto al modello); per posta e calendario serve anche un account nelle Impostazioni.\n"
 "• Posta o calendario rifiutano la password: con la verifica in due passaggi serve una password per app, che si crea nelle impostazioni di quel servizio.\n"
+"• Un'attività è «finita a metà»: il modello ha usato tutti i passaggi o il contesto era pieno. Falla ripartire con «Esegui ora» e riprende le mail non ancora trattate; se succede spesso, dividila in due attività.\n"
 "• Per una segnalazione: Impostazioni → Info → «Copia informazioni di sistema»."
 msgstr ""
 "• «sin conexión» arriba: comprueba que Ollama esté iniciado (ollama serve) y la dirección del servidor.\n"
 "• El modelo olvida el inicio de la conversación: aumenta «num_ctx» en los parámetros del modelo o reduce adjuntos y mensajes enviados.\n"
 "• Faltan la llave, el sobre o el calendario: elige un modelo que use herramientas (insignia con la llave junto al modelo); el correo y el calendario necesitan además una cuenta en Ajustes.\n"
 "• El correo o el calendario rechazan la contraseña: con la verificación en dos pasos hace falta una contraseña de aplicación, que se crea en los ajustes de ese servicio.\n"
+"• Una tarea ha «terminado a medias»: el modelo ha usado todos los pasos o el contexto estaba lleno. Vuelve a lanzarla con «Ejecutar ahora» y sigue con los correos aún sin tratar; si pasa a menudo, divídela en dos tareas.\n"
 "• Para un informe de error: Ajustes → Info → «Copiar información del sistema»."
 
-#: olladesk/widgets/about.py:241
+#: olladesk/widgets/about.py:247
 #: olladesk/web/app.js:1012
 #: olladesk/web/index.html:25
 msgid "Nuova conversazione"
 msgstr "Nueva conversación"
 
-#: olladesk/widgets/about.py:242
+#: olladesk/widgets/about.py:248
 msgid "Cerca tra le conversazioni"
 msgstr "Buscar en las conversaciones"
 
-#: olladesk/widgets/about.py:243
+#: olladesk/widgets/about.py:249
 msgid "Mostra o nasconde la barra laterale"
 msgstr "Mostrar u ocultar la barra lateral"
-
-#: olladesk/widgets/about.py:244
-msgid "Gestione dei modelli"
-msgstr "Gestión de modelos"
-
-#: olladesk/widgets/about.py:246
-#: olladesk/widgets/companion_dialog.py:92
-msgid "Companion web"
-msgstr "Companion web"
-
-#: olladesk/widgets/about.py:247
-#: olladesk/widgets/settings_dialog.py:999
-#: olladesk/widgets/settings_dialog.py:1005
-#: olladesk/widgets/sidebar.py:198
-msgid "Impostazioni"
-msgstr "Ajustes"
-
-#: olladesk/widgets/about.py:248
-msgid "Questo aiuto"
-msgstr "Esta ayuda"
-
-#: olladesk/widgets/about.py:249
-msgid "Ctrl+Invio"
-msgstr "Ctrl+Intro"
-
-#: olladesk/widgets/about.py:249
-msgid "Invia sempre, anche con «Invio rapido» spento"
-msgstr "Enviar siempre, incluso con «Envío rápido» desactivado"
 
 #: olladesk/widgets/about.py:25
 msgid "Codice sorgente"
 msgstr "Código fuente"
 
 #: olladesk/widgets/about.py:250
+msgid "Gestione dei modelli"
+msgstr "Gestión de modelos"
+
+#: olladesk/widgets/about.py:252
+#: olladesk/widgets/companion_dialog.py:92
+msgid "Companion web"
+msgstr "Companion web"
+
+#: olladesk/widgets/about.py:253
+#: olladesk/widgets/settings_dialog.py:999
+#: olladesk/widgets/settings_dialog.py:1005
+#: olladesk/widgets/sidebar.py:198
+msgid "Impostazioni"
+msgstr "Ajustes"
+
+#: olladesk/widgets/about.py:254
+msgid "Questo aiuto"
+msgstr "Esta ayuda"
+
+#: olladesk/widgets/about.py:255
+msgid "Ctrl+Invio"
+msgstr "Ctrl+Intro"
+
+#: olladesk/widgets/about.py:255
+msgid "Invia sempre, anche con «Invio rapido» spento"
+msgstr "Enviar siempre, incluso con «Envío rápido» desactivado"
+
+#: olladesk/widgets/about.py:256
 msgid "A capo nel messaggio"
 msgstr "Salto de línea en el mensaje"
 
-#: olladesk/widgets/about.py:250
+#: olladesk/widgets/about.py:256
 msgid "Shift+Invio"
 msgstr "Mayús+Intro"
 
@@ -3118,12 +3122,12 @@ msgstr "código fuente (git)"
 
 #: olladesk/widgets/about.py:82
 msgid ""
-"OllaDesk parla con Ollama, che deve essere in esecuzione su questo computer o in rete (Impostazioni → Generale → «Server Ollama»).\n"
+"OllaDesk parla con Ollama, che deve essere in esecuzione su questo computer o in rete (Impostazioni → Generale → «Server»).\n"
 "• Scegli il modello in alto e scrivi il messaggio: Invio lo invia, Shift+Invio va a capo.\n"
 "• Per scaricare o rimuovere modelli: «Modelli» nella barra laterale (Ctrl+M).\n"
 "• L'indicatore in alto a destra mostra lo stato di Ollama; un clic apre versione, aggiornamento, modelli e indirizzo del server."
 msgstr ""
-"OllaDesk habla con Ollama, que debe estar en ejecución en este ordenador o en la red (Ajustes → General → «Servidor Ollama»).\n"
+"OllaDesk habla con Ollama, que debe estar en ejecución en este ordenador o en la red (Ajustes → General → «Servidor»).\n"
 "• Elige el modelo arriba y escribe el mensaje: Intro lo envía, Mayús+Intro inserta un salto de línea.\n"
 "• Para descargar o eliminar modelos: «Modelos» en la barra lateral (Ctrl+M).\n"
 "• El indicador arriba a la derecha muestra el estado de Ollama; un clic abre versión, actualización, modelos y dirección del servidor."
