@@ -270,6 +270,10 @@ def clean_task(raw: object) -> dict | None:
         "unsure": raw["unsure"] if raw.get("unsure") in task_checks.UNSURE else "blank",
         # pagamenti PayPal nelle note della loro fattura (payments)
         "payments": raw.get("payments") is not False,
+        # azioni con un permesso loro (task_writes.ACTIONS), se c'è ciò che toccano
+        "allow": [k for k, on in (("move", raw.get("write") is True and access["paths"]),
+                                  ("draft", access["mail"]), ("event", access["calendar"]))
+                  if on and isinstance(raw.get("allow"), list) and k in raw["allow"]],
         # non riprendere le mail già trattate (task_mails)
         "skip_done": raw.get("skip_done") is not False,
         "last_ok": last_ok,                              # inizio dell'ultima riuscita

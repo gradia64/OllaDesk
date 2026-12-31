@@ -60,7 +60,7 @@ def counts(answer: dict) -> dict[str, int]:
 
 def written(result: dict) -> dict[str, int]:
     wrote = result.get("wrote") or {}
-    out = {"written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments", "messages")),
+    out = {**{k: wrote.get(k, 0) for k in ("moved", "drafts", "events")}, "written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments", "messages")),
            "held": sum((result.get("held") or {}).values()), "doubles": result.get("doubles") or 0,
            "unsure": result.get("unsure") or 0, "paid": result.get("paid") or 0,
            "pay_doubts": result.get("pay_doubts") or 0, "known": result.get("known") or 0}
@@ -77,6 +77,8 @@ def head(task: dict, result: dict, numbers: dict[str, int], now: float) -> str:
               "web": _("Ricerche web: {n}"), "written": _("File scritti: {n}"),
               "held": _("Scritture fermate: {n}"), "doubles": _("Righe doppie: {n}"),
               "unsure": _("Righe da controllare: {n}"),
+              "moved": _("Spostati o rinominati: {n}"), "drafts": _("Bozze preparate: {n}"),
+              "events": _("Eventi aggiunti: {n}"),
               "paid": _("Pagamenti di una fattura: {n}"),
               "pay_doubts": _("Pagamenti da controllare: {n}"), "known": _("Mail già trattate: {n}")}
     if numbers:
@@ -97,6 +99,8 @@ def request(task: dict, answer: str, numbers: dict[str, int], options: dict) -> 
     names = {"web": "web searches", "written": "files written", "held": "writes refused by OllaDesk",
              "doubles": "rows that are probably duplicates",
              "unsure": "rows with an amount or date to be checked by the user",
+             "moved": "files moved or renamed", "drafts": "e-mail drafts saved, not sent",
+             "events": "events added to the calendar",
              "paid": "PayPal payments of an invoice already in the sheet",
              "pay_doubts": "PayPal payments to be checked by the user",
              "known": "messages left out because an earlier run already handled them"}

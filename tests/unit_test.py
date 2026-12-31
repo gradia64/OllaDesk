@@ -11058,7 +11058,7 @@ def test_task_dialog():
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
                     web=True, check_queries=False, notify=False, telegram=True,
                     period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add", unsure="note",
-                    payments=False, skip_done=False)
+                    payments=False, skip_done=False, allow=["draft", "event"])
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -11994,6 +11994,13 @@ def test_task_write_fields():
         assert d.payments_check.isHidden() and d.fields()["payments"] is True
         assert d.unsure.isHidden() and d.fields()["unsure"] == "blank"      # senza posta non serve
         assert not d.rows_check.isHidden() and "Nessuno conferma" in d.hint.text()
+    d = TaskDialog({"name": "a", "prompt": "b", "model": "m", "mail": True, "calendar": True}, ["m"], [
+        {"id": "x", "name": "Casa"}], True)
+    assert d.fields()["allow"] == [] and d.skip_check.isHidden() and not d.draft_check.isHidden()
+    d.draft_check.setChecked(True)
+    assert d.fields()["allow"] == ["draft"] and not d.skip_check.isHidden() and "Rileggi le bozze" in d.hint.text()
+    d.calendar_check.setChecked(False)
+    assert d.event_check.isHidden() and d.move_check.isHidden()
     d = TaskDialog({"name": "a", "prompt": "b", "model": "m", "write": True}, ["m"], [], False)
     assert not d.write_check.isEnabled() and d.fields()["write"] is False
     text = task_text.notification({"outcome": "done", "started": 1.0, "ended": 1.0, "doubles": 2,
@@ -12159,6 +12166,124 @@ def test_paypal_payments():
         pays.record([("INBOX", "77")], "doc/spese.xlsx")
         assert led._outcome(("INBOX", "77"), {}, False)[0] == task_mails.DONE
         assert led._outcome(("INBOX", "78"), {}, False)[0] == ""
+
+
+def test_task_permissions():
+    """F9: in un'attività spostare, bozze ed eventi solo con il loro permesso, e mai due volte."""
+    import datetime as dt
+    import imaplib
+    import shutil
+    from email.message import EmailMessage
+    from zoneinfo import ZoneInfo
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fake_caldav import PASSWORD, USER, FakeCalDav
+    from fake_imap import FakeImap
+
+    from olladesk import (calendar_dav, calendar_tools, file_tools, mail, mail_tools, schedule, task_mails,
+                          tools, write_tools)
+    from olladesk.task_writes import TaskWrites
+    tid = "abcdef012399"
+    task_mails.clear(tid)
+    srv, dav = FakeImap(gmail=False), FakeCalDav()
+    for n, sub in ((1, "Preventivo"), (2, "Riunione")):
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"] = f"Ada <ada{n}@x.example>", "utente@example.com", sub
+        m["Date"], m["Message-ID"] = "03 Dec 2026 10:00:00 +0100", f"<{n}@x>"
+        m.set_content("Mi risponde? Ci vediamo l'8 gennaio 2027 alle 15.")
+        srv.add(m.as_bytes(), "INBOX")
+    account = mail.Account("utente@example.com", "mail.example.com", password=srv.PASSWORD)
+    rome = ZoneInfo("Europe/Rome")
+
+    def run(n, allow=("draft", "event"), hide=True):
+        led = task_mails.Ledger(tid, float(n), "Rispondi alle mail", writes=False, hide=hide)
+        rules = TaskWrites(unsure="off", allow=allow)
+        mails, box = mail_tools.make_tools(
+            account, connect=lambda: imaplib.IMAP4("127.0.0.1", srv.port, timeout=5),
+            confirm=rules.ask if "draft" in allow else None, task=rules)
+        led.box, led.job, box.ledger, box.saw = account.address, box.job, led, led.saw
+        cal = calendar_tools.make_tools(
+            [("Casa", calendar_dav.Account(dav.url, USER, PASSWORD))], zone=rome,
+            confirm=rules.ask if "event" in allow else None, mail_source=box.source, task=rules, box=box,
+            now=lambda: dt.datetime(2026, 12, 24, 10, tzinfo=rome))
+        reg = tools.ToolRegistry([*mails, *cal])
+
+        def call(name, /, **a):
+            return tools.run_call(reg, {"name": name, "arguments": a})
+        return led, rules, reg, call
+    try:
+        # ogni permesso dà solo il suo strumento; cancellare e «letta» mai
+        acts = {"save_mail_draft", "add_event", "delete_event", "mark_mail_read"}
+        for allow, want in (((), set()), (("draft",), {"save_mail_draft"}), (("event",), {"add_event"})):
+            assert acts & set(run(0, allow)[2].names()) == want, allow
+        led, rules, reg, call = run(1)
+        assert "confirms" not in reg.get("save_mail_draft").description + reg.get("add_event").description
+        assert call("save_mail_draft", reply_to_uid="1", body="Sì")[1]            # non l'ha cercata
+        out, err = call("search_mail", query="risponde")
+        assert not err and "Preventivo" in out and "Riunione" in out, out
+        uids = {s: srv.messages[i].uid for i, s in enumerate(("Preventivo", "Riunione"))}
+        assert "still unread" not in call("read_mail", uid=str(uids["Preventivo"]))[0]
+        assert call("save_mail_draft", to="z@x.example", body="Ciao")[1] and not srv.appended
+        first = {"reply_to_uid": str(uids["Preventivo"]), "body": "Sì"}
+        out, err = call("save_mail_draft", **first)
+        assert not err and len(srv.appended) == 1, out
+        out, err = call("save_mail_draft", **first)
+        assert not err and "already has its draft" in out and len(srv.appended) == 1, out
+        ev = {"title": "Riunione", "start": "2027-01-08 15:00", "mail_uid": str(uids["Riunione"])}
+        out, err = call("add_event", **ev)
+        assert not err and "Event saved" in out and len(dav.files) == 1, out
+        r = rules.result()
+        assert r["wrote"] == {"drafts": 1, "events": 1, "copies": 0} and not rules.labels(), r
+        assert "Re: Preventivo" in rules.note() and "Riunione, venerdì 8 gennaio 2027, 15:00" in rules.note() and "x.example" in rules.note()
+        # interrotta: la bozza e l'evento si ricordano, le mail compaiono ancora
+        led.commit(False)
+        assert task_mails.counts(tid) == (0, 0)
+        led, rules, reg, call = run(2)
+        assert "Preventivo" in call("search_mail", query="risponde")[0]
+        assert "already has its draft" in call("save_mail_draft", **first)[0] and len(srv.appended) == 1
+        assert "already added" in call("add_event", **{**ev, "title": "Incontro"})[0] and len(dav.files) == 1
+        # senza la mail vale il calendario: stesso titolo e stesso inizio
+        assert "never repeats" in call("add_event", title="riunione", start="2027-01-08 15:00")[0]
+        assert len(dav.files) == 1 and "wrote" not in rules.result()
+        # destinatario che nella mail non c'era: si prepara, ma l'utente lo sa
+        out, err = call("save_mail_draft", reply_to_uid=str(uids["Riunione"]), to="altro@y.example", body="Ok")
+        assert not err and rules.strangers == ["altro@y.example"] and "altro@y.example" in rules.note()
+        led.commit(True)
+        assert task_mails.counts(tid) == (1, 0)
+        # finita: non compare più, ma con «non riprende» spento sì, e la bozza resta una
+        led, rules, reg, call = run(3)
+        assert "Riunione" not in call("search_mail", query="risponde")[0]
+        led, rules, reg, call = run(4, hide=False)
+        assert "Riunione" in call("search_mail", query="risponde")[0]
+        assert "already has" in call("save_mail_draft", reply_to_uid=str(uids["Riunione"]), body="Ok")[0]
+    finally:
+        srv.close()
+        dav.close()
+    # spostare: solo con il permesso, si annulla, e cestinare no
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        (root / "a.txt").write_text("ciao\n")
+        shared = [file_tools.Shared("doc", root, True)]
+        for allow in ((), ("move",)):
+            rules, jr = TaskWrites(unsure="off", allow=allow), write_tools.WriteJournal()
+            reg = tools.ToolRegistry(write_tools.make_write_tools(shared, rules.ask, jr, task=rules))
+            assert ("move_file" in reg.names()) is bool(allow) and "delete_file" not in reg.names()
+        assert "approves" not in reg.get("move_file").description
+        out, err = tools.run_call(reg, {"name": "move_file", "arguments": {
+            "source": "doc/a.txt", "destination": "doc/2026/b.txt"}})
+        assert not err and (root / "2026/b.txt").exists() and rules.result()["wrote"]["moved"] == 1, out
+        assert "doc/a.txt → doc/2026/b.txt" in rules.note()
+        assert jr.undo([root]) == [] and (root / "a.txt").exists()
+        shutil.rmtree(root)
+        # un permesso senza ciò che tocca non vale
+        when = {"kind": "daily", "time": "08:00"}
+        t = schedule.new_task("a", "b", when, 1.0, model="m", allow=["move", "draft"])
+        assert t["allow"] == []
+        t["allow"] = ["move", "draft", "event", "x"]
+        assert schedule.clean_task({**t, "mail": True, "calendar": True})["allow"] == ["draft", "event"]
+        assert schedule.clean_task({**t, "write": True, "paths": [tmp]})["allow"] == ["move"]
+        assert schedule.clean_task({**t, "allow": "draft", "mail": True})["allow"] == []
 
 
 def test_attachment_name_with_slashes():

@@ -27,6 +27,8 @@ DOUBLES = ("report", "add")        # riga doppia: segnalarla, o aggiungerla con 
 KINDS = {"create": "created", "replace": "changed", "edit": "changed",
          "attachment": "attachments", "mail_pdf": "messages",
          "mkdir": "folders"}
+# azioni con un permesso loro (F9): tipo di modifica → voce dell'esito
+ACTIONS = {"move": "moved", "draft": "drafts", "event": "events"}
 MAX_CHECKED_CHARS = 2_000_000
 MAX_PAIRS = 4_000_000              # righe confrontate a coppie
 MAX_NAMES = 10                     # nomi nella nota per l'utente
@@ -109,7 +111,9 @@ class TaskWrites:
     """Ha la forma di `write_tools.ApprovalGate`, ma non chiede mai niente."""
 
     def __init__(self, keep_rows: bool = True, doubles: str = "report", unsure: str = "blank",
-                 payments: bool = True):
+                 payments: bool = True, allow: tuple[str, ...] = ()):
+        self.allow = frozenset(allow) & ACTIONS.keys()
+        self.strangers: list[str] = []               # destinatari di una risposta che la mail non aveva
         self.keep_rows = keep_rows
         self.add_doubles = doubles == "add"
         self.payments = payments                     # pagamenti PayPal nelle note della fattura
@@ -132,9 +136,10 @@ class TaskWrites:
     def ask(self, change) -> bool:
         if self._closed:
             raise ToolError("the answer was stopped by the user: nothing was changed.")
-        if change.kind not in KINDS:
+        if change.kind not in KINDS and change.kind not in self.allow:
             raise self.stop("denied", change.label, "this action is not allowed in this task: "
                             "nothing was changed.")
+        self.strangers += [a for a in change.new_recipients if a not in self.strangers]
         return True
 
     def pending(self):
@@ -195,7 +200,7 @@ class TaskWrites:
     # -- resoconto
 
     def done(self, kind: str, label: str, copy: str = "") -> None:
-        key = KINDS[kind]
+        key = KINDS.get(kind) or ACTIONS[kind]
         with self._lock:
             if label not in self.written.get("created", ()):
                 names = self.written.setdefault(key, [])
@@ -231,7 +236,8 @@ class TaskWrites:
 
     def labels(self) -> list[str]:
         with self._lock:
-            return [x for v in self.written.values() for x in v]
+            # bozze ed eventi li ricorda il registro: i loro testi vengono dalle mail
+            return [x for k, v in self.written.items() if k not in ("drafts", "events") for x in v]
 
     def note(self) -> str:
         """L'elenco per la chat, con i nomi. "" se non c'è niente da dire."""
@@ -245,7 +251,13 @@ class TaskWrites:
                 ("changed", _("File cambiati: {names}")),
                 ("attachments", _("Allegati salvati: {names}")),
                 ("messages", _("Mail salvate in PDF: {names}")),
-                ("folders", _("Cartelle create: {names}"))) if self.written.get(key)]
+                ("folders", _("Cartelle create: {names}")),
+                ("moved", _("Spostati o rinominati: {names}")),
+                ("drafts", _("Bozze preparate, non inviate: {names}")),
+                ("events", _("Eventi aggiunti al calendario: {names}"))) if self.written.get(key)]
+            if self.strangers:
+                lines.append(_("Destinatari di una bozza che nella mail non c'erano, controllali prima di "
+                               "inviare: {names}").format(names=names(self.strangers)))
             if self.copies:
                 lines.append(_("Copie dei file com'erano: {names}").format(names=names(self.copies)))
             lines += [text.format(names=names(self.stopped[key])) for key, text in (

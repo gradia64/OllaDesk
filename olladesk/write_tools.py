@@ -82,6 +82,10 @@ _APPROVED = ("The user sees and approves every change: if a change is rejected, 
              "same change again. ")
 TASK_WRITE_NOTE = WRITE_NOTE.replace(_APPROVED, "").replace("shared in this conversation",
                                                             "of this task")
+TASK_MOVE_NOTE = TASK_WRITE_NOTE.replace(
+    "You cannot move, rename or delete files and you cannot run commands.",
+    "You can move or rename files and folders with move_file, only as the task asks. You cannot delete "
+    "files and you cannot run commands.")
 FULL_NOTE = (
     "You can create and change text files in the folders and files shared in this "
     "conversation with write_file, edit_file and make_dir, move or rename files and "
@@ -1713,6 +1717,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             except OSError as e:
                 raise ToolError(f"cannot move '{label1}': {e.strerror or e}") from None
             jr.moved(src, dst, label1, label2)
+        if task is not None:
+            task.done("move", f"{label1} → {label2}")
         verb = "Renamed" if src.parent == dst.parent else "Moved"
         return f"{verb} {label1}{'/' if is_dir else ''} to {label2}{'/' if is_dir else ''}."
 
@@ -1880,7 +1886,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                     "answer.")},
             }},
             read_only=False))
-    if full:
+    if full or (task is not None and "move" in task.allow):
         result += [
             Tool("move_file",
                  f"Move or rename a file or folder inside the shared folders ({names}). The "
@@ -1893,6 +1899,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                                      "description": "New path, starting with a shared name"},
                  }},
                  read_only=False),
+        ]
+    if full:
+        result += [
             Tool("delete_file",
                  "Move a file or folder from the shared folders to the system trash (it can "
                  "be restored from there: nothing is deleted permanently). Delete only what "

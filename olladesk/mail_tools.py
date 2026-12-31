@@ -722,7 +722,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                known: set[str] = frozenset(),
                earlier: dict[str, list[str]] | None = None,
                moved: bool = False,
-               pending: mail_jobs.MailJob | None = None) -> tuple[list[Tool], Mailbox]:
+               pending: mail_jobs.MailJob | None = None, task=None) -> tuple[list[Tool], Mailbox]:
     """I tool della posta e la casella da chiudere a fine risposta.
 
     `confirm` (write_tools.ApprovalGate.ask) aggiunge le due scritture, sempre
@@ -736,7 +736,9 @@ def make_tools(account: Account, read_log: list[str] | None = None,
     `earlier` le cartelle degli uid mostrati nelle risposte precedenti
     (`seen_mail`). `moved`: la conversazione ha usato prima un'altra casella, e
     ogni ricerca ricorda di non unirne le mail. `pending`: un lavoro interrotto
-    (`mail_jobs.pending`), che continue_mail_job riprende.
+    (`mail_jobs.pending`), che continue_mail_job riprende. `task`
+    (`task_writes.TaskWrites`): in un'attività non conferma nessuno, e delle due
+    scritture c'è solo la bozza, una per mail.
 
     La connessione si apre alla prima chiamata (nel thread dei tool) e resta
     aperta per tutta la risposta. `connect` sostituisce la connessione nei test.
@@ -1012,7 +1014,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         if box.payments is not None:
             box.payments.mail(m["folder"], m)
         out = format_message(m)
-        if confirm is not None and m.get("unread"):
+        if confirm is not None and task is None and m.get("unread"):
             # Inkling 2 Mini, alla richiesta «leggimi la mail…», non lo faceva
             # con la sola nota di sistema (prova del 2026-12-16)
             out += ("\nThis message is still unread. If the user asked you to read THIS "
@@ -1138,7 +1140,9 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         from pathlib import Path
 
         from .write_tools import Change
-        reply = None
+        if task is not None and not str(args.get("reply_to_uid") or "").strip():
+            raise ToolError("in this task a draft can only answer a message: pass reply_to_uid.")
+        reply = answers = None
         to = args.get("to") or ""
         subject = str(args.get("subject") or "")
         irt = refs = quote = ""
@@ -1154,6 +1158,13 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             orig = (reply["subject"] or "").strip()
             if not subject.strip() or (orig and orig.lower() in subject.lower()):
                 subject = orig
+            answers = reply["folder"], str(uid)
+            if box.ledger is not None and not box.ledger.knows(answers):
+                raise ToolError("find this message with search_mail first: OllaDesk must know if it "
+                                "already has a draft.")
+            if box.ledger is not None and box.ledger.has_draft(answers):
+                return (f"Message uid {uid} already has its draft, saved by this task: no other draft "
+                        "was saved. Go on with the rest.")
             irt, refs, subject = reply_fields({**reply, "subject": subject})
             if not (to if isinstance(to, str) else any(to)):
                 to = reply["reply_to"] or reply["from"]   # si vede nella conferma
@@ -1186,6 +1197,10 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             saved = box.save_draft(msg, where)
         except MailError as e:
             raise ToolError(str(e)) from None
+        if task is not None:
+            task.done("draft", f"{msg['Subject']} → {msg['To']}")
+            if box.ledger is not None and answers is not None:
+                box.ledger.drafted(answers)
         return (f"Draft saved in the folder {saved['folder']} of the user's mailbox "
                 f"(to: {msg['To']}, subject: {msg['Subject']}). It has NOT been sent: the "
                 "user can review it and send it from their mail program. Tell the user the "
@@ -1211,6 +1226,12 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             subject=shorten(info["subject"], 200), sender=shorten(info["from"], 200),
             date=info["date"])
     box.source = source
+
+    def where(uid: object, folder: object = "") -> tuple[str, str]:
+        """(cartella, uid) come le conosce il registro."""
+        uid, folder = folder_of({"uid": uid, "folder": folder})
+        return folder or box.default_folder, str(uid)
+    box.where = where
 
     tools = [
         Tool(
@@ -1324,7 +1345,7 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             run=folders, stop=box.abort,
         ),
     ]
-    if confirm is not None:
+    if confirm is not None and task is None:
         tools.append(Tool(
             name="mark_mail_read",
             description=("Mark ONE message as read. Use it only when the user asked to read that "
@@ -1337,11 +1358,13 @@ def make_tools(account: Account, read_log: list[str] | None = None,
                     "Not needed for a uid found with search_mail in this answer.")},
             }, "required": ["uid"]},
         ))
+    if confirm is not None:
         tools.append(Tool(
             name="save_mail_draft",
             description=("Save an e-mail DRAFT in the Drafts folder of the user's mailbox. It is "
                          "never sent: the user reviews and sends it from their mail program. "
-                         "Plain text only, no attachments. The user confirms each draft. For "
+                         "Plain text only, no attachments. "
+                         + ("The user confirms each draft. " if task is None else "") + "For "
                          "a reply pass reply_to_uid: the subject gets \"Re:\", the draft "
                          "joins the conversation and OllaDesk quotes the original message "
                          "below your text (do not copy it into body)."),

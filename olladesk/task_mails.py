@@ -26,6 +26,7 @@ from . import config, context, mail_jobs
 from .task_checks import _LINE_NO, _Doc
 
 DONE, SKIPPED = mail_jobs.DONE, mail_jobs.SKIPPED
+PART = "part"           # non finita, ma ha già una bozza o un evento: compare ancora
 MAX_ENTRIES = 5000
 READ_SECONDS = 10       # per leggere un allegato salvato
 # la richiesta parla di un foglio, o di allegati: senza la riga, o il file, la
@@ -45,7 +46,7 @@ def _load(task_id: str) -> dict[str, dict]:
     data = config._read_json(_path(task_id), {})
     mails = data.get("mails") if isinstance(data, dict) else None
     return {str(k): v for k, v in mails.items()
-            if isinstance(v, dict) and v.get("state") in (DONE, SKIPPED)} \
+            if isinstance(v, dict) and v.get("state") in (DONE, SKIPPED, PART)} \
         if isinstance(mails, dict) else {}
 
 
@@ -59,7 +60,7 @@ def _save(task_id: str, mails: dict[str, dict]) -> bool:
 
 def counts(task_id: str) -> tuple[int, int]:
     """(mail nel registro, di cui saltate)."""
-    mails = _load(task_id)
+    mails = {k: m for k, m in _load(task_id).items() if m["state"] != PART}
     return len(mails), sum(m["state"] == SKIPPED for m in mails.values())
 
 
@@ -77,9 +78,13 @@ def undone(task_id: str, run: float, labels: set[str]) -> None:
     nuovo da trattare: quelle dell'esecuzione `run` e delle successive, che
     possono averle trovate già a posto in quei file."""
     mails = _load(task_id)
-    left = {k: m for k, m in mails.items() if not _since(m, run)
-            or not labels & {*_texts(m.get("saved")), *_texts(m.get("sheets"))}}
-    if len(left) != len(mails):
+    left = {}
+    for k, m in mails.items():
+        if not _since(m, run) or not labels & {*_texts(m.get("saved")), *_texts(m.get("sheets"))}:
+            left[k] = m
+        elif m.get("draft") or m.get("events"):      # la bozza c'è ancora: non se ne fa un'altra
+            left[k] = {**m, "state": PART, "saved": [], "sheets": []}
+    if left != mails:
         _save(task_id, left)
 
 
@@ -94,10 +99,12 @@ def _texts(value) -> list[str]:
 class Ledger:
     """Il registro durante un'esecuzione."""
 
-    def __init__(self, task_id: str, run: float, prompt: str = ""):
+    def __init__(self, task_id: str, run: float, prompt: str = "", writes: bool = True,
+                 hide: bool = True):
         self.task_id, self.run = task_id, run
-        self.wants_rows = bool(_ROWS.search(prompt))
-        self.wants_files = bool(_FILES.search(prompt))
+        self.wants_rows = writes and bool(_ROWS.search(prompt))
+        self.wants_files = writes and bool(_FILES.search(prompt))
+        self.hide = hide                    # le mail già trattate non compaiono nelle ricerche
         self.box = ""                       # indirizzo della casella
         self.roots: dict[str, Path] = {}    # cartelle condivise: nome → percorso
         self.payments = None                # payments.Payments della risposta
@@ -113,6 +120,8 @@ class Ledger:
         self._docs: dict[tuple[str, str], _Doc] = {}
         self._files: dict[tuple[str, str], dict[str, str]] = {}      # allegato → percorso
         self._pdf: set[tuple[str, str]] = set()      # da salvare in PDF, riuscito o no
+        self._drafts: set[tuple[str, str]] = set()
+        self._events: dict[tuple[str, str], list[str]] = {}          # giorni di inizio
         self._sheets: dict[str, mail_jobs.Sheet] = {}      # scritti in questa esecuzione
         self._read: dict[str, list] = {}                   # soltanto letti: le loro righe
 
@@ -129,7 +138,7 @@ class Ledger:
         """Già trattata, riconosciuta senza scaricarla. Un uid vale solo finché
         il server non cambia UIDVALIDITY."""
         key = self._at.get((self.box, folder, validity, uid)) if validity else None
-        if key is None:
+        if key is None or not self._hides(self._mails.get(key)):
             return False
         self.hidden.add(key)
         return True
@@ -140,13 +149,39 @@ class Ledger:
             return False                # arrivata senza intestazioni: non si sa chi è
         key = self._key(r)
         m = self._mails.get(key)
-        if m is None:
+        if not self._hides(m):
             return False
         self.hidden.add(key)
         if validity:
             m["at"] = {**(m["at"] if isinstance(m.get("at"), dict) else {}),
                        folder: [validity, str(r["uid"])]}
         return True
+
+    def _hides(self, m: dict | None) -> bool:
+        return self.hide and m is not None and m["state"] != PART
+
+    # -- bozze ed eventi (F9)
+
+    def _before(self, where: tuple[str, str]) -> dict:
+        mail = self._listed.get(where)
+        return self._mails.get(self._key(mail), {}) if mail is not None else {}
+
+    def knows(self, where: tuple[str, str]) -> bool:
+        return where in self._listed
+
+    def has_draft(self, where: tuple[str, str]) -> bool:
+        return where in self._drafts or self._before(where).get("draft") is True
+
+    def drafted(self, where: tuple[str, str]) -> None:
+        self._drafts.add(where)
+
+    def has_event(self, where: tuple[str, str], day: str) -> bool:
+        """Un'esecuzione di prima ha già preso da questa mail un evento per quel
+        giorno. Nella stessa risposta una mail può averne due."""
+        return day in _texts(self._before(where).get("events"))
+
+    def event(self, where: tuple[str, str], day: str) -> None:
+        self._events.setdefault(where, []).append(day)
 
     # -- che cosa succede (mail_tools)
 
@@ -226,7 +261,8 @@ class Ledger:
             # finita, anche se la riga c'è (salvataggio fallito, 2026-12-31)
             files_ok = bool(files)
         rows_ok = bool(sheets) or (clean and not wants_rows)
-        ok = files_ok and rows_ok and bool(files or sheets)
+        acted = where in self._drafts or where in self._events
+        ok = files_ok and rows_ok and bool(files or sheets or (acted and clean))
         return DONE if ok else "", "", list(files.values()), sheets
 
     def commit(self, clean: bool) -> dict[str, int]:
@@ -237,14 +273,21 @@ class Ledger:
             if not str(mail.get("from") or "").strip():
                 continue
             state, why, files, sheets = self._outcome(where, mail, clean)
-            if not state:
-                continue
             key = self._key(mail)
+            before = self._mails.get(key, {})
+            acts = {}
+            if self.has_draft(where):
+                acts["draft"] = True
+            if events := [*_texts(before.get("events")), *self._events.get(where, [])]:
+                acts["events"] = list(dict.fromkeys(events))
+            if not state and not (where in self._drafts or where in self._events):
+                continue
+            state = state or PART
             self._mails.pop(key, None)          # in fondo: le più vecchie escono per prime
             self._mails[key] = {
                 "state": state, "box": self.box, "saved": files, "sheets": sheets, "run": self.run,
                 "date": time.strftime("%Y-%m-%d"), "at": {where[0]: [mail["validity"], where[1]]}
-                if mail["validity"] else {}, **({"why": why} if why else {})}
+                if mail["validity"] else {}, **({"why": why} if why else {}), **acts}
         if self._mails:
             _save(self.task_id, self._mails)
         out = {"known": len(self.hidden), "known_skipped": sum(

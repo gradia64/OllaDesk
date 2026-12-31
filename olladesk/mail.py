@@ -776,6 +776,7 @@ class Mailbox:
         self._s = _Session(account, connect)
         # uid, cartella → da quale mail viene un evento (mail_tools.make_tools)
         self.source = None
+        self.where = None            # uid, cartella → (cartella, uid) del registro
         # argomenti del tool → allegato originale, per save_mail_attachment
         # (write_tools), con gli stessi controlli sull'uid degli altri tool
         self.fetch_file = None

@@ -129,7 +129,8 @@ class TaskRunner(QObject):
     def handled(self, task_id: str) -> tuple[int, int]:
         """(mail già trattate, di cui saltate) che le prossime esecuzioni non riprendono."""
         t = self.task(task_id)
-        return task_mails.counts(task_id) if t and t["mail"] and t["write"] and t["skip_done"] \
+        return task_mails.counts(task_id) if t and t["mail"] and t["skip_done"] \
+            and (t["write"] or {"draft", "event"} & {*t["allow"]}) \
             else (0, 0)
 
     def restart(self, task_id: str) -> bool:
@@ -290,8 +291,12 @@ class TaskRunner(QObject):
                             "payments": t["payments"]}
             if entry.get("wrote"):
                 run["again"] = entry["wrote"]       # il primo tentativo aveva già scritto
-            if t["mail"] and t["skip_done"]:
-                run["ledger"] = task_mails.Ledger(t["id"], entry["planned"], t["prompt"])
+        run["allow"] = t["allow"]
+        # con bozze ed eventi il registro c'è sempre: una mail non deve riceverne due
+        acts = bool({"draft", "event"} & {*t["allow"]})
+        if t["mail"] and (acts or (t["write"] and t["skip_done"])):
+            run["ledger"] = task_mails.Ledger(t["id"], entry["planned"], t["prompt"],
+                                              writes=t["write"], hide=t["skip_done"])
         self._current["run"] = run
         sent = e.send(chat_id, t["prompt"], t["model"], attachments=atts, web=t["web"],
                       think=t["think"],

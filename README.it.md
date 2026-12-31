@@ -110,7 +110,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   ed elenca nella chat ciò che ha scritto. Nei fogli cerca importi e date delle righe nuove
   nelle mail e nei file letti: se non ci sono lascia la cella vuota e segnala la riga. Un pagamento PayPal la cui fattura è nel foglio va nelle note di quella riga e non diventa un'altra spesa; i casi dubbi restano, segnati da controllare. Le mail con gli
   allegati salvati e la riga nel foglio non tornano nelle esecuzioni dopo, finché non scegli di
-  ricominciare da capo. Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione
+  ricominciare da capo. Con permessi a parte, spenti all'inizio, può anche spostare e rinominare file, preparare bozze di risposta (mai inviate, una per mail) e aggiungere eventi al calendario (mai ripetuti); non elimina niente. Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione
   riuscita) le date le calcola OllaDesk, e le ricerche nella posta non ne escono. Le risposte si raccolgono nella sua chat. OllaDesk deve essere
   aperta, anche solo nella tray; un orario saltato si recupera una volta sola. Alla fine una
   notifica dice com'è andata, senza la risposta del modello, e il clic apre la chat. Se lo

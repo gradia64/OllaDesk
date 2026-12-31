@@ -420,6 +420,18 @@ cid = runner.task(tid)["chat"]
 msgs = config.load_chat(cid)["messages"]
 assert "File cambiati: Documenti/diario.md" in msgs[-1]["notice"], msgs[-1]
 assert "undo" in msgs[-2]
+# i permessi (F9): solo i loro strumenti, anche senza poter scrivere file
+for more, want in (({"allow": ["move"]}, {"move_file"}), ({"allow": ["draft", "event"]},
+                                                          {"save_mail_draft", "add_event"}),
+                   ({"allow": ["draft"], "write": False}, {"save_mail_draft"})):
+    t2 = add("permessi", paths=[docs], **{"write": True, "mail": True, "calendar": True, **more})
+    assert runner.run_now(t2) and idle() and last_result(t2)["outcome"] == "done", last_result(t2)
+    got = {t["function"]["name"] for t in fake.payloads[-1]["tools"]}
+    assert got & {"mark_mail_read", "save_mail_draft", "add_event", "delete_event", "run_command",
+                  "move_file", "delete_file"} == want, got
+    text = fake.payloads[-1]["messages"][0]["content"]
+    assert "can only READ" not in text and (", save drafts" in text) is ("save_mail_draft" not in want), text
+    runner.remove(t2)
 # si annulla dalla chat come una modifica confermata a mano, e le mail di
 # quell'esecuzione tornano da trattare
 from olladesk import task_mails  # noqa: E402

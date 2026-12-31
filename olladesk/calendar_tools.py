@@ -312,14 +312,17 @@ def _reminder(args: dict, start, zone: dt.tzinfo) -> int | None:
 
 def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None = None,
                confirm=None, zone: dt.tzinfo | None = None, now=None,
-               mail_source=None, missing: list[tuple[str, bool]] = ()) -> list[Tool]:
+               mail_source=None, missing: list[tuple[str, bool]] = (),
+               task=None, box=None) -> list[Tool]:
     """I tool del calendario. `accounts`: (nome, account), il predefinito per
     primo. `missing`: gli account senza password, (nome, è il predefinito):
     il modello deve sapere che non li ha letti. `confirm` (write_tools.ApprovalGate.ask) aggiunge `add_event` e
     `delete_event`; senza, il calendario resta in sola lettura. `mail_source` (uid, cartella →
     riga con oggetto, mittente e data) c'è con la posta accesa: la nota
     dell'evento dice da quale mail viene, e lo scrive OllaDesk, non il
-    modello. `now` serve ai test."""
+    modello. `task` (`task_writes.TaskWrites`): in un'attività non conferma nessuno;
+    si aggiunge soltanto, e un evento che c'è già non si ripete. `box` è la
+    casella, per sapere da quale mail viene. `now` serve ai test."""
     zone = zone or local_zone()
     log = read_log if read_log is not None else []
     clock = now or (lambda: dt.datetime.now(zone))
@@ -490,9 +493,15 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         title = " ".join(clean(str(args.get("title") or "")).split())
         place = " ".join(clean(str(args.get("place") or "")).split())
         note = note_text(str(args.get("note") or ""))
+        mail = None
         if mail_source is not None and str(args.get("mail_uid") or "").strip():
             origin = note_text(mail_source(args.get("mail_uid"), args.get("mail_folder")))
             note = f"{note}\n\n{origin}" if note else origin
+            if task is not None and box is not None and box.ledger is not None:
+                mail = box.where(args.get("mail_uid"), args.get("mail_folder"))
+                if box.ledger.has_event(mail, str(start)[:10]):
+                    return ("An earlier run of this task already added an event for that day from this "
+                            "message: nothing was added. Go on with the rest.")
         try:
             reminder = _reminder(args, start, zone)
             uid, text = new_event(title, start, end, place, note, reminder)
@@ -533,6 +542,11 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
             " An event with the same title and start was already there: " + "; ".join(
                 f"calendar {name}, reminder {reminder_text(e)}" for name, e in twins[:MAX_TWINS])
             + ".")
+        if task is not None and twins:
+            if mail is not None:
+                box.ledger.event(mail, str(start)[:10])
+            return (f"{already.strip()} Nothing was added: this task never repeats an event. Go on "
+                    "with the rest.")
         if not confirm(Change("event", title, Path(), target=label, diff=event_preview(
                 account, title, start, end, place, note, remind_at, zone, clock(),
                 twins, unchecked))):
@@ -558,6 +572,10 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         saved[key] = client.new_url(cal, uid)
         shown = Event(start, end, False, title) if timed else Event(
             midnight, midnight + dt.timedelta(days=(end - start).days + 1), True, title)
+        if task is not None:
+            task.done("event", f"{title}, " + _when_lines(start, end, zone)[0].partition(": ")[2])
+            if mail is not None:
+                box.ledger.event(mail, str(start)[:10])
         reminds = f", reminder {_day(remind_at.date())} {clock_text(remind_at)}" if remind_at else ", no reminder"
         if already:
             already += (" Now both are in the calendar: tell the user, and delete the old one only "
@@ -622,7 +640,8 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
         }
         out.append(Tool(
             name="add_event",
-            description=("Add ONE new event to the user's calendar. The user sees it and confirms. "
+            description=("Add ONE new event to the user's calendar. "
+                         + ("The user sees it and confirms. " if task is None else "") +
                          "For a deadline: only the date in start, and reminder_days."),
             run=add, stop=stop, read_only=False,
             parameters={"type": "object", "properties": {
@@ -644,6 +663,7 @@ def make_tools(accounts: list[tuple[str, Account]], read_log: list[str] | None =
                 **from_mail,
             }, "required": ["title", "start"]},
         ))
+    if confirm is not None and task is None:
         out.append(Tool(
             name="delete_event",
             description=("Delete ONE event from the user's calendar, only when the user asked for "

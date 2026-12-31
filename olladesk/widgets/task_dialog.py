@@ -58,7 +58,7 @@ class TaskDialog(QDialog):
         outer.setSpacing(10)
         intro = QLabel(_(
             "All'orario scelto OllaDesk manda la richiesta al modello e mette la risposta in una "
-            "chat. L'attività può soltanto leggere, se non le permetti di scrivere file. "
+            "chat. L'attività può soltanto leggere, se non le dai altri permessi. "
             "OllaDesk deve essere aperta, anche solo nella tray, e non accende il PC."), self)
         intro.setWordWrap(True)
         outer.addWidget(intro)
@@ -134,6 +134,12 @@ class TaskDialog(QDialog):
         self.rows_check.setToolTip(_("Una riga corretta va bene. Vale per testi, fogli e documenti; "
                                      "un PDF che c'è già non si può confrontare e non si cambia."))
         form.addRow("", self.rows_check)
+        allow = task.get("allow") or []
+        self.move_check = QCheckBox(_("Può spostare e rinominare i file"), self)
+        self.move_check.setChecked("move" in allow)
+        self.move_check.setToolTip(_("Solo dentro le cartelle scelte, senza mai sovrascrivere. Dalla "
+                                     "chat si può annullare."))
+        form.addRow("", self.move_check)
         self.doubles = QComboBox(self)
         for key, label in (("report", _("Righe doppie nei fogli: segnalale soltanto")),
                            ("add", _("Righe doppie nei fogli: aggiungile con una nota"))):
@@ -168,10 +174,21 @@ class TaskDialog(QDialog):
                                      "oppure il modello l'ha saltata con un motivo. Nell'elenco delle "
                                      "attività «Ricomincia da capo» le rimette tutte da fare."))
         form.addRow("", self.skip_check)
+        self.draft_check = QCheckBox(_("Può preparare bozze di risposta"), self)
+        self.draft_check.setChecked("draft" in allow)
+        self.draft_check.setToolTip(_("Restano in Bozze: OllaDesk non invia mai. Una mail riceve una "
+                                      "bozza sola. Si eliminano dal programma di posta."))
+        form.addRow("", self.draft_check)
         self.calendar_check = QCheckBox(_("Il modello può leggere il calendario"), self)
         self.calendar_check.setChecked(task.get("calendar", False))
         self.calendar_check.setEnabled(calendar or task.get("calendar", False))
         form.addRow(_("Calendario 📅:"), self.calendar_check)
+        self.event_check = QCheckBox(_("Può aggiungere eventi al calendario"), self)
+        self.event_check.setChecked("event" in allow)
+        self.event_check.setToolTip(_("Nel calendario predefinito. Un evento con lo stesso titolo e lo "
+                                      "stesso inizio non si ripete. Per toglierne uno cancellalo "
+                                      "dalla chat o dal calendario."))
+        form.addRow("", self.event_check)
         self.web_check = QCheckBox(_("Il modello può cercare in rete"), self)
         self.web_check.setChecked(task.get("web", False))
         form.addRow(_("Ricerca web 🌐:"), self.web_check)
@@ -195,7 +212,8 @@ class TaskDialog(QDialog):
                        self.model_combo.currentIndexChanged, self.mail_combo.currentIndexChanged,
                        self.calendar_check.toggled, self.web_check.toggled,
                        self.queries_check.toggled, self.telegram.toggled,
-                       self.write_check.toggled):
+                       self.write_check.toggled, self.draft_check.toggled,
+                       self.event_check.toggled):
             signal.connect(self._sync)
         self._sync()
         body.ensurePolished()
@@ -345,7 +363,12 @@ class TaskDialog(QDialog):
         self.doubles.setVisible(write)
         self.unsure.setVisible(write and self.mail_combo.currentData() is not None)
         self.payments_check.setVisible(write and self.mail_combo.currentData() is not None)
-        self.skip_check.setVisible(write and self.mail_combo.currentData() is not None)
+        allow = self._allow()
+        self.move_check.setVisible(write)
+        self.draft_check.setVisible(self.mail_combo.currentData() is not None)
+        self.event_check.setVisible(self.calendar_check.isChecked())
+        self.skip_check.setVisible(self.mail_combo.currentData() is not None
+                                   and (write or "draft" in allow or "event" in allow))
 
         model = self.model_combo.currentData()
         mail, calendar = self.mail_combo.currentData() is not None, self.calendar_check.isChecked()
@@ -365,6 +388,14 @@ class TaskDialog(QDialog):
             if mail or self.web_check.isChecked():
                 notes.append(_("Le mail e le pagine web le scrivono altri: il loro testo può "
                                "influenzare il modello. Scegli solo le cartelle che servono."))
+        elif allow:
+            notes.append(_("Nessuno conferma mentre l'attività gira. L'elenco di ciò che ha fatto "
+                           "resta in fondo alla chat."))
+            if mail or self.web_check.isChecked():
+                notes.append(_("Le mail e le pagine web le scrivono altri: il loro testo può "
+                               "influenzare il modello."))
+        if "draft" in allow:
+            notes.append(_("Rileggi le bozze prima di inviarle: le scrive il modello."))
         for on, module in ((mail, mail_account), (calendar, calendar_account)):
             if on and (note := module.remote_ollama_note(self._host)):
                 notes.append(note)
@@ -386,6 +417,12 @@ class TaskDialog(QDialog):
     def _writes(self) -> bool:
         return self.write_check.isChecked() and bool(self.picker.paths())
 
+    def _allow(self) -> list[str]:
+        return [k for k, on in (
+            ("move", self._writes() and self.move_check.isChecked()),
+            ("draft", self.mail_combo.currentData() is not None and self.draft_check.isChecked()),
+            ("event", self.calendar_check.isChecked() and self.event_check.isChecked())) if on]
+
     def fields(self) -> dict:
         mailbox = self.mail_combo.currentData()
         return {
@@ -396,7 +433,7 @@ class TaskDialog(QDialog):
             "mail": mailbox is not None, "mail_account": mailbox or "",
             "calendar": self.calendar_check.isChecked(), "web": self.web_check.isChecked(),
             "check_queries": self.queries_check.isChecked(), "period": self._period(),
-            "write": self._writes(), "keep_rows": self.rows_check.isChecked(),
+            "allow": self._allow(), "write": self._writes(), "keep_rows": self.rows_check.isChecked(),
             "doubles": self.doubles.currentData(), "unsure": self.unsure.currentData(),
             "payments": self.payments_check.isChecked(), "skip_done": self.skip_check.isChecked(),
         }

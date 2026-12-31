@@ -119,6 +119,8 @@ def _writes(result: dict) -> list[str]:
         ("created", _("file creati: {n}")), ("changed", _("file cambiati: {n}")),
         ("attachments", _("allegati salvati: {n}")),
         ("messages", _("mail salvate in PDF: {n}")), ("folders", _("cartelle create: {n}")),
+        ("moved", _("spostati o rinominati: {n}")), ("drafts", _("bozze preparate: {n}")),
+        ("events", _("eventi aggiunti: {n}")),
         ("copies", _("copie fatte prima: {n}"))) if wrote.get(k)]
     if parts:
         lines.append(_("Scritto: {what}.").format(what=", ".join(parts)))
