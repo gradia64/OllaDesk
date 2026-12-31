@@ -1178,7 +1178,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 except ValueError:
                     pass
             sheets = spreadsheet.normalize(raw_sheets)
-            unsure, settled = [], None
+            unsure, settled, unclear = [], None, []
             if payments is not None and args.get("header") is not False:
                 settled = sheet_edit.settle_sheets(
                     sheets, task_writes.known_rows(existing_binary(real, label), ext), payments)
@@ -1186,6 +1186,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 unsure = sheet_edit.check_sheets(
                     sheets, task_writes.known_rows(existing_binary(real, label), ext),
                     lambda rows: task.verify(label, rows), noted())
+            if args.get("header") is not False:
+                unclear = sheet_edit.amounts_as_numbers(sheets)
             data = spreadsheet.build(ext, sheets, args.get("header") is not False)
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
@@ -1201,6 +1203,10 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                           "replace" if old is not None else "create",
                           _diff(label, before, view), backup=True)
         note += tell_unsure(unsure) + tell_payments(settled, label)
+        if unclear:
+            note += (f" These amounts were left as text, so a sum skips them: {', '.join(unclear[:20])}. "
+                     "It is not clear if the separator is for thousands or decimals: write them again "
+                     "as numbers.")
         rows = sum(len(sh["rows"]) for sh in sheets)
         verb = "Replaced" if old is not None else "Created"
         return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
@@ -1783,7 +1789,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
              f"Create a spreadsheet file (.xlsx or .ods) in the shared folders ({names}), or "
              "replace a whole existing one. Give the sheets with their rows; a cell is text, "
              "a number or a formula starting with = (like =B2*C2 or =SUM(D2:D9)). Each sheet "
-             "is a separate object in the sheets list; a formula that uses cells of another "
+             "is a separate object in the sheets list. Write amounts as numbers (26.95), not as "
+             "text, and name the currency in the column title. A formula that uses cells of another "
              "sheet names it, like =SUM('Expenses'!D2:D9). The first "
              "row is bold when header is true. To add rows to an existing .xlsx or correct "
              "its cells use edit_spreadsheet instead. The user approves every file.",

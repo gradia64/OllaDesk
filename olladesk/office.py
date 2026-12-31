@@ -211,12 +211,18 @@ _R_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id
 
 def _xlsx_date_styles(zf: zipfile.ZipFile, out: _Out) -> list[bool]:
     """Per ogni stile di cella (indice di «s»): è un formato data?"""
+    return [fid in _BUILTIN_DATE_FMTS or _is_date_code(code) for fid, code in xlsx_formats(zf, out)]
+
+
+def xlsx_formats(zf: zipfile.ZipFile, out: _Out) -> list[tuple[int, str]]:
+    """Per ogni stile di cella: numero del formato e codice, vuoto se è uno
+    di quelli predefiniti."""
     try:
         zf.getinfo("xl/styles.xml")
     except KeyError:
         return []
     custom: dict[int, str] = {}
-    styles: list[bool] = []
+    styles: list[tuple[int, str]] = []
     in_xfs = False
     for ev, el in _iterparse(zf, "xl/styles.xml"):
         name = _local(el.tag)
@@ -235,8 +241,7 @@ def _xlsx_date_styles(zf: zipfile.ZipFile, out: _Out) -> list[bool]:
                 fid = int(el.get("numFmtId", "0"))
             except ValueError:
                 fid = 0
-            styles.append(fid in _BUILTIN_DATE_FMTS
-                          or (fid in custom and _is_date_code(custom[fid])))
+            styles.append((fid, custom.get(fid, "")))
         elif name == "cellXfs":
             in_xfs = False
         el.clear()

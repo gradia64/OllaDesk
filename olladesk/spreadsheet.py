@@ -41,6 +41,19 @@ _SHEET_REF_RE = re.compile(r"(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!"
                            r"(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?")
 
 
+# valute che si mostrano nella cella: il valore resta un numero e si somma
+CURRENCIES = ("€", "$", "£", "CHF")
+
+
+class Money(float):
+    """Un importo con la sua valuta (una di `CURRENCIES`)."""
+
+    def __new__(cls, value: float, currency: str):
+        self = super().__new__(cls, value)
+        self.currency = currency
+        return self
+
+
 class SheetError(ValueError):
     """Contenuto non valido: il messaggio è per il modello (in inglese)."""
 
@@ -125,6 +138,8 @@ def _widths(rows: list[list]) -> list[float]:
     for row in rows:
         for i, v in enumerate(row):
             text = "" if _is_formula(v) else str(v)
+            if isinstance(v, Money):        # «1.234,50 €» è più largo di «1234.5»
+                text += " " * 6
             longest = max((len(line) for line in text.split("\n")), default=0)
             w[i] = min(50.0, max(w[i], longest + 2.0))
     return w
@@ -187,20 +202,28 @@ def _xlsx_workbook_rels(n: int) -> str:
             'relationships">' + rels + '</Relationships>')
 
 
-# stile 0 normale, stile 1 grassetto (intestazione), stile 2 testo a capo
+# stile 0 normale, stile 1 grassetto (intestazione), stile 2 testo a capo, poi
+# uno per valuta; il terzo decimale si vede solo se c'è (1,789 € al litro)
+_MONEY_STYLE = 3
 _XLSX_STYLES = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    f'<numFmts count="{len(CURRENCIES)}">' + "".join(
+        f'<numFmt numFmtId="{164 + i}" formatCode="#,##0.00#\\ &quot;{c}&quot;"/>'
+        for i, c in enumerate(CURRENCIES)) + '</numFmts>'
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
     '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
     '<fills count="2"><fill><patternFill patternType="none"/></fill>'
     '<fill><patternFill patternType="gray125"/></fill></fills>'
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    f'<cellXfs count="{_MONEY_STYLE + len(CURRENCIES)}">'
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">'
-    '<alignment wrapText="1" vertical="top"/></xf></cellXfs>'
+    '<alignment wrapText="1" vertical="top"/></xf>' + "".join(
+        f'<xf numFmtId="{164 + i}" fontId="0" fillId="0" borderId="0" xfId="0" '
+        'applyNumberFormat="1"/>' for i in range(len(CURRENCIES))) + '</cellXfs>'
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
     '</styleSheet>')
 
@@ -221,6 +244,8 @@ def _xlsx_sheet(rows: list[list], header: bool) -> str:
                 continue
             ref = f"{col_name(c)}{r}"
             style = 1 if header and r == 1 else (2 if isinstance(v, str) and "\n" in v else 0)
+            if isinstance(v, Money):
+                style = _MONEY_STYLE + CURRENCIES.index(v.currency)
             s = f' s="{style}"' if style else ""
             if _is_formula(v):
                 cells.append(f'<c r="{ref}"{s}><f>{escape(v[1:])}</f></c>')
@@ -263,6 +288,7 @@ _ODS_NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
            'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" '
+           'xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" '
            'xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" '
            'office:version="1.2"')
 
@@ -270,6 +296,13 @@ _ODS_NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
 def _ods_content(sheets: list[dict], header: bool) -> str:
     styles = ['<style:style style:name="bold" style:family="table-cell">'
               '<style:text-properties fo:font-weight="bold"/></style:style>']
+    for i, c in enumerate(CURRENCIES):
+        styles.append(f'<number:number-style style:name="cur{i}"><number:number '
+                      'number:decimal-places="3" number:min-decimal-places="2" '
+                      'number:min-integer-digits="1" number:grouping="true"/>'
+                      f'<number:text> {c}</number:text></number:number-style>'
+                      f'<style:style style:name="money{i}" style:family="table-cell" '
+                      f'style:data-style-name="cur{i}"/>')
     body = []
     for n, sh in enumerate(sheets, 1):
         rows = sh["rows"]
@@ -293,6 +326,11 @@ def _ods_content(sheets: list[dict], header: bool) -> str:
                 elif _is_formula(v):
                     cells.append(f'<table:table-cell{st} table:formula="'
                                  f'{escape(ods_formula(v, names), {chr(34): "&quot;"})}"/>')
+                elif isinstance(v, Money):
+                    cells.append(f'<table:table-cell table:style-name="money'
+                                 f'{CURRENCIES.index(v.currency)}" office:value-type="float" '
+                                 f'office:value="{_num(v)}"><text:p>{_num(v)} {v.currency}</text:p>'
+                                 '</table:table-cell>')
                 elif isinstance(v, (int, float)):
                     cells.append(f'<table:table-cell{st} office:value-type="float" '
                                  f'office:value="{_num(v)}"><text:p>{_num(v)}</text:p>'
@@ -383,5 +421,7 @@ def preview(sheets: list[dict]) -> str:
 
 def _short(v) -> str:
     text = _num(v) if isinstance(v, (int, float)) else str(v)
+    if isinstance(v, Money):
+        text += f" {v.currency}"
     text = text.replace("\n", " ⏎ ")
     return text if len(text) <= MAX_PREVIEW_CELL else text[:MAX_PREVIEW_CELL - 1] + "…"

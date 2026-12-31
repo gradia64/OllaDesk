@@ -29,7 +29,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from . import office
 from .i18n import _
-from .spreadsheet import _BAD_XML_CHARS, MAX_CELL_CHARS, SheetError, _num, col_name
+from .spreadsheet import _BAD_XML_CHARS, MAX_CELL_CHARS, Money, SheetError, _num, col_name
 
 MAX_ADD = 200                       # righe nuove in una chiamata
 MAX_CHANGE = 200                    # righe corrette in una chiamata
@@ -74,6 +74,53 @@ def number(value) -> int | float | None:
         whole, frac = whole + frac, ""       # «1.284» sono migliaia
     digits = re.sub(r"\D", "", whole) or "0"
     return float(f"{m[1]}{digits}.{frac}") if frac else int(m[1] + digits)
+
+
+_CODES = {"€": "€", "eur": "€", "euro": "€", "$": "$", "usd": "$", "£": "£", "gbp": "£", "chf": "CHF"}
+
+
+def currency(text) -> str:
+    """La valuta nominata in un importo, in un titolo o in un formato di cella;
+    vuota se non c'è o se sono più d'una."""
+    found = {_CODES[w] for w in re.findall(r"[€$£]|[^\W\d_]+", str(text).casefold()) if w in _CODES}
+    return found.pop() if len(found) == 1 else ""
+
+
+# «1.234»: migliaia o tre decimali?
+_UNCLEAR = re.compile(r"-?[1-9]\d{0,2}([.,])\d{3}")
+
+
+def amounts_as_numbers(sheets: list[dict]) -> list[str]:
+    """Gli importi scritti come testo («26,95 €») diventano numeri: il testo una
+    somma lo salta senza dirlo (prova dell'utente del 2026-12-31). Per i fogli
+    scritti per intero, con l'intestazione: si cambiano sul posto.
+
+    In una colonna con più valute diventano numeri solo quelli della più usata:
+    sommati agli altri darebbero un totale falso. Restituisce le celle rimaste
+    testo perché non si capisce se «1.234» sono migliaia o decimali.
+    """
+    unclear = []
+    for sh in sheets:
+        titles = [str(t) for t in sh["rows"][0]] if sh["rows"] else []
+        for c, title in enumerate(titles):
+            cells = [(n, r[c].strip()) for n, r in enumerate(sh["rows"][1:], 2)
+                     if c < len(r) and isinstance(r[c], str) and number(r[c]) is not None]
+            cells = [(n, x, currency(x)) for n, x in cells if amount_title(title) or currency(x)]
+            used = [cur for _n, _x, cur in cells if cur]
+            main = currency(title) or (max(used, key=used.count) if used else "")
+            bare = [(n, _CURRENCY.sub("", x).strip(), cur) for n, x, cur in cells if cur in ("", main)]
+            # il separatore dei decimali, dagli importi della colonna che lo mostrano
+            points = {m[1] for _n, x, _c in bare if (m := re.search(r"([.,])\d{1,2}$", x))}
+            for n, x, cur in bare:
+                value = number(x)
+                if m := _UNCLEAR.fullmatch(x):
+                    if len(points) != 1:
+                        unclear.append(f"{col_name(c)}{n}")
+                        continue
+                    if m[1] in points:
+                        value = float(x.replace(",", "."))
+                sh["rows"][n - 1][c] = Money(value, cur) if cur else value
+    return unclear
 
 
 def _iso(text: str) -> datetime.date | None:
@@ -436,6 +483,9 @@ class _Book:
         if "xl/styles.xml" in self.names:
             self._plain_xml("xl/styles.xml")
         self.date_styles = office._xlsx_date_styles(self.zf, office._Out(1, None))
+        # «[$€-410]»: il dollaro lì apre solo la valuta
+        self.currencies = [currency(code.replace("[$", "["))
+                           for _f, code in office.xlsx_formats(self.zf, office._Out(1, None))]
 
     def _plain_xml(self, name: str) -> None:
         """Rifiuta un DOCTYPE, che Excel e LibreOffice non scrivono mai: può
@@ -531,7 +581,8 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     if "tableParts" in s.tags:
         raise SheetError(f"the sheet '{name}' contains an Excel table, which cannot be edited "
                          "here. Tell the user.")
-    t = _Table(s, name, movable=not (formulas or book.defined or s.tags & _ANCHORED))
+    t = _Table(s, name, movable=not (formulas or book.defined or s.tags & _ANCHORED),
+               currencies=book.currencies)
     out = Result(b"", name, "", rows_before=len(t.rows()), formulas=formulas)
     folders = t.folders(is_folder) if is_folder else []       # prima delle modifiche
     lines = []
@@ -807,8 +858,9 @@ def _who_column(titles: dict[int, str]) -> int:
 class _Table:
     """La tabella del foglio: intestazione, colonne, gruppi."""
 
-    def __init__(self, s: _Sheet, name: str, movable: bool):
+    def __init__(self, s: _Sheet, name: str, movable: bool, currencies: list[str] = ()):
         self.s, self.name, self.movable = s, name, movable
+        self.currencies = currencies                # per ogni stile di cella
         full = [r for r in s.rows if not r.blank()]
         # un titolo sopra la tabella sta in una cella sola
         self.header = next((r for r in full if sum(bool(r.text(c).strip()) for c in r.cells) > 1),
@@ -829,6 +881,7 @@ class _Table:
                         and self._mostly(rows, c, lambda x: number(x) is not None)]
         # numerica: le celle sono numeri veri e non date
         self.numeric = {c for c in self.titles if self._mostly_cells(rows, c)}
+        self.currency = {c: self._currency(rows, c) for c in self.numeric}
         # righe corrette: com'erano, il loro inizio e le righe dell'anteprima per colonna
         self.touched: list[tuple[_Row, dict[int, object], str, dict[int, list[str]]]] = []
         # colonne ancora vuote: si va dal titolo
@@ -843,6 +896,12 @@ class _Table:
         cells = [c for r in rows if (c := r.cells.get(col)) and c.text]
         return bool(cells) and sum(c.kind == "n" and not self.s._is_date(c.style)
                                    for c in cells) * 2 > len(cells)
+
+    def _currency(self, rows, col) -> str:
+        """La valuta della colonna: dal titolo, o dal formato delle celle."""
+        used = {self.currencies[int(c.style)] for r in rows if (c := r.cells.get(col)) and c.kind == "n"
+                and c.style.isdigit() and int(c.style) < len(self.currencies)} - {""}
+        return currency(self.titles[col]) or (used.pop() if len(used) == 1 else "")
 
     def folders(self, is_folder: Callable[[str], bool]) -> list[int]:
         """Le colonne che indicano cartelle vere: lo dice il titolo e più di metà
@@ -896,7 +955,8 @@ class _Table:
 
     def _typed(self, col: int, v):
         """Un importo scritto come testo diventa un numero, se la colonna ha
-        numeri; una data prende la forma delle altre."""
+        numeri e la valuta è la stessa: 25 USD fra gli euro resta «25 USD». Una
+        data prende la forma delle altre."""
         if not isinstance(v, str):
             return v
         if col in self.iso and not _iso(v) and (days := _days(v)):
@@ -904,6 +964,8 @@ class _Table:
                 raise SheetError(f"the date '{v}' can be read in two ways: write it as YYYY-MM-DD.")
             return days.pop().isoformat()
         n = number(v) if col in self.numeric else None
+        if n is not None and self.currency[col] and currency(v) not in ("", self.currency[col]):
+            return v
         return v if n is None else n
 
     @staticmethod

@@ -5383,8 +5383,7 @@ def test_sheet_edit():
                          '<row r="1048576" ht="12"/></sheetData>')
 
     def styles(x):
-        return x.replace('<cellXfs count="3">', '<cellXfs count="4">').replace(
-            "</cellXfs>", '<xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>')
+        return x.replace('<xf numFmtId="164"', '<xf numFmtId="14"')      # lo stile 3
     lo = _rezip(data, sheet1=office_like, styles=styles)
     r = sheet_edit.edit(lo, one, [])
     got = _sheet_rows(r.data)
@@ -5477,6 +5476,48 @@ def test_sheet_edit_values():
     r = sheet_edit.edit(data, [{"Fornitore": "C", "Data": "2026-02-18", "Importo": 12},
                                {"Fornitore": "D", "Data": "03/04/2026", "Importo": 5}], [])
     assert len(r.doubles) == 1 and texts(r)[2] == ["D", "03/04/2026", "5"], r.doubles
+
+
+def test_sheet_amounts_are_numbers():
+    """Prova dell'utente del 2026-12-31: «26,95 €» restava testo e la somma
+    della colonna dava zero."""
+    from olladesk import file_tools, sheet_edit, spreadsheet, tools, write_tools
+
+    def turn(*column, title="Importo"):
+        sheets = spreadsheet.normalize([{"name": "A", "rows": [["Voce", title], *(["x", v] for v in column)]}])
+        left = sheet_edit.amounts_as_numbers(sheets)
+        return [r[1] for r in sheets[0]["rows"][1:]], left
+    got, left = turn("26,95 €", "€ 1.284,00", "", "da vedere", 3, "=SUM(B2:B3)", "0,85 EUR")
+    assert got == [26.95, 1284.0, "", "da vedere", 3, "=SUM(B2:B3)", 0.85] and not left, got
+    assert [getattr(v, "currency", None) for v in got] == ["€", "€", None, None, None, None, "€"]
+    # un'altra valuta resta scritta, e fuori dalla somma
+    assert turn("26,95 €", "25,00 USD", "1,00 €")[0] == [26.95, "25,00 USD", 1.0]
+    assert turn("25,00 USD", "3,00", title="Importo (EUR)")[0] == ["25,00 USD", 3.0]
+    # «1.284» e «1,789»: lo dicono gli altri importi, o si avvisa
+    assert turn("1.284 €", "59,31 €")[0] == [1284, 59.31]
+    assert turn("1,789 €", "59,31 €")[0] == [1.789, 59.31]
+    assert turn("1.284 €", "7 €") == (["1.284 €", 7], ["B2"])
+    # senza valuta conta il titolo; i codici restano testo
+    assert turn("12,50", title="Numero")[0] == ["12,50"] and turn("0012", "x-1")[0] == ["0012", "x-1"]
+    assert turn("12,50 €", title="Spesa")[0] == [12.5]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        reg = tools.ToolRegistry(write_tools.make_write_tools(
+            [file_tools.Shared("doc", Path(tmp), True)], lambda _c: True, write_tools.WriteJournal()))
+        rows = [["Data", "Fornitore", "Importo"], ["2026-12-31", "Vich", "26,95 €"], ["2026-12-22", "Easy", "0,85 €"]]
+        for ext in (".xlsx", ".ods"):
+            out, err = tools.run_call(reg, {"name": "write_spreadsheet", "arguments": {
+                "path": f"doc/a{ext}", "sheets": [{"name": "A", "rows": rows}]}})
+            assert not err and "left as text" not in out, out
+        out, _err = tools.run_call(reg, {"name": "write_spreadsheet", "arguments": {
+            "path": "doc/b.xlsx", "sheets": [{"name": "A", "rows": [["Importo"], ["1.284 €"]]}]}})
+        assert "left as text, so a sum skips them: A2" in out, out
+        data = (Path(tmp) / "a.xlsx").read_bytes()
+    # le righe aggiunte dopo: euro come le altre, i dollari no
+    r = sheet_edit.edit(data, [{"Data": "2026-12-20", "Fornitore": "B", "Importo": "5,00 €"},
+                               {"Data": "2026-12-17", "Fornitore": "G", "Importo": "25,00 USD"}], [])
+    cells = [c[2][1:] for _n, c in _sheet_rows(r.data)[1:]]
+    assert [t for t, _s in cells] == ["26.95", "0.85", "5", "25,00 USD"] and cells[2][1] == cells[0][1], cells
 
 
 def test_edit_spreadsheet_tool():
