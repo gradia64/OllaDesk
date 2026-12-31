@@ -286,7 +286,8 @@ class TaskRunner(QObject):
                "check_queries": t["check_queries"], "note": note, "period": period, "prompt": t["prompt"]}
         if t["write"]:
             run["write"] = {"keep_rows": t["keep_rows"], "doubles": t["doubles"],
-                            "unsure": t["unsure"] if t["mail"] else "off"}
+                            "unsure": t["unsure"] if t["mail"] else "off",
+                            "payments": t["payments"]}
             if entry.get("wrote"):
                 run["again"] = entry["wrote"]       # il primo tentativo aveva già scritto
             if t["mail"] and t["skip_done"]:

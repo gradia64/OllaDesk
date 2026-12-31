@@ -151,6 +151,13 @@ class TaskDialog(QDialog):
                                  "modello ha letto. Dice che ci sono, non che l'importo sia il "
                                  "totale giusto."))
         form.addRow("", self.unsure)
+        self.payments_check = QCheckBox(_("Pagamenti PayPal: segnali nelle note della fattura"), self)
+        self.payments_check.setChecked(task.get("payments", True))
+        self.payments_check.setToolTip(_("Il pagamento di una fattura che è nel foglio non diventa "
+                                         "un'altra spesa: stesso importo, e stessa data o stesso "
+                                         "fornitore entro 7 giorni. Nel dubbio la riga resta, "
+                                         "segnata da controllare."))
+        form.addRow("", self.payments_check)
         self.mail_combo = QComboBox(self)
         fill_mailboxes(self.mail_combo, mail_accounts,
                        task.get("mail_account", "") if task.get("mail") else None)
@@ -337,6 +344,7 @@ class TaskDialog(QDialog):
         self.rows_check.setVisible(write)
         self.doubles.setVisible(write)
         self.unsure.setVisible(write and self.mail_combo.currentData() is not None)
+        self.payments_check.setVisible(write and self.mail_combo.currentData() is not None)
         self.skip_check.setVisible(write and self.mail_combo.currentData() is not None)
 
         model = self.model_combo.currentData()
@@ -390,7 +398,7 @@ class TaskDialog(QDialog):
             "check_queries": self.queries_check.isChecked(), "period": self._period(),
             "write": self._writes(), "keep_rows": self.rows_check.isChecked(),
             "doubles": self.doubles.currentData(), "unsure": self.unsure.currentData(),
-            "skip_done": self.skip_check.isChecked(),
+            "payments": self.payments_check.isChecked(), "skip_done": self.skip_check.isChecked(),
         }
 
 

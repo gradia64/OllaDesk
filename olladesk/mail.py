@@ -786,6 +786,7 @@ class Mailbox:
         # primo giorno e giorno dopo l'ultimo entro cui cercare (periodo di un'attività)
         self.window: tuple = (None, None)
         self.ledger = None           # mail già trattate da un'attività (task_mails.Ledger)
+        self.payments = None         # pagamenti PayPal (payments.Payments), se si può scrivere
         self.passed = 0              # quante l'ultima ricerca ne ha lasciate fuori
         self.new_group = None        # azzera i conteggi delle chiamate a ogni gruppo
 

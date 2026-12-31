@@ -11057,7 +11057,8 @@ def test_task_dialog():
         full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
                     web=True, check_queries=False, notify=False, telegram=True,
-                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add", unsure="note", skip_done=False)
+                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add", unsure="note",
+                    payments=False, skip_done=False)
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -11980,6 +11981,7 @@ def test_task_write_fields():
     assert (t["write"], t["keep_rows"], t["doubles"], t["unsure"]) == (False, True, "report", "blank")
     assert schedule.clean_task({**old, "unsure": "note"})["unsure"] == "note"
     assert schedule.clean_task({**old, "unsure": 3})["unsure"] == "blank"
+    assert t["payments"] is True and schedule.clean_task({**old, "payments": False})["payments"] is False
     assert t["skip_done"] is True and schedule.clean_task({**old, "skip_done": False})["skip_done"] is False
     assert schedule.clean_task({**old, "write": True})["write"] is False
     with tempfile.TemporaryDirectory() as tmp:
@@ -11989,6 +11991,7 @@ def test_task_write_fields():
         assert not d.write_check.isChecked() and d.rows_check.isHidden() and d.doubles.isHidden()
         d.write_check.setChecked(True)
         assert d.fields()["write"] and d.fields()["keep_rows"] and d.fields()["doubles"] == "report"
+        assert d.payments_check.isHidden() and d.fields()["payments"] is True
         assert d.unsure.isHidden() and d.fields()["unsure"] == "blank"      # senza posta non serve
         assert not d.rows_check.isHidden() and "Nessuno conferma" in d.hint.text()
     d = TaskDialog({"name": "a", "prompt": "b", "model": "m", "write": True}, ["m"], [], False)
@@ -12001,6 +12004,161 @@ def test_task_write_fields():
     text = task_text.notification({"outcome": "done", "cut": True, "notice": "NOTA", "started": 1.0,
                                    "ended": 9.0}, 9.0)
     assert "finita a metà" in text and "riuscita" not in text and "NOTA" not in text, text
+
+
+def test_paypal_payments():
+    """F8: il pagamento PayPal di una fattura va nelle sue note, non in un'altra riga."""
+    import shutil
+
+    from olladesk import file_tools, office, payments, spreadsheet, task_mails, tools, write_tools
+    from olladesk.task_writes import TaskWrites
+    head = ["Fornitore", "Data", "Descrizione", "Importo", "Note"]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        f = root / "spese.xlsx"
+
+        def make(*rows, task=True, titles=head, **k):
+            f.write_bytes(spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+                titles, ["Altro", "2025-01-01", "", 1, ""][:len(titles)], *rows]}]))
+            rules = TaskWrites(unsure="off", **k) if task else None
+            pays = payments.Payments()
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", root, True)], rules.ask if task else lambda _c: True,
+                write_tools.WriteJournal(), task=rules, payments=pays))
+
+            def add(*new, name="edit_spreadsheet", **a):
+                a = a or {"add": [dict(zip(titles, r, strict=False)) for r in new]}
+                shutil.rmtree(root / "Copie di sicurezza", ignore_errors=True)   # poche al secondo
+                out, err = tools.run_call(reg, {"name": name, "arguments": {"path": "doc/spese.xlsx", **a}})
+                assert not err, out
+                return out
+            return rules, pays, add
+
+        def mail(pays, uid, day, text, sender="PayPal <service@paypal.it>", subject="Ricevuta"):
+            pays.mail("INBOX", {"uid": uid, "date": f"{day} 10:00", "from": sender, "subject": subject,
+                                "text": text})
+
+        def rows():
+            return [line for line in office.office_text(f, 9999)[0].splitlines()
+                    if line.strip() and "Fornitore" not in line and "Altro" not in line and "##" not in line]
+        # stessa data, nome diverso; la mail dice l'uid
+        rules, pays, add = make(["Bottega Rossi", "2026-12-20", "", 59.31, "vista"])
+        mail(pays, "7", "2026-12-20", "Hai pagato 59,31 € EUR a ROSSI SRLS")
+        before = f.read_bytes()
+        out = add(("PayPal", "2026-12-20", "ROSSI SRLS", 59.31))
+        assert len(rows()) == 1 and "vista; PayPal, 2026-12-20, 59,31 €, UID 7" in rows()[0], rows()
+        assert "NOT" in out and rules.result()["paid"] == 1 and "doubles" not in rules.result(), out
+        assert "PayPal" in rules.note() and pays.settled == {("INBOX", "7"): "doc/spese.xlsx"}
+        assert f.read_bytes() != before
+        # una seconda volta non cambia più niente
+        before = f.read_bytes()
+        assert "was not changed" in add(("PayPal", "2026-12-20", "ROSSI SRLS", 59.31))
+        assert f.read_bytes() == before
+        # fino a 7 giorni con il fornitore riconoscibile (LDLC 2, Gigatrade 4), oltre no
+        for day, paid in (("2026-12-22", True), ("2026-12-24", True), ("2026-12-28", False)):
+            rules, pays, add = make(["LDLC Italia", "2026-12-20", "", 164.22, ""])
+            add(("PayPal", day, "pagamento a LDLC.com", 164.22))
+            assert (len(rows()) == 1) is paid and (rules.result().get("paid") == 1) is paid, (day, rows())
+        # vicino ma fornitore non riconosciuto: la riga resta, segnata
+        rules, pays, add = make(["Gigatrade", "2026-12-20", "", 54.74, ""])
+        add(("PayPal", "2026-12-22", "XYZ Ltd", 54.74))
+        assert len(rows()) == 2 and "da controllare, forse stesso acquisto di: Gigatrade" in rows()[1] + rows()[0]
+        assert rules.result()["pay_doubts"] == 1 and "paid" not in rules.result()
+        # il codice dell'ordine basta
+        rules, pays, add = make(["Motostorm", "2026-12-20", "Ordine 879468", 80, ""])
+        mail(pays, "8", "2026-12-23", "Hai pagato 80,00 € a MTS Srl. Codice ordine: 879468")
+        add(("PayPal", "2026-12-23", "MTS Srl", 80))
+        assert len(rows()) == 1 and "UID 8" in rows()[0]
+        # due fatture uguali: decide il fornitore; se no si segnala
+        two = (["Alfa Shop", "2026-12-20", "", 10, ""], ["Bravo Shop", "2026-12-21", "", 10, ""])
+        rules, pays, add = make(*two)
+        add(("PayPal", "2026-12-22", "Bravo Shop", 10))
+        assert len(rows()) == 2 and "PayPal" in next(r for r in rows() if "Bravo" in r)
+        rules, pays, add = make(*two)
+        add(("PayPal", "2026-12-22", "Charlie", 10))
+        assert len(rows()) == 3 and rules.result()["pay_doubts"] == 1
+        # un secondo acquisto uguale nello stesso negozio non sparisce
+        rules, pays, add = make(["Alfa Shop", "2026-12-20", "", 10, "PayPal, 2026-12-20, 10,00 €, UID 1"])
+        add(("PayPal", "2026-12-23", "Alfa Shop", 10))
+        assert len(rows()) == 2 and rules.result()["pay_doubts"] == 1, rows()
+        # stesso fornitore e data, importo diverso (eFarma): si segnala
+        rules, pays, add = make(["eFarma", "2026-12-20", "", 119.4, ""])
+        add(("PayPal", "2026-12-20", "eFarma", 116.4))
+        assert len(rows()) == 2 and any("importo diverso" in r for r in rows()), rows()
+        # rate: conta il totale, una volta sola
+        rules, pays, add = make(["GIACA", "2026-10-20", "", 753.62, ""])
+        for n, day in enumerate(("2026-10-20", "2026-11-20", "2026-12-20"), 11):
+            mail(pays, str(n), day, "Paga in 3 rate a GIACA. Totale 753,62 €. Rata 251,21 €")
+            add(("PayPal", day, "GIACA", 251.21))
+        assert len(rows()) == 1 and rows()[0].count("PayPal") == 1 and rules.result()["paid"] == 3, rows()
+        assert len(pays.settled) == 3
+        # senza fattura la rata resta e dice il totale; la fattura la completa
+        rules, pays, add = make()
+        mail(pays, "11", "2026-10-20", "Paga in 3 rate a GIACA. Totale 753,62 €. Rata 251,21 €")
+        add(("PayPal", "2026-10-20", "GIACA", 251.21))
+        assert len(rows()) == 1 and "il totale è 753,62" in rows()[0], rows()
+        add(("GIACA", "2026-10-21", "Fattura 5", 753.62))
+        assert len(rows()) == 1 and "753.62" in rows()[0] and "Fattura 5" in rows()[0], rows()
+        # rimborso: riga sua, segnato
+        rules, pays, add = make(["Sunday", "2026-12-20", "", 82.42, ""])
+        mail(pays, "9", "2026-12-20", "Rimborso di 82,42 € da Sunday", subject="Rimborso ricevuto")
+        add(("PayPal", "2026-12-20", "Sunday", -82.42))
+        assert len(rows()) == 2 and any("rimborso" in r and "-82.42" in r for r in rows()), rows()
+        # valuta estera: non si confronta con gli euro
+        rules, pays, add = make(["Acme Tools", "2026-12-20", "", 50, ""])
+        mail(pays, "9", "2026-12-21", "You paid $50.00 USD to Acme Tools")
+        add(("PayPal", "2026-12-21", "Acme Tools", 50))
+        assert len(rows()) == 2 and "paid" not in rules.result() and any("USD" in r for r in rows()), rows()
+        # insieme, il pagamento prima della fattura; e la fattura arrivata dopo
+        rules, pays, add = make()
+        add(("PayPal", "2026-12-22", "Delta", 33.3), ("Delta", "2026-12-20", "Fattura 9", 33.3))
+        assert len(rows()) == 1 and "Fattura 9" in rows()[0] and "PayPal, 2026-12-22" in rows()[0], rows()
+        rules, pays, add = make()
+        add(("PayPal", "2026-12-22", "Delta", 33.3))
+        assert len(rows()) == 1 and not rules.result().get("paid")
+        add(("Delta", "2026-12-20", "Fattura 9", 33.3))
+        assert len(rows()) == 1 and rows()[0].startswith("Delta") and "2026-12-20" in rows()[0] \
+            and "PayPal, 2026-12-22, 33,30 €" in rows()[0], rows()
+        add(("Delta", "2026-12-20", "Fattura 9", 33.3))
+        assert len(rows()) == 1 and rules.result()["doubles"] == 1
+        # il modello scrive il nome del negozio, ma importo e data sono della ricevuta
+        rules, pays, add = make(["Echo Libri", "2026-12-20", "", 12.5, ""])
+        mail(pays, "5", "2026-12-21", "Hai pagato 12,50 € a Echo Libri")
+        add(("Echo Libri", "2026-12-21", "", 12.5))
+        assert len(rows()) == 1 and "UID 5" in rows()[0]
+        # un mittente che imita PayPal non conta, e due fatture non si uniscono mai
+        rules, pays, add = make(["Echo Libri", "2026-12-20", "", 12.5, ""])
+        mail(pays, "5", "2026-12-21", "Hai pagato 12,50 € a Echo Libri", "PayPal <a@paypal.it.example.com>")
+        add(("Echo Libri", "2026-12-21", "", 12.5))
+        assert len(rows()) == 2
+        # senza la colonna delle note: niente riga, e lo dice
+        rules, pays, add = make(["Echo", "2026-12-20", "", 12.5], titles=head[:4])
+        assert "no notes column" in add(("PayPal", "2026-12-21", "Echo", 12.5)) and len(rows()) == 1
+        # in chat l'utente può volerla lo stesso; in un'attività insistere non serve
+        for task, n in ((False, 2), (True, 1)):
+            rules, pays, add = make(["Echo", "2026-12-20", "", 12.5, ""], task=task)
+            add(("PayPal", "2026-12-21", "Echo", 12.5))
+            add(("PayPal", "2026-12-21", "Echo", 12.5))
+            assert len(rows()) == n, rows()
+        # foglio scritto per intero: le righe che c'erano non si toccano
+        old = ["PayPal", "2026-12-01", "Echo", 5, ""], ["Echo", "2026-12-01", "", 5, ""]
+        rules, pays, add = make(*old, keep_rows=False)
+        add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [
+            head, *old, ["PayPal", "2026-12-22", "Delta", 33.3, ""], ["Delta", "2026-12-20", "", 33.3, ""],
+            ["Totale", "", "", 43.3, ""]]}])
+        assert len(rows()) == 4 and "PayPal, 2026-12-22" in next(r for r in rows() if r.startswith("Delta"))
+        # con le formule le righe non si tolgono: spostarle cambierebbe i conti
+        add(name="write_spreadsheet", sheets=[{"name": "A", "rows": [
+            head, ["PayPal", "2026-12-24", "Golf", 8, ""], ["Golf", "2026-12-23", "", 8, ""],
+            ["Totale", "", "", "=SUM(D2:D3)", ""]]}])
+        assert len(rows()) == 3 and "forse stesso acquisto" in rows()[0], rows()
+        # il registro: la ricevuta è trattata anche senza una riga sua
+        led = task_mails.Ledger("abcdef012346", 1.0, "aggiungi una riga nel foglio")
+        led.payments = pays
+        pays.record([("INBOX", "77")], "doc/spese.xlsx")
+        assert led._outcome(("INBOX", "77"), {}, False)[0] == task_mails.DONE
+        assert led._outcome(("INBOX", "78"), {}, False)[0] == ""
 
 
 def test_attachment_name_with_slashes():

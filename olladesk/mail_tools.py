@@ -807,6 +807,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         for r in results:
             if box.ledger is not None:
                 box.ledger.listed(folder, r, box.validity)
+            if box.payments is not None:
+                box.payments.mail(folder, r)
             box.saw(folder, r["uid"], "\n".join(str(r.get(k) or "") for k in (
                 "date", "from", "subject", "snippet")))
             known.update(_addresses(r.get("from", "")))
@@ -1007,6 +1009,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         known.update(_addresses(m["from"], m["to"], m["cc"], m["reply_to"]))
         job.add_text(m["folder"], str(m["uid"]), m["text"])
         box.saw(m["folder"], m["uid"], "\n".join((m["date"], m["from"], m["subject"], m["text"])))
+        if box.payments is not None:
+            box.payments.mail(m["folder"], m)
         out = format_message(m)
         if confirm is not None and m.get("unread"):
             # Inkling 2 Mini, alla richiesta «leggimi la mail…», non lo faceva
@@ -1080,6 +1084,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
             raise ToolError(str(e)) from None
         job.add_text(m["folder"], m["uid"], m["text"])
         box.saw(m["folder"], m["uid"], "\n".join((m["date"], m["from"], m["subject"], m["text"])))
+        if box.payments is not None:
+            box.payments.mail(m["folder"], m)
         who = parseaddr(m["from"])
         return {**m, "data": data, "name": " ".join((
             m["date"][:10].replace("?", ""), (who[0] or who[1])[:40], m["subject"][:80])).strip() + ".pdf"}
@@ -1090,6 +1096,8 @@ def make_tools(account: Account, read_log: list[str] | None = None,
         log.append(a["text"])
         job.add_text(a["folder"], str(a["uid"]), a["text"] or "")
         box.saw(a["folder"], a["uid"], a["text"] or "")
+        if box.payments is not None:
+            box.payments.text(a["folder"], a["uid"], a["text"] or "")
         head = (f"Attachment: {a['name']} ({a['size'] // 1024 + 1} KB) · message uid {a['uid']} "
                 f"in {a['folder']}")
         if a["note"]:

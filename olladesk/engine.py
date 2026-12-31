@@ -36,7 +36,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import (calendar_account, calendar_tools, command_tools, config, context, file_tools,
-               mail_account, mail_jobs, mail_tools, secrets_store, servers, task_mails,
+               mail_account, mail_jobs, mail_tools, payments, secrets_store, servers, task_mails,
                task_writes, tools, web_search,
                write_tools)
 from .i18n import _
@@ -709,10 +709,16 @@ class ChatEngine(QObject):
                 def sheet_written(label: str, text: str) -> str:
                     ledger.sheet(label, text)
                     return box.sheet_written(label, text)
+            if box is not None and (rules is None or rules.payments):
+                box.payments = payments.Payments()
+                box.payments.job = box.job
+                if ledger is not None:
+                    ledger.payments = box.payments
             writers = write_tools.make_write_tools(
                 shared, self._gate.ask, self._journal, full=level == "full",
                 attachments=box.fetch_file if box is not None else None,
-                sheet_written=sheet_written, task=rules)
+                sheet_written=sheet_written, task=rules,
+                payments=box.payments if box is not None else None)
             for i, t in enumerate(writers):
                 if t.name == "save_mail_attachment":
                     writers[i] = dataclasses.replace(t, run=box.save_in_job(t.run))

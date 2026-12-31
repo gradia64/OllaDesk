@@ -275,6 +275,7 @@ class MailJob:
         self.over = False
         self.number = 0                          # gruppi già dati al modello
         self._idle = 0
+        self.paid: set[tuple[str, str]] = set()  # pagamenti di una fattura che c'è: non altre spese
         self.sheets: dict[str, Sheet] = {}       # fogli scritti in questa risposta
 
     @property
@@ -602,7 +603,8 @@ class MailJob:
         for i in list(self.items.values()):
             amount = i["data"].get("amount")
             asked = i["extract"] or not i["save_to"]
-            if not asked or i["state"] != DONE or "amount" in i["check"]:
+            if not asked or i["state"] != DONE or "amount" in i["check"] \
+                    or (i["folder"], i["uid"]) in self.paid:
                 continue
             mine: dict[str, int] = {}        # una mail con due fatture conta una volta
             for part in each_amount(amount):
@@ -645,7 +647,7 @@ class MailJob:
         lasciato fuori una ricevuta senza dirlo (prova del 2026-12-30)."""
         sheets = list(self.sheets.values())
         return [i for i in list(self.items.values())
-                if sheets and i["state"] == DONE
+                if sheets and i["state"] == DONE and (i["folder"], i["uid"]) not in self.paid
                 # senza importo, o a zero come certe condizioni di contratto, non è da registrare
                 and any(money(p)[0] for p in each_amount(i["data"].get("amount") or ""))
                 and "amount" not in i["check"] and not any(s.has(i) for s in sheets)]

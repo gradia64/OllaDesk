@@ -1,0 +1,255 @@
+"""Pagamenti PayPal e fatture nello stesso foglio (F8).
+
+Lo stesso acquisto arriva due volte: la fattura del negozio e la ricevuta di
+PayPal. Se vanno tutte e due nel foglio la spesa si conta doppia. Le regole
+sono dell'utente (roadmap 0.11 e 0.12) e le applica il codice, non il modello:
+
+- il pagamento di una fattura che c'è va nelle sue note, non in un'altra riga;
+- importo uguale al centesimo e stessa data bastano, anche se il nome è
+  diverso; fino a WINDOW giorni serve anche riconoscere il fornitore;
+- le rate non sono altre spese; i rimborsi restano righe loro; una valuta
+  estera non si confronta con gli euro;
+- un caso dubbio resta nel foglio, segnato: mai tolto in silenzio.
+
+Quale riga è un pagamento lo dice il fornitore («PayPal») oppure la mail da
+cui vengono importo e data. Senza la fattura la riga del pagamento resta, e
+quando la fattura arriva la completa.
+"""
+from __future__ import annotations
+
+import datetime
+import re
+from dataclasses import dataclass, field
+from email.utils import parseaddr
+
+from . import mail_jobs
+from .i18n import _, language
+from .task_checks import _Doc
+
+WINDOW = 7                  # giorni tra pagamento e fattura (casi veri: da 0 a 4)
+RATES_WINDOW = 100          # le rate arrivano anche mesi dopo
+NAME = re.compile(r"\bpaypal\b", re.I)
+_SENDER = re.compile(r"@(?:[\w-]+\.)*paypal\.[a-z]{2,3}(?:\.[a-z]{2})?", re.I)
+_RATES = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:comode\s+)?(?:rate|installments?|instalments?|payments|raten|"
+                    r"plazos|cuotas|fois|[ée]ch[ée]ances|mensualit[ée]s)\b", re.I)
+# parole che non dicono chi è il fornitore
+_COMMON = frozenset("""paypal gmbh sarl shop store online italia italy europe europa group gruppo
+societa società servizi service services company limited with della delle degli para para from
+pagamento fattura ricevuta ordine invoice order payment""".split())
+
+
+@dataclass(eq=False)
+class Line:
+    """Una riga del foglio, come serve al confronto."""
+
+    who: str                                  # la prima colonna
+    text: str                                 # tutta la riga
+    amounts: set[int] = field(default_factory=set)      # centesimi, con il segno
+    days: set[datetime.date] = field(default_factory=set)
+    note: str = ""
+    source: object = None                     # la riga di chi chiama
+
+
+@dataclass
+class Receipt:
+    """Una mail vista in questa risposta."""
+
+    where: tuple[str, str]
+    subject: str
+    paypal: bool
+    doc: _Doc
+
+
+@dataclass
+class Verdict:
+    """`kind`: "paid" (va nelle note di `line`), "same" (c'è già), "doubt" e
+    "price" (riga aggiunta e segnata), "" (riga come le altre)."""
+
+    kind: str
+    line: Line | None = None
+    note: str = ""
+    where: tuple[str, str] | None = None
+
+
+def money(cents: int, currency: str = "") -> str:
+    text = f"{abs(cents) / 100:.2f}"
+    return (text if language() == "en" else text.replace(".", ",")) + " " + (currency or "€")
+
+
+def _currency(cents: set[int], text: str) -> str:
+    """La valuta estera di quell'importo nel testo; "" se sono euro o non si sa."""
+    found = {mail_jobs._currency(m["c1"] or m["c2"] or "") for m in mail_jobs._AMOUNT.finditer(text)
+             if mail_jobs.cents(m["n"]) in cents} - {mail_jobs._currency("")}
+    return "" if not found or "EUR" in found else sorted(found)[0]
+
+
+def _row_currency(cents: set[int], text: str) -> str:
+    """Lo stesso per una riga, dove la valuta può stare in una colonna sua."""
+    if found := _currency(cents, text):
+        return found
+    return next((c for c, _names in mail_jobs._CURRENCIES
+                 if c != "EUR" and re.search(rf"\b{c}\b", text, re.I)), "")
+
+
+def _distance(a: Line, b: Line) -> int | None:
+    return min((abs((x - y).days) for x in a.days for y in b.days), default=None)
+
+
+class Payments:
+    def __init__(self):
+        self._mails: dict[tuple[str, str], Receipt] = {}
+        # ricevute sistemate: mail → foglio (le legge il registro delle attività)
+        self.settled: dict[tuple[str, str], str] = {}
+        self.job = None                      # mail_jobs.MailJob della risposta
+
+    def record(self, wheres: list[tuple[str, str]], label: str) -> None:
+        """Il foglio è scritto: queste ricevute non aspettano più una riga."""
+        for where in wheres:
+            self.settled[where] = label
+            if self.job is not None:
+                self.job.paid.add(where)
+
+    # -- per `sheet_edit`, che non può importare questo modulo
+
+    @staticmethod
+    def line(who: str, cells, amounts, days: set, note: str = "", source: object = None) -> Line:
+        return Line(who, " | ".join(str(x) for x in cells if str(x).strip()),
+                    {round(v * 100) for v in amounts if v}, set(days), note, source)
+
+    @staticmethod
+    def names_itself(p: Line) -> bool:
+        return bool(NAME.search(p.who))
+
+    @staticmethod
+    def doubt_note(v: Verdict, row: str) -> str:
+        text = (_("importo diverso, stesso fornitore e data di: {row}") if v.kind == "price"
+                else _("forse stesso acquisto di: {row}")).format(row=row[:80])
+        return "; ".join(x for x in (_("da controllare") + ", " + text, v.note) if x)
+
+    # -- che cosa ha visto il modello
+
+    def mail(self, folder: str, r: dict) -> None:
+        where = folder, str(r["uid"])
+        got = self._mails.get(where)
+        if got is None:
+            got = self._mails[where] = Receipt(
+                where, str(r.get("subject") or ""),
+                bool(_SENDER.fullmatch("@" + parseaddr(str(r.get("from") or ""))[1].rpartition("@")[2])),
+                _Doc(""))
+        got.doc.add("\n".join(str(r.get(k) or "") for k in ("date", "subject", "snippet", "text")))
+
+    def text(self, folder: str, uid: object, text: str) -> None:
+        if (got := self._mails.get((folder, str(uid)))) is not None:
+            got.doc.add(text)
+
+    # -- confronto
+
+    def receipt(self, p: Line) -> Receipt | None | bool:
+        """La ricevuta PayPal da cui viene la riga; True se è un pagamento ma la
+        mail non si è vista, None se non è un pagamento."""
+        cents = {abs(c) for c in p.amounts}
+        hits = [m for m in self._mails.values() if cents and cents <= set(m.doc.amounts())
+                and (not p.days or m.doc.has_date(p.days))]
+        ours = [m for m in hits if m.paypal]
+        if NAME.search(p.who):
+            named = [m for m in ours if self._named(Line(m.subject, ""), p.text)]
+            return (named or ours or [True])[0]
+        return ours[0] if ours and len(ours) == len(hits) else None
+
+    @staticmethod
+    def _named(line: Line, text: str) -> bool:
+        """Il fornitore di `line` si riconosce in `text`, o hanno lo stesso
+        numero d'ordine («Codice ordine» del negozio nella ricevuta)."""
+        low = text.casefold()
+        words = set(re.findall(r"[^\W_]+", low))
+        names = {w for w in re.findall(r"[^\W\d_]{4,}", line.who.casefold())} - _COMMON
+        if any(w in words or (len(w) >= 6 and w in low) for w in names):
+            return True
+        return bool({w for w in re.findall(r"\d{6,}", line.text)} & {w for w in words if w.isdigit()})
+
+    def settle(self, p: Line, lines: list[Line]) -> Verdict | None:
+        """Che cosa fare della riga nuova `p`; None se non è un pagamento."""
+        got = self.receipt(p)
+        if got is None or not p.amounts:
+            return None
+        mail = got if isinstance(got, Receipt) else None
+        where = mail.where if mail else None
+        text = p.text + ("\n" + mail.doc.text if mail else "")
+        if min(p.amounts) < 0 or mail_jobs._REFUND.search(p.text) or (
+                mail and mail_jobs._REFUND.search(mail.subject)):
+            return Verdict("", note="" if mail_jobs._REFUND.search(p.text) else _("rimborso"), where=where)
+        cents = set(p.amounts)
+        foreign = _row_currency(cents, p.text) or _currency(cents, text)
+        extra = foreign if foreign and foreign.casefold() not in p.text.casefold() else ""
+        # una rata: il totale del piano sta nella stessa mail
+        total, plan = 0, _RATES.search(mail.doc.text) if mail else None
+        if plan and (n := int(plan[1])) > 1:
+            total = next((t for t in mail.doc.amounts() for c in cents
+                          if t != c and abs(t - n * c) <= n), 0)
+        wanted = {total} if total else cents
+        shops = [x for x in lines if not NAME.search(x.who)]
+        if mail:
+            for x in lines:
+                if NAME.search(x.note) and x.amounts & (cents | wanted) and re.search(rf"\bUID {mail.where[1]}\b", x.note):
+                    return Verdict("same", x, where=where)
+        near = {id(x): d for x in lines if (d := _distance(p, x)) is not None}
+        pool = [x for x in shops if x.amounts & wanted
+                and near.get(id(x), 999) <= (RATES_WINDOW if total else WINDOW)
+                and _row_currency(wanted, x.text) == foreign]
+        named = [x for x in pool if self._named(x, text)]
+        free = [x for x in pool if not NAME.search(x.note)]
+        best = sorted((x for x in free if x in named), key=lambda x: near[id(x)])
+        note = ", ".join(x for x in ("PayPal", min(p.days).isoformat() if len(p.days) == 1 else "",
+                                     money(total or max(cents), foreign),
+                                     f"UID {mail.where[1]}" if mail else "") if x)
+        if best and (len(best) == 1 or near[id(best[0])] < near[id(best[1])]):
+            return Verdict("paid", best[0], note, where)
+        if len(free) == 1 and near[id(free[0])] == 0 and not total:
+            return Verdict("paid", free[0], note, where)
+        # l'autorizzazione dopo la ricevuta, o un'altra rata. Con un'altra data può
+        # essere un secondo acquisto uguale: resta un dubbio
+        done = [x for x in named if x not in free and (
+            total or near[id(x)] == 0 or p.days & set(mail_jobs.dates_in(x.note)))]
+        if done and not free:
+            return Verdict("same", done[0], where=where)
+        if total:
+            same = [x for x in lines if NAME.search(x.who) and x.amounts & wanted]
+            if same:
+                return Verdict("same", same[0], where=where)
+            extra = "; ".join(x for x in (extra, _("rata, il totale è {amount}").format(
+                amount=money(total, foreign))) if x)
+        if free or pool:
+            x = min(free or pool, key=lambda x: near[id(x)])
+            return Verdict("doubt", x, extra, where)
+        other = [x for x in shops if near.get(id(x)) == 0 and x.amounts and min(x.amounts) > 0
+                 and not NAME.search(x.note) and self._named(x, text)]
+        return Verdict("price", other[0], extra, where) if other else Verdict("", note=extra, where=where)
+
+    def late(self, invoice: Line, lines: list[Line]) -> Verdict | None:
+        """La fattura arriva dopo il suo pagamento: la riga «PayPal» da completare."""
+        if self.receipt(invoice) is not None or not invoice.amounts or min(invoice.amounts) < 0:
+            return None
+        if any(not NAME.search(x.who) and x.amounts & invoice.amounts and x.days & invoice.days
+               for x in lines):
+            return None                      # la fattura c'è già
+        foreign = _row_currency(invoice.amounts, invoice.text)
+
+        def fits(x: Line) -> bool:
+            # la nota di una rata dice il totale del piano
+            whole = {n for n, _p in mail_jobs.amounts_in(x.note)} & invoice.amounts
+            d = _distance(invoice, x)
+            return (d is not None and d <= (WINDOW if x.amounts & invoice.amounts else RATES_WINDOW)
+                    and bool(whole or x.amounts & invoice.amounts)
+                    and _row_currency(x.amounts, x.text) == foreign)
+        pool = [x for x in lines if NAME.search(x.who) and x.amounts and min(x.amounts) > 0
+                and not mail_jobs._REFUND.search(x.text) and fits(x)]
+        named = [x for x in pool if self._named(invoice, x.text)]
+        exact = [x for x in pool if _distance(invoice, x) == 0]
+        pick = named if len(named) == 1 else exact if len(exact) == 1 and len(pool) == 1 else []
+        if pick:
+            x = pick[0]
+            return Verdict("paid", x, ", ".join((
+                "PayPal", *(d.isoformat() for d in sorted(x.days)[:1]),
+                money(max(x.amounts), foreign))))
+        return Verdict("doubt", pool[0]) if pool else None
+

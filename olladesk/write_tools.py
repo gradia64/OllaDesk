@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, context, document, office, sheet_edit, spreadsheet
+from . import config, context, document, office, sheet_edit, spreadsheet, task_writes
 from .file_tools import Shared, _Files, _label_path
 from .i18n import _, language
 from .tools import Tool, ToolError
@@ -901,7 +901,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                      trash: Callable[[Path], Path | None] | None = None,
                      attachments: Callable[[dict], dict] | None = None,
                      sheet_written: Callable[[str, str], str] | None = None,
-                     task=None) -> list[Tool]:
+                     task=None, payments=None) -> list[Tool]:
     """I tool di scrittura sulle voci condivise; nessuno se non c'è nulla.
 
     `approve` decide ogni modifica (None = approvate tutte: solo prototipo e
@@ -914,7 +914,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
     restituisce ciò che il modello deve ancora sapere. `task`
     (`task_writes.TaskWrites`) sono le regole di un'attività programmata: copia
     di ogni file prima di cambiarlo, niente righe perse, righe doppie decise
-    dall'utente e non dal modello che insiste.
+    dall'utente e non dal modello che insiste. `payments` (`payments.Payments`)
+    mette i pagamenti PayPal nelle note della loro fattura.
     """
     if not shared:
         return []
@@ -1134,6 +1135,28 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 + "; ".join(rows) + ". Do not write them again: list them in the answer as to be "
                 "checked by the user.")
 
+    def tell_payments(r: sheet_edit.Result | None, label: str) -> str:
+        """Annota i pagamenti PayPal sistemati; il testo per il modello."""
+        if r is None or payments is None:
+            return ""
+        payments.record(r.settled, label)
+        done, out = [*r.paid, *r.same], ""
+        if task is not None:
+            task.paid += [x for x in done if x not in task.paid]
+            task.pay_doubts += [x for x in r.pay_doubts if x not in task.pay_doubts]
+        if done:
+            out += (" These PayPal payments belong to an invoice that is in the sheet, so they are NOT "
+                    "separate rows"
+                    + (" and are written in the notes of the invoice" if r.noted else
+                       " (the sheet has no notes column to write them in)")
+                    + ": " + "; ".join(done) + ". They are done: do not add them again, list them in "
+                    "the answer.")
+        if r.pay_doubts:
+            out += (" These PayPal payments were added but may belong to an invoice that is in the "
+                    "sheet: " + "; ".join(r.pay_doubts) + ". Do not decide: list them in the answer as "
+                    "to be checked by the user.")
+        return out
+
     def write_spreadsheet(args: dict) -> str:
         raw = args.get("path")
         s, rel, real = targets.resolve(raw)
@@ -1151,10 +1174,13 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 except ValueError:
                     pass
             sheets = spreadsheet.normalize(raw_sheets)
-            unsure = []
+            unsure, settled = [], None
+            if payments is not None and args.get("header") is not False:
+                settled = sheet_edit.settle_sheets(
+                    sheets, task_writes.known_rows(existing_binary(real, label), ext), payments)
             if task is not None and task.rows is not None and args.get("header") is not False:
                 unsure = sheet_edit.check_sheets(
-                    sheets, task.known_rows(existing_binary(real, label), ext),
+                    sheets, task_writes.known_rows(existing_binary(real, label), ext),
                     lambda rows: task.verify(label, rows), noted())
             data = spreadsheet.build(ext, sheets, args.get("header") is not False)
         except spreadsheet.SheetError as e:
@@ -1170,7 +1196,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         note = apply_data(s, raw, real, label, old, data,
                           "replace" if old is not None else "create",
                           _diff(label, before, view), backup=True)
-        note += tell_unsure(unsure)
+        note += tell_unsure(unsure) + tell_payments(settled, label)
         rows = sum(len(sh["rows"]) for sh in sheets)
         verb = "Replaced" if old is not None else "Created"
         return (f"{verb} {label} ({len(sheets)} sheet{'s' if len(sheets) != 1 else ''}, "
@@ -1263,7 +1289,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                                 folder_test(real) if s.is_dir else None,
                                 add_doubles=task is not None and task.add_doubles,
                                 verify=(lambda rows: task.verify(label, rows)) if task else None,
-                                note_unsure=noted())
+                                note_unsure=noted(), payments=payments)
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
         if r.data:
@@ -1289,7 +1315,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 task.doubles += [d for d in rows if d not in task.doubles]
         if not r.data:
             tell_doubles()
-            doubles += tell_unsure(r.unsure)
+            doubles += tell_unsure(r.unsure) + tell_payments(r, label)
             told.update(r.double_keys)
             return f"{label} was not changed.{doubles}{after_sheet(real, label)}"
         lines = (r.preview + backup_line()).splitlines()
@@ -1299,7 +1325,7 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         note = apply_data(s, raw, real, label, old, r.data, "edit", "\n".join(lines) + "\n",
                           backup=True, rows_kept=True)
         tell_doubles()
-        doubles += tell_unsure(r.unsure)
+        doubles += tell_unsure(r.unsure) + tell_payments(r, label)
         told.update(r.double_keys)
         formulas = (" The formulas were not extended to new rows: tell the user to check them."
                     if r.formulas and r.added else "")
@@ -1778,7 +1804,10 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
              "only the new rows and the corrections, with the column names of the header row: "
              "never copy the rows that do not change. OllaDesk puts each new row next to the "
              "others of the same supplier (first column) and reports rows already present. "
-             "Give all the rows in one call. The user approves the change.",
+             "Give all the rows in one call. The user approves the change."
+             + (" Add a PayPal payment as a row too, with PayPal as the supplier and who was paid in "
+                "the description: OllaDesk looks for its invoice in the sheet and, if it is there, "
+                "writes the payment in its notes instead." if payments is not None else ""),
              edit_spreadsheet,
              {"type": "object", "required": ["path"], "properties": {
                  "path": {"type": "string",

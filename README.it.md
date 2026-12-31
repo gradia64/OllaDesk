@@ -108,7 +108,7 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   Legge soltanto, se non le permetti di scrivere nelle cartelle scelte: allora crea e cambia file
   senza chiedere, fa una copia di ogni file prima di cambiarlo, si ferma se sparirebbero delle righe
   ed elenca nella chat ciò che ha scritto. Nei fogli cerca importi e date delle righe nuove
-  nelle mail e nei file letti: se non ci sono lascia la cella vuota e segnala la riga. Le mail con gli
+  nelle mail e nei file letti: se non ci sono lascia la cella vuota e segnala la riga. Un pagamento PayPal la cui fattura è nel foglio va nelle note di quella riga e non diventa un'altra spesa; i casi dubbi restano, segnati da controllare. Le mail con gli
   allegati salvati e la riga nel foglio non tornano nelle esecuzioni dopo, finché non scegli di
   ricominciare da capo. Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione
   riuscita) le date le calcola OllaDesk, e le ricerche nella posta non ne escono. Le risposte si raccolgono nella sua chat. OllaDesk deve essere

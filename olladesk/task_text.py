@@ -131,6 +131,12 @@ def _writes(result: dict) -> list[str]:
     if result.get("unsure"):
         lines.append(_("Righe da controllare, con importi o date non trovati nei testi letti: "
                        "{n}.").format(n=result["unsure"]))
+    if result.get("paid"):
+        lines.append(_("Pagamenti PayPal di una fattura del foglio, non contati come altre spese: "
+                       "{n}.").format(n=result["paid"]))
+    if result.get("pay_doubts"):
+        lines.append(_("Pagamenti PayPal da controllare, aggiunti con una nota: {n}.").format(
+            n=result["pay_doubts"]))
     if result.get("doubles"):
         text = (_("Righe probabilmente doppie, aggiunte con una nota: {n}.")
                 if result.get("doubles_added") else

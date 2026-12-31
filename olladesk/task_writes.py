@@ -94,12 +94,27 @@ def _text_of(data: bytes, ext: str) -> str | None:
     return None if note or len(text) >= MAX_CHECKED_CHARS else text
 
 
+def known_rows(old: bytes | None, ext: str):
+    """Dice se importi e date stanno in una riga che il foglio aveva già."""
+    text = _text_of(old, ext) if old is not None else None
+    have = mail_jobs.Sheet(text).rows if text else []
+
+    def known(amounts: list, dates: list) -> bool:
+        return any(all(round(abs(v) * 100) in cents for v in amounts)
+                   and all(d & when for d in dates) for _u, cents, when, _l in have)
+    return known
+
+
 class TaskWrites:
     """Ha la forma di `write_tools.ApprovalGate`, ma non chiede mai niente."""
 
-    def __init__(self, keep_rows: bool = True, doubles: str = "report", unsure: str = "blank"):
+    def __init__(self, keep_rows: bool = True, doubles: str = "report", unsure: str = "blank",
+                 payments: bool = True):
         self.keep_rows = keep_rows
         self.add_doubles = doubles == "add"
+        self.payments = payments                     # pagamenti PayPal nelle note della fattura
+        self.paid: list[str] = []                    # quelli segnati, o già a posto
+        self.pay_doubts: list[str] = []              # quelli aggiunti e da controllare
         self._closed = False
         self._lock = threading.Lock()
         # tipo → percorsi, nell'ordine in cui sono avvenuti
@@ -170,16 +185,6 @@ class TaskWrites:
             raise ToolError(error)
         return bad
 
-    def known_rows(self, old: bytes | None, ext: str):
-        """Dice se importi e date stanno in una riga che il foglio aveva già."""
-        text = _text_of(old, ext) if old is not None else None
-        have = mail_jobs.Sheet(text).rows if text else []
-
-        def known(amounts: list, dates: list) -> bool:
-            return any(all(round(abs(v) * 100) in cents for v in amounts)
-                       and all(d & when for d in dates) for _u, cents, when, _l in have)
-        return known
-
     def lost(self, label: str, n: int, example: str = "") -> ToolError:
         some = f" (for example: {example[:120]})" if example else ""
         self._held("rows", label)
@@ -218,6 +223,10 @@ class TaskWrites:
                 out["doubles_added"] = self.add_doubles
             if self.unsure:
                 out["unsure"] = len(self.unsure)
+            if self.paid:
+                out["paid"] = len(self.paid)
+            if self.pay_doubts:
+                out["pay_doubts"] = len(self.pay_doubts)
             return out
 
     def labels(self) -> list[str]:
@@ -261,6 +270,14 @@ class TaskWrites:
                 lines += ["  " + d for d in self.doubles[:MAX_NAMES]]
                 if len(self.doubles) > MAX_NAMES:
                     lines.append("  " + _("e altri {n}").format(n=len(self.doubles) - MAX_NAMES))
+            for rows, head in ((self.paid, _("Pagamenti PayPal di una fattura del foglio, non contati "
+                                             "come altre spese:")),
+                               (self.pay_doubts, _("Pagamenti PayPal da controllare, aggiunti con una "
+                                                   "nota:"))):
+                if rows:
+                    lines += [head, *("  " + d for d in rows[:MAX_NAMES])]
+                    if len(rows) > MAX_NAMES:
+                        lines.append("  " + _("e altri {n}").format(n=len(rows) - MAX_NAMES))
             lines += self.extra
         return "ℹ " + _("Scritto da OllaDesk, non dal modello.") + "\n" + "\n".join(lines) \
             if lines else ""

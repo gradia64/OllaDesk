@@ -47,6 +47,8 @@ _AMOUNT_WORDS = ("importo", "totale", "prezzo", "amount", "total", "price", "mon
                  "betrag", "summe", "preis", "importe", "precio")
 _DUE_WORDS = ("scad", "due", "échéance", "echeance", "fällig", "faellig", "venc")
 _FOLDER_WORDS = ("cartella", "folder", "directory", "dossier", "ordner", "verzeichnis", "carpeta")
+_WHO_WORDS = frozenset("""fornitore venditore negozio esercente beneficiario supplier vendor seller merchant
+payee lieferant händler verkäufer fournisseur vendeur marchand proveedor vendedor comercio""".split())
 _NOTE_WORDS = {"nota", "note", "notes", "commento", "commenti", "comment", "comments", "remarque",
                "remarques", "commentaire", "anmerkung", "anmerkungen", "bemerkung", "bemerkungen",
                "notiz", "notizen", "notas", "comentario", "comentarios", "observaciones"}
@@ -390,6 +392,11 @@ class Result:
     missing: list[str] = field(default_factory=list)      # cartelle scritte che non esistono
     twins: list[str] = field(default_factory=list)        # doppioni aggiunti con `add_doubles`
     unsure: list[str] = field(default_factory=list)       # celle che `verify` non ha trovato
+    paid: list[str] = field(default_factory=list)         # pagamenti segnati sulla fattura
+    same: list[str] = field(default_factory=list)         # pagamenti che c'erano già
+    pay_doubts: list[str] = field(default_factory=list)   # aggiunti e segnati: da controllare
+    settled: list[tuple] = field(default_factory=list)    # le loro mail (payments.Receipt.where)
+    noted: bool = True                                    # c'è la colonna delle note
 
 
 class _Book:
@@ -491,7 +498,8 @@ def _entries(value, what: str, limit: int) -> list[dict]:
 
 def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozenset(),
          is_folder: Callable[[str], bool] | None = None, add_doubles: bool = False,
-         verify: Callable[[list[dict]], list[set]] | None = None, note_unsure: bool = False) -> Result:
+         verify: Callable[[list[dict]], list[set]] | None = None, note_unsure: bool = False,
+         payments=None) -> Result:
     """Il file con le righe di `add` ({colonna: valore}) e le correzioni di
     `change` ({"where": {colonna: valore}, "set": {colonna: valore}}).
     `known`: doppioni già segnalati, che ora si aggiungono. `is_folder` dice se
@@ -499,7 +507,8 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     `add_doubles` i probabili doppioni si aggiungono subito, segnati nella
     colonna delle note se c'è. `verify` riceve le righe nuove e corrette e
     dice quali importi e date non tornano: restano vuoti (o com'erano), con
-    `note_unsure` si scrivono e si segnano."""
+    `note_unsure` si scrivono e si segnano. `payments` (payments.Payments)
+    riconosce i pagamenti PayPal di una fattura: vanno nelle sue note."""
     add, change = _entries(add, "add", MAX_ADD), _entries(change, "change", MAX_CHANGE)
     if not add and not change:
         raise SheetError("nothing to do: give the rows to add in add, or the corrections in "
@@ -531,6 +540,9 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
         out.changed += 1
     new = []
     added = [t.new_row(a, n) for n, a in enumerate(add, 1)]
+    out.noted = _note_column(t.titles) is not None
+    if payments is not None:
+        added = _settle(t, added, payments, known, name, out, lines)
     wrong: dict[int, set] = {}
     if verify is not None:
         # un probabile doppione segue la sua strada: qui non si controlla
@@ -596,6 +608,114 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
     out.data = book.with_sheet(part, xml, formulas)
     out.preview = "\n".join([f"[{name}]  " + _("righe: {before} → {after}").format(
         before=out.rows_before, after=out.rows_after), *lines]) + "\n"
+    return out
+
+
+def _settle(t: _Table, added: list[_Row], payments, known: set[tuple], name: str, out: Result,
+            lines: list[str]) -> list[_Row]:
+    """Toglie dalle righe nuove i pagamenti di una fattura che c'è, e li scrive
+    nelle sue note; restituisce le altre, le fatture per prime."""
+    keep = []
+    t.make_line = payments.line
+    have = [(r, t.line(r)) for r in t.rows()]
+    new = [(r, t.line(r)) for r in added]
+
+    def rank(x) -> int:
+        return 0 if payments.receipt(x[1]) is None else 2 if payments.names_itself(x[1]) else 1
+    for row, line in sorted(new, key=rank):
+        key = (name, tuple(sorted((c, str(v)) for c, v in row.new.items())))
+        if key in known:                 # l'utente la vuole lo stesso
+            keep.append(row)
+            continue
+        others = [x for _r, x in have]
+        again = t.double(row) is not None or any(x.amounts & line.amounts and x.days & line.days
+                                                 for x in others)
+        pays = payments.settle(line, others)
+        late = payments.late(line, others) if pays is None else None
+        v = pays or late
+        old = next((r for r, x in have if v is not None and x is v.line), None)
+        if late is not None and late.kind == "paid" and t.complete(old, row, late.note):
+            out.changed += 1
+            out.paid.append(f"{late.note}  →  {t.summary(old)}")
+            have = [(r, t.line(r)) for r in t.rows()]
+            continue
+        if pays is not None and pays.kind in ("paid", "same"):
+            shown = t.summary(row)
+            if pays.kind == "paid":
+                out.paid.append(f"{shown}  →  {t.summary(old)}")
+                before = old.text(_note_column(t.titles)) if out.noted else ""
+                if t.mark(old, pays.note):
+                    # la fattura può essere una riga nuova: si vede già aggiunta
+                    out.changed += old.num > 0
+                    lines.append("✓ " + _("pagamento segnato nelle note di: {row}").format(
+                        row=t.summary(old)[:120]) + f"\n- {before or '—'}\n+ {old.text(_note_column(t.titles))}")
+            else:
+                out.same.append(f"{shown}  →  {t.summary(old)}")
+            out.double_keys.append(key)
+            if pays.where:
+                out.settled.append(pays.where)
+            have = [(r, t.line(r) if r is old else x) for r, x in have]
+            continue
+        if v is not None and v.kind and old is not None and not again:
+            t.mark(row, payments.doubt_note(v, t.summary(old)))
+            out.pay_doubts.append(f"{t.summary(row)}  ≈  {t.summary(old)}")
+        elif pays is not None and pays.note:
+            t.mark(row, pays.note)
+        keep.append(row)
+        if not again:                    # un doppione non può ricevere un pagamento
+            have.append((row, t.line(row)))
+    return keep
+
+
+def settle_sheets(sheets: list[dict], known: Callable[[list, list], bool], payments) -> Result:
+    """Come `_settle`, per i fogli scritti per intero (con l'intestazione): si
+    cambiano sul posto. Le righe che c'erano già non si toccano."""
+    out = Result(b"", "", "")
+    for sh in sheets:
+        titles = [str(x) for x in sh["rows"][0]] if sh["rows"] else []
+        col = _note_column(dict(enumerate(titles)))
+        who = _who_column(dict(enumerate(titles)))
+        out.noted = out.noted and col is not None
+        # togliere una riga sposterebbe le celle nominate dalle formule
+        fixed = any(isinstance(x, str) and x.startswith("=") for r in sh["rows"] for x in r)
+
+        def line(row):
+            cells = list(enumerate(zip(titles, row, strict=False)))
+            money = {c: v for c, (h, x) in cells if amount_title(h) and (v := number(x)) is not None}
+            days = {d for c, (h, x) in cells if not due_title(h) and c not in money for d in _days(x)}
+            note = str(row[col]) if col is not None and col < len(row) else ""
+            return payments.line(str(row[who]) if who < len(row) else "", row, money.values(), days, note, row)
+
+        def mark(row, text):
+            if col is not None:
+                row += [""] * (col + 1 - len(row))
+                row[col] = "; ".join(x for x in (str(row[col]), text) if x)
+
+        def show(row):
+            return " | ".join(str(x) for x in row if x != "")[:200]
+        rows = [(r, line(r)) for r in sh["rows"][1:]]
+        rows = [(r, x) for r, x in rows if x.amounts and x.days]
+        gone = []
+        for row, x in rows:
+            if payments.receipt(x) is None or known([c / 100 for c in x.amounts], [x.days]):
+                continue
+            v = payments.settle(x, [line(r) for r, _y in rows if r is not row and not any(r is g for g in gone)])
+            if v is None or not v.line:
+                if v is not None and v.note:
+                    mark(row, v.note)
+                continue
+            old = v.line.source
+            if v.kind in ("paid", "same") and not fixed:
+                (out.paid if v.kind == "paid" else out.same).append(f"{show(row)}  →  {show(old)}")
+                if v.kind == "paid":
+                    mark(old, v.note)
+                gone.append(row)
+                if v.where:
+                    out.settled.append(v.where)
+            else:
+                out.pay_doubts.append(f"{show(row)}  ≈  {show(old)}")
+                mark(row, payments.doubt_note(v, show(old)))
+        sh["rows"] = [r for r in sh["rows"] if not any(r is g for g in gone)]
     return out
 
 
@@ -675,6 +795,12 @@ def check_sheets(sheets: list[dict], known: Callable[[list, list], bool],
 def _note_column(titles: dict[int, str]) -> int | None:
     return next((c for c, title in titles.items()
                  if set(re.findall(r"\w+", title.casefold())) & _NOTE_WORDS), None)
+
+
+def _who_column(titles: dict[int, str]) -> int:
+    """La colonna del fornitore; se nessuna si chiama così, la prima."""
+    return next((c for c, title in titles.items()
+                 if set(re.findall(r"\w+", title.casefold())) & _WHO_WORDS), min(titles, default=0))
 
 
 class _Table:
@@ -873,12 +999,45 @@ class _Table:
                 return r
         return None
 
-    def mark(self, row: _Row, text: str) -> None:
+    def mark(self, row: _Row, text: str) -> bool:
         """Scrive `text` nella colonna delle note, dopo ciò che c'è già."""
         col = _note_column(self.titles)
+        if col is None or ((cell := row.cells.get(col)) is not None and cell.formula):
+            return False
+        old = " ".join(row.text(col).split())
+        row.new[col] = f"{old}; {text}" if old else text
+        return True
+
+    def line(self, row: _Row):
+        """La riga per `payments`."""
+        f = self.facts(row)
+        note = _note_column(self.titles)
+        return self.make_line(row.text(_who_column(self.titles)), [row.text(c) for c in self.titles],
+                             [v for _t, v in f["amounts"].values()],
+                             {d for _t, x in f["dates"].values() for d in x},
+                             row.text(note) if note is not None else "")
+
+    def complete(self, row: _Row, new: _Row, note: str) -> bool:
+        """La fattura `new` al posto della riga del suo pagamento: i valori della
+        fattura, più ciò che nella riga c'era e lei non ha. Va tra le righe
+        corrette, che `verify` controlla."""
+        col = _note_column(self.titles)
+        if any((x := row.cells.get(c)) is not None and x.formula for c in {*new.new, col}):
+            return False
+        head, was, shown = self.summary(row), {}, {}
+        values = {c: v for c, v in new.new.items() if c != col}
         if col is not None:
-            old = " ".join(row.text(col).split())
-            row.new[col] = f"{old}; {text}" if old else text
+            values[col] = "; ".join(x for x in (row.text(col), str(new.new.get(col, "")), note) if x)
+        for c, v in values.items():
+            old = " ".join(row.text(c).split())
+            before = row.new.get(c)
+            row.new[c] = v
+            if row.text(c) == old:
+                continue
+            was[c] = before
+            shown[c] = [f"- {self.titles[c]}: {old or '—'}", f"+ {self.titles[c]}: {row.text(c)}"]
+        self.touched.append((row, was, head, shown))
+        return True
 
     def insert(self, row: _Row) -> None:
         rows = self.rows()

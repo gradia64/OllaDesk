@@ -100,6 +100,7 @@ class Ledger:
         self.wants_files = bool(_FILES.search(prompt))
         self.box = ""                       # indirizzo della casella
         self.roots: dict[str, Path] = {}    # cartelle condivise: nome → percorso
+        self.payments = None                # payments.Payments della risposta
         self.job = None                     # mail_jobs.MailJob della risposta
         self.hidden: set[str] = set()       # già trattate, incontrate in questa esecuzione
         self._mails = _load(task_id)
@@ -195,6 +196,10 @@ class Ledger:
         doc = self._docs.get(where)
         # di un foglio scritto vale com'è adesso, non com'era quando si è letto
         rows = {**self._read, **{label: s.rows for label, s in self._sheets.items()}}
+        # il pagamento di una fattura che c'è non ha una riga sua
+        settled = self.payments.settled.get(where) if self.payments is not None else None
+        if settled is not None:
+            return [settled]
         return [] if doc is None else [
             label for label, found in rows.items()
             if any(doc.has_date(days) and any(doc.has_amount(c / 100) for c in cents)
