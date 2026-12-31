@@ -78,6 +78,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # "username"}; la password è nel portachiavi per utente e server
     "calendar_accounts": [],
     "calendar_default": "",
+    # avviso delle attività su Telegram (telegram.py, 0.12): chat a cui
+    # scrive il bot; il token è nel portachiavi, mai qui
+    "telegram_chat": "",
 }
 
 

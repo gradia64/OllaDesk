@@ -96,6 +96,14 @@ def load_mail_password(address: str) -> str:
     return _load_password(_name("mail", address))
 
 
+def save_telegram_token(token: str) -> bool:
+    return _save_password("telegram:bot", token)
+
+
+def load_telegram_token() -> str:
+    return _load_password("telegram:bot")
+
+
 def save_calendar_password(key: str, password: str) -> bool:
     """`key`: vedi `calendar_account.password_key`."""
     return _save_password(_name("calendar", key), password)

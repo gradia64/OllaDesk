@@ -31,7 +31,7 @@ XDG_CONFIG_HOME="$TMP/config-check" APPIMAGE="$APPIMAGE_FILE" APPDIR="$APPDIR_X"
 
 echo "== test offline con il Python dell'AppImage"
 cd "$ROOT"
-for t in unit_test.py engine_test.py task_runner_test.py companion_test.py companion_send_test.py \
+for t in unit_test.py engine_test.py task_runner_test.py task_report_test.py companion_test.py companion_send_test.py \
          sync_test.py companion_models_test.py offline_app_update.py \
          repro_qthread_crash.py; do
     XDG_CONFIG_HOME="$TMP/config-$t" "$PY" -s "tests/$t" > "$TMP/$t.log" 2>&1 || {

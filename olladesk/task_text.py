@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import datetime
 
+from . import telegram
 from .i18n import N_, _
 
 MAX_NOTIFICATION = 300
+NOT_STARTED = ("offline", "model", "tools", "mail", "calendar", "paths", "save")
 
 WEEKDAYS = (N_("lunedì"), N_("martedì"), N_("mercoledì"), N_("giovedì"), N_("venerdì"),
             N_("sabato"), N_("domenica"))
@@ -56,7 +58,7 @@ def outcome(result: dict) -> str:
     }.get(result.get("outcome"), "")
 
 
-def _reason(result: dict) -> str:
+def reason(result: dict) -> str:
     return {
         "offline": _("Il server dei modelli non risponde."),
         "model": _("Il modello scelto non c'è su questo server, o non è adatto alla chat. "
@@ -77,19 +79,19 @@ def details(result: dict, now: float) -> str:
     if not result.get("outcome"):
         return _("Mai eseguita.")
     return "\n".join([_("Ultima esecuzione: {when}").format(
-        when=moment(result.get("started") or 0, now)) + ", " + _how(result), *_more(result, now)])
+        when=moment(result.get("started") or 0, now)) + ", " + outcome_line(result), *_more(result, now)])
 
 
 def notification(result: dict, now: float) -> str:
     """Corpo della notifica: com'è andata, mai la risposta del modello, che si
     leggerebbe anche a schermo bloccato."""
-    text = "\n".join([_how(result), *_more(result, now)])
+    text = "\n".join([outcome_line(result), *_more(result, now)])
     # alcuni desktop leggono il corpo come HTML: nomi di file ed errori no
     text = text.replace("<", "‹").replace(">", "›")
     return text if len(text) <= MAX_NOTIFICATION else text[:MAX_NOTIFICATION - 1].rstrip() + "…"
 
 
-def _how(result: dict) -> str:
+def outcome_line(result: dict) -> str:
     started, ended = result.get("started") or 0, result.get("ended") or 0
     head = outcome(result)
     if result["outcome"] in ("done", "failed", "stopped") and ended - started >= 1:
@@ -104,7 +106,7 @@ def _more(result: dict, now: float) -> list[str]:
     if result["outcome"] == "interrupted":
         lines.append(_("OllaDesk si è chiusa prima della fine: non si ripete da sola."))
     if result["outcome"] == "failed":
-        lines.append(_reason(result) or result.get("error") or _("Errore non riconosciuto."))
+        lines.append(reason(result) or result.get("error") or _("Errore non riconosciuto."))
         if result.get("retry"):
             lines.append(_("Nuovo tentativo: {when}.").format(when=moment(result["retry"], now)))
     if result.get("missing"):
@@ -117,4 +119,8 @@ def _more(result: dict, now: float) -> list[str]:
                        "chat.").format(n=result["errors"]))
     if result.get("notice") and result.get("reason") != "empty":
         lines.append(result["notice"])
+    if result.get("telegram") == "sent":
+        lines.append(_("Avviso mandato su Telegram."))
+    elif result.get("telegram"):
+        lines.append(_("Avviso su Telegram non mandato.") + " " + telegram.explain(result["telegram"]))
     return lines

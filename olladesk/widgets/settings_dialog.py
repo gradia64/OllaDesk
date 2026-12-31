@@ -45,6 +45,7 @@ from .model_params import ModelParamsTab
 from .ollama_update import OllamaUpdateBox
 from .server_settings import ServerSettings
 from .steppers import IntStepper
+from .telegram_settings import TelegramSettings
 
 
 class SettingsDialog(QDialog):
@@ -104,6 +105,7 @@ class SettingsDialog(QDialog):
             ("globe", _("Ricerca web"), self._build_web_page(settings)),
             ("mail", _("Posta"), self._build_mail_page(settings)),
             ("calendar", _("Calendario"), self._build_calendar_page(settings)),
+            ("send", _("Telegram"), self._build_telegram_page(settings)),
             ("sliders-horizontal", _("Parametri modelli"), self._titled(_("Parametri modelli"), self.params_tab)),
             ("circle-arrow-up", _("Aggiornamenti"), self._build_updates_page(settings)),
             ("circle-question-mark", _("Aiuto"), self._build_help_page()),
@@ -467,6 +469,15 @@ class SettingsDialog(QDialog):
             lambda: self.calendar.set_ollama_host(self.servers.host()))
         self.calendar.set_ollama_host(self.servers.host())
         lay.addWidget(self.calendar)
+        lay.addStretch(1)
+        return page
+
+    def _build_telegram_page(self, s: dict) -> QWidget:
+        page, lay = self._page(_("Telegram"), _(
+            "Un'attività programmata può avvisarti su Telegram quando finisce, se lo scegli "
+            "nella sua finestra. OllaDesk manda soltanto: non legge messaggi e non riceve comandi."))
+        self.telegram = TelegramSettings(s, lay.parentWidget())
+        lay.addWidget(self.telegram)
         lay.addStretch(1)
         return page
 
@@ -886,6 +897,7 @@ class SettingsDialog(QDialog):
             "system_prompt": self.sys_prompt.toPlainText().strip(),
             **self._mail_settings(),
             **self.calendar.settings(),
+            **self.telegram.settings(),
         }
 
     def _file_api_key(self) -> str:
@@ -942,6 +954,11 @@ class SettingsDialog(QDialog):
                 _("Non è stato possibile salvare la password del calendario nel portachiavi: "
                   "il calendario resta spento finché non la salvi."),
             )
+        if not self.telegram.save_token():
+            QMessageBox.warning(
+                self, _("Portachiavi non disponibile"),
+                _("Non è stato possibile aggiornare il token di Telegram nel portachiavi."),
+            )
         settings = self.collect_settings()
         if not config.save_settings(settings):
             QMessageBox.warning(
@@ -960,7 +977,7 @@ class SettingsDialog(QDialog):
     def done(self, r: int) -> None:
         # il dialogo viene distrutto dal chiamante: nessun worker deve restarvi
         # legato (un QThread distrutto in esecuzione fa abortire il processo)
-        shutdown_workers([*self.ollama_update.workers(), self._app_check_worker])
+        shutdown_workers([*self.ollama_update.workers(), *self.telegram.workers(), self._app_check_worker])
         super().done(r)
 
     # chiusura gestita: parametri non salvati o aggiornamento in corso

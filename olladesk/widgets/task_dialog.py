@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import calendar_account, mail_account, schedule, task_text
+from .. import calendar_account, mail_account, schedule, task_text, telegram
 from ..i18n import _
 from .access_fields import PathPicker, fill_mailboxes, fill_models, select_data
 
@@ -43,12 +43,14 @@ BUTTON_MARGIN = 34      # bordo e spazio ai lati del testo, come da theme.py
 class TaskDialog(QDialog):
     """`task`: quella da modificare, o i soli campi di partenza di una nuova.
     `tools_ok(modello)`: usa gli strumenti? None se non si sa. `host`: il
-    server in uso, per dire se i testi letti escono dal PC."""
+    server in uso, per dire se i testi letti escono dal PC. `telegram_ok`: il
+    bot è impostato."""
 
     def __init__(self, task: dict, models: list[str], mail_accounts: list[dict], calendar: bool,
-                 tools_ok=lambda _m: None, host: str = "", parent: QWidget | None = None):
+                 tools_ok=lambda _m: None, host: str = "", telegram_ok: bool = False,
+                 parent: QWidget | None = None):
         super().__init__(parent)
-        self._tools_ok, self._host = tools_ok, host
+        self._tools_ok, self._host, self._telegram_ok = tools_ok, host, telegram_ok
         self.setWindowTitle(_("Modifica attività") if task.get("id") else _("Nuova attività"))
         outer = QVBoxLayout(self)
         outer.setSpacing(10)
@@ -98,6 +100,12 @@ class TaskDialog(QDialog):
         self.notify.setChecked(task.get("notify", True))
         self.notify.setToolTip(_("Dice solo com'è andata, non che cosa ha risposto il modello."))
         form.addRow("", self.notify)
+        self.telegram = QCheckBox(_("Avvisami su Telegram"), self)
+        self.telegram.setChecked(task.get("telegram", False))
+        self.telegram.setEnabled(self._telegram_ok or self.telegram.isChecked())
+        self.telegram.setToolTip(_("Un breve resoconto scritto dal modello. Il bot si imposta in "
+                                   "Impostazioni → Telegram."))
+        form.addRow("", self.telegram)
 
         self.model_combo = QComboBox(self)
         fill_models(self.model_combo, _("— scegli il modello —"), models, task.get("model", ""))
@@ -138,7 +146,7 @@ class TaskDialog(QDialog):
         for signal in (self.name.textChanged, self.prompt.textChanged, self.picker.changed,
                        self.model_combo.currentIndexChanged, self.mail_combo.currentIndexChanged,
                        self.calendar_check.toggled, self.web_check.toggled,
-                       self.queries_check.toggled):
+                       self.queries_check.toggled, self.telegram.toggled):
             signal.connect(self._sync)
         self._sync()
         body.ensurePolished()
@@ -259,6 +267,9 @@ class TaskDialog(QDialog):
             if private and not self.queries_check.isChecked():
                 notes.append(_("Senza il controllo, in una ricerca può finire un pezzo dei testi "
                                "letti."))
+        if self.telegram.isChecked():
+            notes.append(telegram.privacy_note() if self._telegram_ok else
+                         _("Telegram non è impostato: l'attività parte, ma l'avviso no."))
         self.hint.setText("\n".join(n if n.startswith("⚠") else "⚠ " + n for n in notes))
         self.hint.setVisible(bool(notes))
         self.save_btn.setEnabled(bool(
@@ -270,7 +281,8 @@ class TaskDialog(QDialog):
         return {
             "name": self.name.text(), "prompt": self.prompt.toPlainText(), "when": self.when(),
             "model": self.model_combo.currentData(), "think": self.think.isChecked(),
-            "catch_up": self.catch_up.isChecked(), "notify": self.notify.isChecked(), "paths": self.picker.paths(),
+            "catch_up": self.catch_up.isChecked(), "notify": self.notify.isChecked(),
+            "telegram": self.telegram.isChecked(), "paths": self.picker.paths(),
             "mail": mailbox is not None, "mail_account": mailbox or "",
             "calendar": self.calendar_check.isChecked(), "web": self.web_check.isChecked(),
             "check_queries": self.queries_check.isChecked(),

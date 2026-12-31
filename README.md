@@ -102,7 +102,10 @@ License: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   folders, mailbox, calendar and web search chosen for it. It can only read, and the answers
   are collected in its own chat. OllaDesk must be open, even just in the tray; a missed run
   is made up for only once. At the end a notification says how it went, without the model's
-  answer, and clicking it opens the chat. If the model or the mailbox is missing it does not start, and the
+  answer, and clicking it opens the chat. If you choose so, a Telegram bot of yours also
+  sends a short report written by the model: amounts, e-mail addresses, IBANs, long numbers, links
+  and file names are covered before sending, names of people and companies are not, and OllaDesk
+  receives nothing from Telegram. If the model or the mailbox is missing it does not start, and the
   list says why.
 - **Attachments as context** (📎 in the input): text and code files (inlined
   in the message), PDFs (requires the optional `pypdf` package), Word, Excel
@@ -666,6 +669,7 @@ every run.
 python3 tests/offline_app_update.py   # OllaDesk update check with fake GitHub (no network)
 python3 tests/engine_test.py          # chat engine with fake Ollama (no network)
 python3 tests/task_runner_test.py     # scheduled tasks with a fake Ollama (no network)
+python3 tests/task_report_test.py     # task report with a fake Telegram (no network)
 python3 tests/companion_test.py       # web companion: server, pairing, reading (no network)
 python3 tests/companion_send_test.py  # web companion: sending and SSE streaming (no network)
 python3 tests/sync_test.py            # phone-PC live synchronization (no network)
@@ -721,8 +725,11 @@ olladesk/
   document.py               documents (.pdf, .docx, .odt) from Markdown for write_document
   export.py                 export a chat to .md, .pdf, .docx or .odt
   schedule.py               scheduled task times: next run, missed runs, file
+  desktop_notify.py         desktop notifications, with the click
+  task_report.py            Telegram report of the tasks
   task_runner.py            runs the scheduled tasks, read-only
   task_text.py              schedule, next run and result in words
+  telegram.py               sending to Telegram and what is covered first
   spreadsheet.py            spreadsheets (.xlsx, .ods) for write_spreadsheet, standard library only
   sheet_edit.py             added rows and corrected cells in an .xlsx (edit_spreadsheet)
   workers.py                registry of active and stopping QThread workers
@@ -756,6 +763,7 @@ tests/repro_qthread_crash.py regression: dialogs destroyed with blocked workers
 tests/offline_app_update.py OllaDesk update check (fake GitHub)
 tests/engine_test.py        chat engine (fake Ollama)
 tests/task_runner_test.py   scheduled tasks (fake Ollama)
+tests/task_report_test.py   Telegram report (fake Telegram)
 tests/companion_test.py     web companion (server, pairing, reading)
 tests/companion_send_test.py web companion (sending, SSE streaming, stop)
 tests/sync_test.py          phone-PC live synchronization

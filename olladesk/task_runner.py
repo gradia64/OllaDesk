@@ -21,6 +21,7 @@ mostra.
     missing   cartelle e file scelti che non ci sono più
     blocked   ricerche web fermate perché ripetevano testi letti
     errors    altre chiamate agli strumenti non riuscite
+    telegram  avviso su Telegram: "sent" o un codice di telegram.explain
     notice    avviso di OllaDesk sulla risposta, come il contesto pieno
 """
 
@@ -317,6 +318,12 @@ class TaskRunner(QObject):
                 result["retry"] = self._queue[t["id"]]["not_before"]
         self._replace({**t, "result": result})
         self.finished.emit(t["id"], result)
+
+    def note_report(self, task_id: str, result: dict, code: str) -> None:
+        """Com'è andato l'avviso su Telegram, se intanto non è ripartita."""
+        t = self.task(task_id)
+        if t is not None and t["result"] == result:
+            self._replace({**t, "result": {**result, "telegram": code}})
 
     def _replace(self, new: dict) -> None:
         """Esito nuovo: in memoria vale anche se il disco non lo accetta."""

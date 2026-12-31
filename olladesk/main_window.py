@@ -31,10 +31,12 @@ from PySide6.QtWidgets import (
 )
 
 from . import (__version__, app_update, calendar_account, companion, config, desktop_notify,
-               export, icons, mail_account, mail_jobs, servers, task_text, theme, tools, updater, web_search)
+               export, icons, mail_account, mail_jobs, servers, task_text, telegram, theme, tools,
+               updater, web_search)
 from .i18n import _
 from .engine import ChatEngine, chat_mail_account, chat_tools_level, failure_hint, gpu_note
 from .ollama_client import GpuCheckWorker, GpuFreeWorker, shutdown_workers
+from .task_report import TaskReporter
 from .task_runner import TaskRunner
 from .widgets.chat_area import ChatArea
 from .widgets.model_manager import ModelManagerDialog
@@ -133,6 +135,7 @@ class MainWindow(QMainWindow):
         self._tasks_dlg: TasksDialog | None = None
         self.task_runner = TaskRunner(self.engine, self)
         self.task_runner.finished.connect(self._on_task_finished)
+        self._reporter = TaskReporter(self.task_runner, self._workers, self)
         self.task_runner.start()
         self._notified: dict[str, str] = {}    # attività notificate → chat, fino al clic
         self._notifier = desktop_notify.DesktopNotifier(
@@ -680,7 +683,7 @@ class MainWindow(QMainWindow):
             task or {"model": self.current_model() or e.server()["model"] or ""},
             e.chat_model_names(), mail_account.entries(self.settings), e.calendar_available(),
             tools_ok=lambda m: None if e.model_caps(m) is None else e.tools_supported(m),
-            host=e.host, parent=self._tasks_dlg)
+            host=e.host, telegram_ok=telegram.configured(self.settings), parent=self._tasks_dlg)
         fields = dlg.fields() if dlg.exec() == QDialog.DialogCode.Accepted else None
         dlg.deleteLater()
         return fields
@@ -763,6 +766,10 @@ class MainWindow(QMainWindow):
         msgs = chat["messages"]
         for i, m in enumerate(msgs):
             is_answer = m["role"] == "assistant"
+            if is_answer and isinstance(m.get("notice"), str) and not any(
+                    m.get(k) for k in ("content", "thinking", "tool_rounds", "mail_job")):
+                self.chat_area.add_system_note(m["notice"])     # solo una nota: niente bolla vuota
+                continue
             sources = web_search.answer_sources(msgs, i) if is_answer else None
             calls = tools.calls_view(m.get("tool_rounds")) if is_answer else None
             self.chat_area.add_message(
@@ -1726,6 +1733,7 @@ class MainWindow(QMainWindow):
             self.tray.hide()   # via l'icona subito: niente residui nel pannello
         self._companion.stop()
         self.task_runner.stop()
+        self._reporter.stop()
         self._notifier.close()
         # ferma e attende (con limite) TUTTI i worker: un QThread distrutto
         # mentre è in esecuzione fa abortire il processo. Gli "zombie" bloccati

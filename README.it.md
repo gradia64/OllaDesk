@@ -107,8 +107,10 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   ore, con il modello, le cartelle, la casella, il calendario e la ricerca web scelti per lei. Può
   soltanto leggere, e le risposte si raccolgono nella sua chat. OllaDesk deve essere
   aperta, anche solo nella tray; un orario saltato si recupera una volta sola. Alla fine una
-  notifica dice com'è andata, senza la risposta del modello, e il clic apre la chat. Se manca il
-  modello o la casella non parte e l'elenco dice perché.
+  notifica dice com'è andata, senza la risposta del modello, e il clic apre la chat. Se lo
+  scegli, un tuo bot Telegram manda anche un breve resoconto scritto dal modello: importi, indirizzi
+  email, IBAN, numeri lunghi, link e nomi di file si coprono prima dell'invio, i nomi di persone e
+  aziende no, e OllaDesk da Telegram non riceve niente. Se manca il modello o la casella non parte e l'elenco dice perché.
 - **Allegati come contesto** (📎 nell'input): file di testo e codice (inlinati
   nel messaggio), PDF (richiede il pacchetto opzionale `pypdf`), documenti
   Word, Excel e OpenDocument (`.docx`, `.doc`, `.xlsx`, `.xls`, `.odt`, `.ods`:
@@ -690,6 +692,7 @@ cartella temporanea nuova a ogni esecuzione.
 python3 tests/offline_app_update.py   # controllo aggiornamenti con finto GitHub (senza rete)
 python3 tests/engine_test.py          # motore di chat con finto Ollama (senza rete)
 python3 tests/task_runner_test.py     # attività programmate con finto Ollama (senza rete)
+python3 tests/task_report_test.py     # avviso delle attività con finto Telegram (senza rete)
 python3 tests/companion_test.py       # companion web: server, abbinamento, lettura (senza rete)
 python3 tests/companion_send_test.py  # companion web: invio e streaming SSE (senza rete)
 python3 tests/sync_test.py            # sincronizzazione telefono-PC dal vivo (senza rete)
@@ -745,8 +748,11 @@ olladesk/
   document.py               documenti (.pdf, .docx, .odt) dal Markdown per write_document
   export.py                 esportare una chat in .md, .pdf, .docx o .odt
   schedule.py               orari delle attività programmate: prossima esecuzione, orari saltati, file
+  desktop_notify.py         notifiche del desktop, con il clic
+  task_report.py            avviso delle attività su Telegram: resoconto e testata
   task_runner.py            esecuzione delle attività programmate, in sola lettura
   task_text.py              orari, prossima esecuzione ed esito in parole
+  telegram.py               invio a Telegram e dati coperti prima
   spreadsheet.py            fogli di calcolo (.xlsx, .ods) per write_spreadsheet, solo libreria standard
   sheet_edit.py             righe aggiunte e celle corrette in un .xlsx (edit_spreadsheet)
   workers.py                registro dei worker QThread attivi e in arresto
@@ -780,6 +786,7 @@ tests/repro_qthread_crash.py regressione: dialoghi distrutti con worker bloccati
 tests/offline_app_update.py controllo aggiornamenti di OllaDesk (finto GitHub)
 tests/engine_test.py        motore di chat (finto Ollama)
 tests/task_runner_test.py   attività programmate (finto Ollama)
+tests/task_report_test.py   avviso su Telegram (finto Telegram)
 tests/companion_test.py     companion web (server, abbinamento, lettura)
 tests/companion_send_test.py companion web (invio, streaming SSE, stop)
 tests/sync_test.py          sincronizzazione telefono-PC dal vivo

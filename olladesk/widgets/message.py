@@ -787,8 +787,9 @@ class SystemNoteWidget(QFrame):
     def __init__(self, text: str, parent=None, action: tuple | None = None):
         """`action`: (testo, funzione) di un pulsante; premuto, la nota si chiude."""
         super().__init__(parent)
-        # con un pulsante è una proposta, non un errore: niente rosso
-        self.setProperty("bubble", "error" if action is None else "note")
+        # con un pulsante è una proposta, con ℹ un'informazione: niente rosso
+        error = action is None and not text.startswith("ℹ")
+        self.setProperty("bubble", "error" if error else "note")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 8, 10, 8)
@@ -796,7 +797,7 @@ class SystemNoteWidget(QFrame):
         self.label = QLabel(text, self)
         # i testi delle note contengono nomi di file: mai interpretati come HTML
         self.label.setTextFormat(Qt.TextFormat.PlainText)
-        self.label.setProperty("error", action is None)
+        self.label.setProperty("error", error)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.label, 1)

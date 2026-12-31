@@ -356,6 +356,10 @@ function setJob(target, job) {
 
 function renderMessage(m) {
   const box = el("div", "msg " + m.role);
+  if (m.notice && !m.text && !m.thinking_html && !m.tools && !m.job) {
+    box.append(el("div", "note", m.notice));   // solo una nota di OllaDesk
+    return box;
+  }
   const chips = [];
   if (m.web) chips.push(tr("🌐 Ricerca web"));
   for (const a of m.attachments || []) chips.push("📎 " + a);

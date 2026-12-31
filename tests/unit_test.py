@@ -3325,19 +3325,19 @@ def test_settings_dialog_pages():
         dlg = SettingsDialog(s, lambda: [], "dark", "0.40.2")
         try:
             assert [dlg.nav.item(i).text() for i in range(dlg.nav.count())] == [
-                "Generale", "Aspetto", "Ricerca web", "Posta", "Calendario", "Parametri modelli",
-                "Aggiornamenti", "Aiuto", "Info"]
-            assert dlg.pages.count() == 9 and dlg.pages.currentIndex() == 0
+                "Generale", "Aspetto", "Ricerca web", "Posta", "Calendario", "Telegram",
+                "Parametri modelli", "Aggiornamenti", "Aiuto", "Info"]
+            assert dlg.pages.count() == 10 and dlg.pages.currentIndex() == 0
             dlg.show_page(dlg.help_page)
-            assert dlg.nav.currentRow() == 7
-            dlg.show_page(dlg.info_page)
             assert dlg.nav.currentRow() == 8
+            dlg.show_page(dlg.info_page)
+            assert dlg.nav.currentRow() == 9
             got = dlg.collect_settings()
             assert {k: got[k] for k in s if k in got and got[k] != s[k]} == {}
             dlg.show_page(dlg.params_tab)
-            assert dlg.nav.currentRow() == 5 and dlg.pages.currentIndex() == 5
+            assert dlg.nav.currentRow() == 6 and dlg.pages.currentIndex() == 6
             dlg.show_page(dlg.ollama_update.check_btn)          # anche da un figlio della pagina
-            assert dlg.pages.currentIndex() == 6
+            assert dlg.pages.currentIndex() == 7
             dlg.nav.setCurrentRow(1)
             assert dlg.pages.currentIndex() == 1
             combo = dlg.web_provider_combo
@@ -10878,7 +10878,7 @@ def test_task_dialog():
     with tempfile.TemporaryDirectory() as tmp:
         full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
-                    web=True, check_queries=False, notify=False)
+                    web=True, check_queries=False, notify=False, telegram=True)
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -11161,6 +11161,60 @@ def test_desktop_notifier():
     assert failed == [("c", "Tre", False)] and n._conn is None
     assert n.show("d", "Quattro", "ok", "Apri") and len(conns) == 2      # riaperto
     n.close()
+
+
+def test_settings_telegram_page():
+    """P5b: il token va solo nel portachiavi, e la prova usa i dati scritti."""
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import secrets_store, telegram
+    from olladesk.widgets import telegram_settings
+    from olladesk.widgets.task_dialog import TaskDialog
+    _app = QApplication.instance() or QApplication([])
+    names = ("available", "load_telegram_token", "save_telegram_token")
+    old, worker = {n: getattr(secrets_store, n) for n in names}, telegram.SendWorker
+    store, sent = {"t": ""}, []
+
+    class Worker(worker):
+        def start(self):
+            sent.append(self._args)
+            self.done.emit("chat" if self._args[1] == "7" else "")
+    try:
+        secrets_store.available = lambda: True
+        secrets_store.load_telegram_token = lambda: store["t"]
+        secrets_store.save_telegram_token = lambda v: store.update(t=v) is None
+        telegram.SendWorker = Worker
+        w = telegram_settings.TelegramSettings({})
+        assert not w.remove_btn.isEnabled()
+        w.send_test()
+        assert "Scrivi il token" in w.status.text() and not sent
+        w.token_edit.setText(" 12345:abc ")
+        w.chat_edit.setText("7")
+        w.send_test()
+        assert sent == [("12345:abc", "7", sent[0][2])] and "Avvia" in w.status.text()
+        w.chat_edit.setText("8")
+        assert not w.status.text()
+        w.send_test()
+        assert w.status.text().startswith("✓") and store["t"] == ""
+        assert w.save_token() and store["t"] == "12345:abc"
+        assert w.settings() == {"telegram_chat": "8"} and "12345" not in str(w.settings())
+        assert telegram.configured({"telegram_chat": "8"}) and not telegram.configured({})
+        w = telegram_settings.TelegramSettings({"telegram_chat": "8"})
+        assert w.save_token() and store["t"] == "12345:abc"        # vuoto: resta quello
+        w.remove_btn.click()
+        assert w.save_token() and store["t"] == ""
+        # nella finestra dell'attività: spenta finché il bot non c'è, con l'avviso
+        d = TaskDialog({}, ["a"], [], False)
+        assert not d.telegram.isEnabled() and not d.fields()["telegram"]
+        d = TaskDialog({}, ["a"], [], False, telegram_ok=True)
+        d.telegram.setChecked(True)
+        assert d.fields()["telegram"] and "end-to-end" in d.hint.text()
+        d = TaskDialog({"telegram": True}, ["a"], [], False)
+        assert d.telegram.isEnabled() and "non è impostato" in d.hint.text()
+    finally:
+        telegram.SendWorker = worker
+        for n, f in old.items():
+            setattr(secrets_store, n, f)
 
 if __name__ == "__main__":
     sys.exit(main())

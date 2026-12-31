@@ -933,6 +933,17 @@ class ChatEngine(QObject):
         self.chats_changed.emit()
         return done
 
+    def add_note(self, chat_id: str, text: str) -> bool:
+        """Nota per l'utente in fondo alla chat, salvata e mai mandata al
+        modello (`_only_note`). Da chiamare a motore fermo."""
+        chat = self.chat(chat_id)
+        if chat is None:
+            return False
+        chat["messages"].append({"role": "assistant", "content": "", "ts": config.now(),
+                                 "notice": text})
+        self.notice.emit(chat_id, text)
+        return self._persist(chat)
+
     def rename_chat(self, chat_id: str, title: str) -> None:
         cached = self._cache.get(chat_id)
         if cached is not None:

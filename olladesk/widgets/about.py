@@ -166,6 +166,9 @@ HELP_SECTIONS = (
         "conversazione normale.\n"
         "• Quando finisce arriva una notifica con l'esito; il clic "
         "apre la chat. Non riporta la risposta del modello.\n"
+        "• «Avvisami su Telegram» manda anche un breve resoconto scritto dal modello, con il bot che "
+        "imposti in Impostazioni → Telegram. Importi, email, IBAN e percorsi si coprono; i nomi di "
+        "persone e aziende no. Il testo mandato resta nella chat.\n"
         "• Se manca qualcosa, come il modello o la casella, non parte e l'elenco dice perché. Se "
         "Ollama non risponde riprova dopo 10 minuti.\n"
         "• «Esegui ora» la prova subito, anche se è sospesa.")),
