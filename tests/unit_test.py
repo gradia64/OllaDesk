@@ -12724,7 +12724,6 @@ def test_task_values_review():
     import datetime
     import zipfile
 
-    import pytest
 
     from olladesk import file_tools, office, sheet_edit, spreadsheet, task_checks, task_text, tools, write_tools
     from olladesk.task_writes import TaskWrites
@@ -12732,8 +12731,12 @@ def test_task_values_review():
     assert [n(x) for x in ("1.234,567 €", "1,234.567", "1.284", "1.234.567", "1'234.50", "0,125", "-1.234,5")] == \
         [1234.567, 1234.567, 1284, 1234567, 1234.5, 0.125, -1234.5]
     book = spreadsheet.build(".xlsx", [{"name": "A", "rows": [["V", "Importo"], ["x", 25]]}])
-    with pytest.raises(sheet_edit.SheetError, match="two ways"):
+    try:       # la CI non ha pytest: niente pytest.raises
         sheet_edit.edit(book, [{"V": "y", "Importo": "1.284 €"}], [])
+    except sheet_edit.SheetError as e:
+        assert "two ways" in str(e)
+    else:
+        raise AssertionError("importo ambiguo accettato")
     assert sheet_edit.edit(book, [{"V": "y", "Importo": "1.284,00 €"}], []).added == 1
 
     def row(v, day):
