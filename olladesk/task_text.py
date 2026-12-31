@@ -71,7 +71,8 @@ def reason(result: dict) -> str:
         "offline": _("Il server dei modelli non risponde."),
         "model": _("Il modello scelto non c'è su questo server, o non è adatto alla chat. "
                    "OllaDesk non ne usa un altro al suo posto."),
-        "tools": _("Il modello scelto non usa gli strumenti: non può leggere posta e calendario."),
+        "tools": _("Il modello scelto non usa gli strumenti: non può leggere posta e calendario "
+                   "né scrivere file."),
         "mail": _("La casella scelta non è disponibile: controlla l'account e la password in "
                   "Impostazioni → Posta."),
         "calendar": _("Il calendario non è disponibile: controlla l'account e la password in "
@@ -109,6 +110,28 @@ def outcome_line(result: dict) -> str:
     return head + ("" if head.endswith("…") else ".")
 
 
+def _writes(result: dict) -> list[str]:
+    """Che cosa ha scritto e che cosa no, senza nomi: quelli stanno nella chat."""
+    lines, wrote, held = [], result.get("wrote") or {}, result.get("held") or {}
+    parts = [text.format(n=wrote[k]) for k, text in (
+        ("created", _("file creati: {n}")), ("changed", _("file cambiati: {n}")),
+        ("attachments", _("allegati salvati: {n}")), ("folders", _("cartelle create: {n}")),
+        ("copies", _("copie fatte prima: {n}"))) if wrote.get(k)]
+    if parts:
+        lines.append(_("Scritto: {what}.").format(what=", ".join(parts)))
+    lines += [text.format(n=held[k]) for k, text in (
+        ("rows", _("File non cambiati perché sarebbero sparite delle righe: {n}.")),
+        ("unread", _("File non cambiati perché il contenuto non si può confrontare: {n}.")),
+        ("open", _("File non cambiati perché aperti in LibreOffice: {n}.")),
+        ("denied", _("Azioni non permesse in questa attività: {n}."))) if held.get(k)]
+    if result.get("doubles"):
+        text = (_("Righe probabilmente doppie, aggiunte con una nota: {n}.")
+                if result.get("doubles_added") else
+                _("Righe probabilmente doppie, non aggiunte: {n}."))
+        lines.append(text.format(n=result["doubles"]))
+    return lines
+
+
 def _more(result: dict, now: float) -> list[str]:
     lines = []
     if result["outcome"] == "interrupted":
@@ -119,6 +142,7 @@ def _more(result: dict, now: float) -> list[str]:
             lines.append(_("Nuovo tentativo: {when}.").format(when=moment(result["retry"], now)))
     if result.get("period"):
         lines.append(_("Periodo: {dates}.").format(dates=period_text(result["period"])))
+    lines += _writes(result)
     if result.get("missing"):
         lines.append(_("Non trovati: {names}.").format(names=", ".join(result["missing"])))
     if result.get("blocked"):

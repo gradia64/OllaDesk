@@ -34,7 +34,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import config, context, document, office, sheet_edit, spreadsheet
@@ -77,6 +77,11 @@ WRITE_NOTE = (
 # completa il motore: COMMAND_NOTE (command_tools) se c'è una cartella
 # condivisa, altrimenti NO_COMMANDS_NOTE
 NO_COMMANDS_NOTE = "You cannot run commands."
+# in un'attività programmata nessuno conferma
+_APPROVED = ("The user sees and approves every change: if a change is rejected, do not try the "
+             "same change again. ")
+TASK_WRITE_NOTE = WRITE_NOTE.replace(_APPROVED, "").replace("shared in this conversation",
+                                                            "of this task")
 FULL_NOTE = (
     "You can create and change text files in the folders and files shared in this "
     "conversation with write_file, edit_file and make_dir, move or rename files and "
@@ -895,7 +900,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                      journal: WriteJournal | None = None, *, full: bool = False,
                      trash: Callable[[Path], Path | None] | None = None,
                      attachments: Callable[[dict], dict] | None = None,
-                     sheet_written: Callable[[str, str], str] | None = None) -> list[Tool]:
+                     sheet_written: Callable[[str, str], str] | None = None,
+                     task=None) -> list[Tool]:
     """I tool di scrittura sulle voci condivise; nessuno se non c'è nulla.
 
     `approve` decide ogni modifica (None = approvate tutte: solo prototipo e
@@ -905,7 +911,10 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
     finto, per non riempire il cestino vero). `attachments`
     (`Mailbox.fetch_file`, con ✉ acceso) aggiunge `save_mail_attachment`.
     `sheet_written` riceve percorso e testo di un foglio dopo la scrittura e
-    restituisce ciò che il modello deve ancora sapere.
+    restituisce ciò che il modello deve ancora sapere. `task`
+    (`task_writes.TaskWrites`) sono le regole di un'attività programmata: copia
+    di ogni file prima di cambiarlo, niente righe perse, righe doppie decise
+    dall'utente e non dal modello che insiste.
     """
     if not shared:
         return []
@@ -956,13 +965,13 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             raise ToolError(binary_refusal(label, real.suffix))
 
     def apply(s: Shared, raw, real: Path, label: str, old: str | None, new: str,
-              kind: str) -> None:
+              kind: str) -> str:
         data = new.encode("utf-8")
         if len(data) > MAX_WRITE_BYTES:
             raise ToolError(f"the new content is too large ({len(data)} bytes, at most "
                             f"{MAX_WRITE_BYTES}).")
-        apply_data(s, raw, real, label, old.encode("utf-8") if old is not None else None,
-                   data, kind, _diff(label, old or "", new))
+        return apply_data(s, raw, real, label, old.encode("utf-8") if old is not None else None,
+                          data, kind, _diff(label, old or "", new), backup=task is not None)
 
     # file binari già scritti in questa risposta: la copia di sicurezza è dello
     # stato di prima della risposta, una sola volta
@@ -977,12 +986,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                             "user.") from None
 
     def apply_data(s: Shared, raw, real: Path, label: str, old: bytes | None, data: bytes,
-                   kind: str, diff: str, backup: bool = False) -> str:
+                   kind: str, diff: str, backup: bool = False, rows_kept: bool = False) -> str:
         """Conferma e scrittura atomica di `data` al posto di `old` (None:
         file nuovo); `diff` è ciò che l'utente vede nella scheda. Con `backup`
         prima si salva una copia di `old`: se non riesce non si scrive. Il
         testo restituito dice al modello dov'è la copia."""
         copy: Path | None = None
+        if task is not None and old is not None and not rows_kept:
+            task.check(label, real.suffix.lower(), old, data)
         ask(Change(kind, label, real, diff))
         again(raw, real)
         root, parts = dir_of(s, real)
@@ -1016,6 +1027,11 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 raise ToolError(f"cannot write '{label}': {e.strerror or e}") from None
             finally:
                 os.close(dfd)
+            if task is not None:
+                where = "" if copy is None else f"{copy.parent.name}/{copy.name}"
+                if where and s.is_dir:
+                    where = _label_path(s, "/".join((*parts, where)))
+                task.done(kind, label, where)
             if copy is None:
                 return ""
             prune_backups(copy, real, old, trash_fn)
@@ -1038,10 +1054,11 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         missing = _missing_dirs(real.parent, s.path.resolve())
         if any(p.exists() for p in missing):
             raise ToolError(f"the folder of '{label}' is a file.")
-        apply(s, raw, real, label, old, content, "replace" if old is not None else "create")
+        copied = apply(s, raw, real, label, old, content,
+                       "replace" if old is not None else "create")
         n = content.count("\n") + (0 if content.endswith("\n") or not content else 1)
         verb = "Replaced" if old is not None else "Created"
-        return f"{verb} {label} ({n} lines, {len(content.encode('utf-8'))} bytes)."
+        return f"{verb} {label} ({n} lines, {len(content.encode('utf-8'))} bytes).{copied}"
 
     def edit_file(args: dict) -> str:
         raw = args.get("path")
@@ -1083,14 +1100,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             first = old.find(old_text)
         if new == old:
             return "old_text and new_text are the same: nothing changed."
-        apply(s, raw, real, label, old, new, "edit")
+        copied = apply(s, raw, real, label, old, new, "edit")
         start = old[:first].count("\n") + 1   # prima sostituzione
         lines = new.splitlines()
         lo = max(1, start - MAX_REPLY_CONTEXT)
         hi = min(len(lines), start + new_text.count("\n") + MAX_REPLY_CONTEXT)
         snippet = "\n".join(f"{i:>5}  {lines[i - 1]}" for i in range(lo, hi + 1))
         times = f"{count} occurrences" if replace_all and count > 1 else "1 occurrence"
-        return f"Replaced {times} in {label}{note}. Lines {lo}-{hi} now:\n{snippet}"
+        return f"Replaced {times} in {label}{note}.{copied} Lines {lo}-{hi} now:\n{snippet}"
 
     def after_sheet(real: Path, label: str) -> str:
         """Il controllo delle fatture che mancano nel foglio (lavori sulle mail)."""
@@ -1219,21 +1236,37 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                 except ValueError:
                     pass
             lists.append(value)
-        told = doubles_told.setdefault(real, set())
+        # in un'attività insistere non cambia la scelta dell'utente
+        told = doubles_told.setdefault(real, set()) if task is None else set()
         try:
             r = sheet_edit.edit(old, *lists, str(args.get("sheet") or ""), told,
-                                folder_test(real) if s.is_dir else None)
+                                folder_test(real) if s.is_dir else None,
+                                add_doubles=task is not None and task.add_doubles)
         except spreadsheet.SheetError as e:
             raise ToolError(str(e)) from None
         if r.data:
+            if task is not None and task.keep_rows and r.rows_after < r.rows_before + r.added:
+                raise task.lost(label, r.rows_before + r.added - r.rows_after)
             check_folders(s, real, r.missing)
         doubles = ""
         if r.doubles:
             doubles = (" NOT added, because the sheet already has a row with the same amount and "
                        "the same date (often an invoice and its payment): " + "; ".join(r.doubles)
-                       + ". Tell the user. Only if they are really different purchases, call "
-                       "edit_spreadsheet again with just those rows.")
+                       + (". Tell the user. Only if they are really different purchases, call "
+                          "edit_spreadsheet again with just those rows." if task is None else
+                          ". The user chose this for the task: do not add them in any way, list "
+                          "them in the answer."))
+        if r.twins:
+            doubles += (" Added as the user chose, although the sheet already had a row with the "
+                        "same amount and date: " + "; ".join(r.twins) + ". Say it in the answer.")
+
+        def tell_doubles() -> None:
+            if task is not None:
+                # l'elenco è per l'utente, non per il modello
+                rows = [d.replace(sheet_edit.SAME_AS, "  ≈  ") for d in (*r.doubles, *r.twins)]
+                task.doubles += [d for d in rows if d not in task.doubles]
         if not r.data:
+            tell_doubles()
             told.update(r.double_keys)
             return f"{label} was not changed.{doubles}{after_sheet(real, label)}"
         lines = (r.preview + backup_line()).splitlines()
@@ -1241,7 +1274,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             lines = lines[:MAX_DIFF_LINES] + [f"{DIFF_CUT_MARK}{len(lines) - MAX_DIFF_LINES} "
                                               "more lines]"]
         note = apply_data(s, raw, real, label, old, r.data, "edit", "\n".join(lines) + "\n",
-                          backup=True)
+                          backup=True, rows_kept=True)
+        tell_doubles()
         told.update(r.double_keys)
         formulas = (" The formulas were not extended to new rows: tell the user to check them."
                     if r.formulas and r.added else "")
@@ -1283,6 +1317,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
         """LibreOffice salverebbe la sua versione sopra quella nuova."""
         lock = f".~lock.{real.name}#"
         if os.path.exists(real.parent / lock):     # falso anche se il nome è troppo lungo
+            if task is not None:
+                raise task.stop("open", label, f"'{label}' is open in LibreOffice, so it was NOT "
+                                "changed.")
             raise ToolError(f"'{label}' is open in LibreOffice, so it was NOT changed. Ask "
                             "the user to save and close it, then try again. If it is already "
                             f"closed, the user can delete the leftover file {lock}.")
@@ -1353,6 +1390,10 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                             "try again, tell the user.")
         if into:
             raw = f"{folder}/{attachment_name(a['name'])}"
+        elif "/" in a["name"] and raw.endswith("/" + a["name"].strip("/")):
+            # «INV/2026/7859276.pdf» è il nome dato dal mittente: le sue barre non
+            # sono cartelle chieste dall'utente (prova sulla posta vera del 2026-12-31)
+            raw = raw[:-len(a["name"].strip("/"))] + attachment_name(a["name"].strip("/"))
         s, rel, real = targets.resolve(raw)
         label = _label_path(s, rel)
         if real.suffix.lower() != ext:
@@ -1493,6 +1534,8 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
             if jr.closed:
                 raise ToolError(stopped)
             make_dirs(s, real, label)
+        if task is not None:
+            task.done("mkdir", label + "/")
         return f"Created folder {label}/."
 
     trash_fn = trash or move_to_trash
@@ -1781,6 +1824,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                  {"type": "object", "required": ["path"], "properties": {"path": path_prop}},
                  read_only=False),
         ]
+    if task is not None:
+        result = [replace(t, description=re.sub(r"\s*The user approves \w+ \w+\.", "", t.description))
+                  for t in result]
     return result
 
 

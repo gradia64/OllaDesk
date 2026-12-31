@@ -36,6 +36,7 @@ MAX_CHANGE = 200                    # righe corrette in una chiamata
 MAX_ROWS = 20_000                   # righe di un foglio che si modifica
 MAX_XML_BYTES = 32 * 1024 * 1024    # XML del foglio
 MAX_TOTAL_BYTES = 128 * 1024 * 1024   # tutto l'archivio, decompresso
+SAME_AS = " — same amount and date as: "
 MAX_LISTED = 5                      # righe nominate in un errore
 
 # parti del foglio che indicano altre righe: con una di queste le righe non si
@@ -46,6 +47,9 @@ _AMOUNT_WORDS = ("importo", "totale", "prezzo", "amount", "total", "price", "mon
                  "betrag", "summe", "preis", "importe", "precio")
 _DUE_WORDS = ("scad", "due", "échéance", "echeance", "fällig", "faellig", "venc")
 _FOLDER_WORDS = ("cartella", "folder", "directory", "dossier", "ordner", "verzeichnis", "carpeta")
+_NOTE_WORDS = {"nota", "note", "notes", "commento", "commenti", "comment", "comments", "remarque",
+               "remarques", "commentaire", "anmerkung", "anmerkungen", "bemerkung", "bemerkungen",
+               "notiz", "notizen", "notas", "comentario", "comentarios", "observaciones"}
 _NUMBER = re.compile(r"-?(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?")
 _CURRENCY = re.compile(r"^(?:€|\$|£|eur|usd|gbp|chf)\s*|\s*(?:€|\$|£|eur|usd|gbp|chf)$", re.I)
 _DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
@@ -384,6 +388,7 @@ class Result:
     double_keys: list[tuple] = field(default_factory=list)
     formulas: bool = False
     missing: list[str] = field(default_factory=list)      # cartelle scritte che non esistono
+    twins: list[str] = field(default_factory=list)        # doppioni aggiunti con `add_doubles`
 
 
 class _Book:
@@ -484,11 +489,13 @@ def _entries(value, what: str, limit: int) -> list[dict]:
 
 
 def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozenset(),
-         is_folder: Callable[[str], bool] | None = None) -> Result:
+         is_folder: Callable[[str], bool] | None = None, add_doubles: bool = False) -> Result:
     """Il file con le righe di `add` ({colonna: valore}) e le correzioni di
     `change` ({"where": {colonna: valore}, "set": {colonna: valore}}).
     `known`: doppioni già segnalati, che ora si aggiungono. `is_folder` dice se
-    un nome è una cartella che esiste (None = non si controlla)."""
+    un nome è una cartella che esiste (None = non si controlla). Con
+    `add_doubles` i probabili doppioni si aggiungono subito, segnati nella
+    colonna delle note se c'è."""
     add, change = _entries(add, "add", MAX_ADD), _entries(change, "change", MAX_CHANGE)
     if not add and not change:
         raise SheetError("nothing to do: give the rows to add in add, or the corrections in "
@@ -524,8 +531,11 @@ def edit(data: bytes, add, change, sheet: str = "", known: set[tuple] = frozense
         twin = t.double(row)
         if twin is not None:
             key = (name, tuple(sorted((c, str(v)) for c, v in row.new.items())))
-            if key not in known:
-                out.doubles.append(f"{t.summary(row)} — same amount and date as: {t.summary(twin)}")
+            if add_doubles:
+                out.twins.append(f"{t.summary(row)}{SAME_AS}{t.summary(twin)}")
+                t.mark(row, _("possibile doppione"))
+            elif key not in known:
+                out.doubles.append(f"{t.summary(row)}{SAME_AS}{t.summary(twin)}")
                 out.double_keys.append(key)
                 lines.append("≈ " + _("non aggiunta, stessa data e stesso importo di: {row}").format(
                     row=t.summary(twin)) + "\n  " + t.summary(row))
@@ -747,6 +757,14 @@ class _Table:
                     and days & {d for c in self.dates for d in _days(r.text(c))}:
                 return r
         return None
+
+    def mark(self, row: _Row, text: str) -> None:
+        """Scrive `text` nella colonna delle note, dopo ciò che c'è già."""
+        col = next((c for c, title in self.titles.items()
+                    if set(re.findall(r"\w+", title.casefold())) & _NOTE_WORDS), None)
+        if col is not None:
+            old = " ".join(row.text(col).split())
+            row.new[col] = f"{old}; {text}" if old else text
 
     def insert(self, row: _Row) -> None:
         rows = self.rows()

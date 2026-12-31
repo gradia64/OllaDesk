@@ -382,6 +382,87 @@ runner.tick()
 assert idle() and last_result(tid)["outcome"] == "done" and not runner.waiting(tid)
 print("7. server spento e nuovo tentativo OK")
 
+# -------------------------------- 7b. scrittura nelle cartelle scelte (F2, F4b)
+
+clear()
+clock[0] = START + 30 * DAY
+log = os.path.join(docs, "diario.md")
+open(log, "w").write("prima riga del diario\nseconda riga del diario\n")
+
+
+def write(path, content):
+    return [{"name": "write_file", "arguments": {"path": path, "content": content}}]
+
+
+mail_account.account_from_entry = lambda e, password=None: account if e else None
+mail_account.configured = calendar_account.configured = lambda _s: True
+calendar_account.usable = lambda _s: ([("Casa", calendar_account.Account(
+    url="https://dav.example.org/", username="a", password="x"))], [])
+settings["mail_accounts"] = [box]
+tid = add("aggiorna", paths=[docs], write=True, mail=True, calendar=True)
+FULL = "prima riga del diario\nseconda riga del diario\nterza\n"
+fake.script = [write("Documenti/diario.md", "tutto nuovo di zecca\n"), write("Documenti/diario.md", FULL),
+               write("Altro/x.md", "x")]
+assert runner.run_now(tid) and idle()
+r = last_result(tid)
+assert r["outcome"] == "done" and r["wrote"] == {"changed": 1, "copies": 1}, r
+# fermata una volta e poi riuscita; fuori dalle cartelle scelte è un errore
+assert "held" not in r and r["errors"] == 1 and not os.path.exists(os.path.join(other, "x.md")), r
+assert open(log).read() == FULL
+names = {t["function"]["name"] for t in fake.payloads[-1]["tools"]}
+assert {"write_file", "edit_spreadsheet", "save_mail_attachment"} <= names, names
+assert not names & {"mark_mail_read", "save_mail_draft", "add_event", "delete_event", "run_command",
+                    "move_file", "delete_file"}, names
+system = fake.payloads[-1]["messages"][0]["content"]
+assert "nobody approves" in system and "can only READ" not in system
+assert "approves every change" not in system, system
+cid = runner.task(tid)["chat"]
+msgs = config.load_chat(cid)["messages"]
+assert "File cambiati: Documenti/diario.md" in msgs[-1]["notice"], msgs[-1]
+assert "undo" in msgs[-2]
+# si annulla dalla chat come una modifica confermata a mano
+assert engine.undo_answer(cid, len(msgs) - 2)["failed"] == []
+assert open(log).read() == "prima riga del diario\nseconda riga del diario\n"
+# tolto il permesso: sola lettura, anche se la chat è nata con la scrittura
+runner.update(tid, write=False)
+assert runner.run_now(tid) and idle()
+assert "write_file" not in {t["function"]["name"] for t in fake.payloads[-1]["tools"]}
+assert "can only READ" in fake.payloads[-1]["messages"][0]["content"]
+# il server muore dopo una scrittura: il nuovo tentativo sa che cosa c'è già
+from olladesk import task_writes  # noqa: E402
+
+runner.update(tid, write=True)
+real_done = task_writes.TaskWrites.done
+
+
+def done_and_dead(self, *a):
+    real_done(self, *a)
+    engine._turn_host = dead
+
+
+task_writes.TaskWrites.done = done_and_dead
+fake.script = [write("Documenti/nuovo.md", "fatto\n")]
+clock[0] += DAY + HOUR
+runner.tick()
+assert idle()
+task_writes.TaskWrites.done = real_done
+r = last_result(tid)
+assert r["reason"] == "offline" and r["wrote"]["created"] == 1 and runner.waiting(tid), r
+settings["host"] = real_host
+engine._turn_host = ""
+assert wait_until(lambda: engine.model_caps("finto") is not None and engine._status_worker is None)
+engine._online = True
+clock[0] += 601
+# l'elenco dei modelli può essere ancora in arrivo: allora parte al controllo dopo
+assert wait_until(lambda: runner.tick() or not runner.waiting(tid))
+assert idle() and last_result(tid)["outcome"] == "done", last_result(tid)
+system = fake.payloads[-1]["messages"][0]["content"]
+assert "SECOND ATTEMPT" in system and "Documenti/nuovo.md" in system
+assert "wrote" not in last_result(tid)
+(mail_account.account_from_entry, mail_account.configured,
+ calendar_account.configured, calendar_account.usable) = real
+print("7b. scrittura nelle cartelle scelte OK")
+
 # ----------------------------------- 8. arresto a metà, disco pieno, chat eliminata
 
 clear()

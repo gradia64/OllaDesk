@@ -1,4 +1,4 @@
-"""Esecuzione delle attività programmate, in sola lettura (P2).
+"""Esecuzione delle attività programmate (P2), in scrittura solo se scelto (F2).
 
 Ogni 30 secondi guarda quali attività sono da eseguire (`schedule.due`) e ne
 avvia una per volta con `ChatEngine.send(run=…)`. Con il motore occupato
@@ -21,6 +21,7 @@ mostra.
     missing   cartelle e file scelti che non ci sono più
     blocked   ricerche web fermate perché ripetevano testi letti
     errors    altre chiamate agli strumenti non riuscite
+    wrote, held, doubles   scritture fatte e fermate (task_writes.TaskWrites.result)
     period    date del periodo scelto (schedule.period_range)
     telegram  avviso su Telegram: "sent" o un codice di telegram.explain
     notice    avviso di OllaDesk sulla risposta, come il contesto pieno
@@ -197,8 +198,8 @@ class TaskRunner(QObject):
             return _WAIT
         if model not in e.chat_model_names() or e.model_caps(model) is None:
             return "model"
-        if (t["mail"] or t["calendar"]) and not e.tools_supported(model):
-            return "tools"      # risponderebbe senza aver letto niente
+        if (t["mail"] or t["calendar"] or t["write"]) and not e.tools_supported(model):
+            return "tools"      # risponderebbe senza aver letto o scritto niente
         if t["mail"] or t["calendar"]:
             e.recheck_accounts()
         if t["mail"]:
@@ -267,9 +268,14 @@ class TaskRunner(QObject):
             when=time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["planned"]))) if late else ""
         run = {"id": t["id"], "name": t["name"], "planned": entry["planned"], "now": now,
                "check_queries": t["check_queries"], "note": note, "period": period}
+        if t["write"]:
+            run["write"] = {"keep_rows": t["keep_rows"], "doubles": t["doubles"]}
+            if entry.get("wrote"):
+                run["again"] = entry["wrote"]       # il primo tentativo aveva già scritto
         self._current["run"] = run
         sent = e.send(chat_id, t["prompt"], t["model"], attachments=atts, web=t["web"],
-                      think=t["think"], tools="read" if atts else "off", mail=t["mail"],
+                      think=t["think"],
+                      tools=("write" if t["write"] else "read") if atts else "off", mail=t["mail"],
                       mailbox=t["mail_account"], calendar=t["calendar"], run=run)
         if sent is None:
             if self._current is not None:
@@ -311,13 +317,23 @@ class TaskRunner(QObject):
                       if c.get("name") == "web_search")
         if blocked:
             result["blocked"] = blocked
-        if len(failed) > blocked:
-            result["errors"] = len(failed) - blocked
+        rules = cur["run"].get("rules")
+        errors = len(failed) - blocked
+        if rules is not None:
+            result.update(rules.result())
+            errors -= rules.refusals
+        if errors > 0:
+            result["errors"] = errors
         t = self.task(cur["id"])
-        if t is None:
-            return      # eliminata mentre girava
+        note = rules.note() if rules is not None else ""
+        if t is None:       # eliminata mentre girava: ciò che ha scritto si vede lo stesso
+            if note:
+                self.engine.add_note(cur["chat"], note)
+            return
         if result["outcome"] == "failed" and cur["error"] and not server_replied(cur["error"]):
             result["reason"] = "offline"
+            if rules is not None:
+                cur["entry"]["wrote"] = rules.labels()
             if t["enabled"] and self._retry(t["id"], cur["entry"]):
                 result["retry"] = self._queue[t["id"]]["not_before"]
         new = {**t, "result": result}
@@ -325,6 +341,8 @@ class TaskRunner(QObject):
             new["last_ok"] = result["started"]     # ciò che arriva mentre gira tocca alla prossima
         self._replace(new)
         self.finished.emit(t["id"], result)
+        if note:        # dopo: chi ascolta l'esito legge l'ultima risposta della chat
+            self.engine.add_note(cur["chat"], note)
 
     def note_report(self, task_id: str, result: dict, code: str) -> None:
         """Com'è andato l'avviso su Telegram, se intanto non è ripartita."""

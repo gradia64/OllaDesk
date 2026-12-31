@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from .. import calendar_account, mail_account, schedule, task_text, telegram
 from ..i18n import _
+from ..write_tools import backup_dir
 from .access_fields import PathPicker, fill_mailboxes, fill_models, select_data
 
 BUTTON_MARGIN = 34      # bordo e spazio ai lati del testo, come da theme.py
@@ -57,8 +58,8 @@ class TaskDialog(QDialog):
         outer.setSpacing(10)
         intro = QLabel(_(
             "All'orario scelto OllaDesk manda la richiesta al modello e mette la risposta in una "
-            "chat. L'attività può soltanto leggere. OllaDesk deve essere aperta, anche "
-            "solo nella tray, e non accende il PC."), self)
+            "chat. L'attività può soltanto leggere, se non le permetti di scrivere file. "
+            "OllaDesk deve essere aperta, anche solo nella tray, e non accende il PC."), self)
         intro.setWordWrap(True)
         outer.addWidget(intro)
 
@@ -123,6 +124,23 @@ class TaskDialog(QDialog):
 
         self.picker = PathPicker(task.get("paths", []), self)
         form.addRow(_("Cartelle e file:"), self.picker)
+        self.write_check = QCheckBox(_("Può scrivere nelle cartelle e nei file scelti"), self)
+        self.write_check.setChecked(task.get("write", False))
+        self.write_check.setToolTip(_("Crea file e cartelle, cambia quelli che ci sono e salva gli "
+                                      "allegati delle mail. Non sposta e non elimina."))
+        form.addRow("", self.write_check)
+        self.rows_check = QCheckBox(_("Non cambia un file se sparirebbero delle righe"), self)
+        self.rows_check.setChecked(task.get("keep_rows", True))
+        self.rows_check.setToolTip(_("Una riga corretta va bene. Vale per testi, fogli e documenti; "
+                                     "un PDF che c'è già non si può confrontare e non si cambia."))
+        form.addRow("", self.rows_check)
+        self.doubles = QComboBox(self)
+        for key, label in (("report", _("Righe doppie nei fogli: segnalale soltanto")),
+                           ("add", _("Righe doppie nei fogli: aggiungile con una nota"))):
+            self.doubles.addItem(label, key)
+        select_data(self.doubles, task.get("doubles", "report"))
+        self.doubles.setToolTip(_("Doppia: stessa data e stesso importo di una riga che c'è già."))
+        form.addRow("", self.doubles)
         self.mail_combo = QComboBox(self)
         fill_mailboxes(self.mail_combo, mail_accounts,
                        task.get("mail_account", "") if task.get("mail") else None)
@@ -153,7 +171,8 @@ class TaskDialog(QDialog):
         for signal in (self.name.textChanged, self.prompt.textChanged, self.picker.changed,
                        self.model_combo.currentIndexChanged, self.mail_combo.currentIndexChanged,
                        self.calendar_check.toggled, self.web_check.toggled,
-                       self.queries_check.toggled, self.telegram.toggled):
+                       self.queries_check.toggled, self.telegram.toggled,
+                       self.write_check.toggled):
             signal.connect(self._sync)
         self._sync()
         body.ensurePolished()
@@ -297,6 +316,10 @@ class TaskDialog(QDialog):
         self.next_label.setText(text)
         self._show_period(when, at if at is not None else now)
         self.queries_check.setEnabled(self.web_check.isChecked())
+        self.write_check.setEnabled(bool(self.picker.paths()))
+        write = self._writes()
+        self.rows_check.setVisible(write)
+        self.doubles.setVisible(write)
 
         model = self.model_combo.currentData()
         mail, calendar = self.mail_combo.currentData() is not None, self.calendar_check.isChecked()
@@ -306,9 +329,16 @@ class TaskDialog(QDialog):
         if len(prompt) > schedule.MAX_PROMPT:
             notes.append(_("La richiesta è troppo lunga: {n} caratteri su {max}.").format(
                 n=len(prompt), max=schedule.MAX_PROMPT))
-        if (mail or calendar) and model and self._tools_ok(model) is False:
+        if (mail or calendar or write) and model and self._tools_ok(model) is False:
             notes.append(_("Questo modello non usa gli strumenti: non può leggere posta e "
-                           "calendario, quindi l'attività non partirebbe."))
+                           "calendario né scrivere file, quindi l'attività non partirebbe."))
+        if write:
+            notes.append(_("Nessuno conferma mentre l'attività gira. Di ogni file cambiato resta "
+                           "una copia in «{folder}», e dalla chat si può annullare.").format(
+                               folder=backup_dir()))
+            if mail or self.web_check.isChecked():
+                notes.append(_("Le mail e le pagine web le scrivono altri: il loro testo può "
+                               "influenzare il modello. Scegli solo le cartelle che servono."))
         for on, module in ((mail, mail_account), (calendar, calendar_account)):
             if on and (note := module.remote_ollama_note(self._host)):
                 notes.append(note)
@@ -327,6 +357,9 @@ class TaskDialog(QDialog):
             self.name.text().strip() and prompt and model and when
             and len(prompt) <= schedule.MAX_PROMPT))
 
+    def _writes(self) -> bool:
+        return self.write_check.isChecked() and bool(self.picker.paths())
+
     def fields(self) -> dict:
         mailbox = self.mail_combo.currentData()
         return {
@@ -337,6 +370,8 @@ class TaskDialog(QDialog):
             "mail": mailbox is not None, "mail_account": mailbox or "",
             "calendar": self.calendar_check.isChecked(), "web": self.web_check.isChecked(),
             "check_queries": self.queries_check.isChecked(), "period": self._period(),
+            "write": self._writes(), "keep_rows": self.rows_check.isChecked(),
+            "doubles": self.doubles.currentData(),
         }
 
 
@@ -354,8 +389,8 @@ class TasksDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
         intro = QLabel(_("Partono all'orario scelto mentre OllaDesk è aperta, anche solo nella "
-                         "tray, e possono soltanto leggere. Una per volta: se stai "
-                         "usando OllaDesk, aspettano."), self)
+                         "tray. Leggono soltanto, se non permetti a un'attività di "
+                         "scrivere file. Una per volta: se stai usando OllaDesk, aspettano."), self)
         intro.setWordWrap(True)
         lay.addWidget(intro)
         self.list = QTreeWidget(self)

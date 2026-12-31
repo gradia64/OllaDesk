@@ -26,7 +26,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import config
+from . import config, task_writes
 
 KINDS = ("once", "daily", "weekly", "monthly", "hours")
 MAX_HOURS = 168
@@ -263,6 +263,10 @@ def clean_task(raw: object) -> dict | None:
         # esito dell'ultima esecuzione (vedi task_runner), {} se non ce n'è
         "result": result,
         "period": clean_period(raw.get("period")),
+        # scrivere nelle cartelle scelte (task_writes): vale per queste `paths`
+        "write": raw.get("write") is True and bool(access["paths"]),
+        "keep_rows": raw.get("keep_rows") is not False,
+        "doubles": raw["doubles"] if raw.get("doubles") in task_writes.DOUBLES else "report",
         "last_ok": last_ok,                              # inizio dell'ultima riuscita
         "since": moment("since"),
         "last": moment("last"),

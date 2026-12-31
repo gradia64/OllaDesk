@@ -58,6 +58,13 @@ def counts(answer: dict) -> dict[str, int]:
     return {k: len(v) for k, v in seen.items() if v}
 
 
+def written(result: dict) -> dict[str, int]:
+    wrote = result.get("wrote") or {}
+    out = {"written": sum(wrote.get(k, 0) for k in ("created", "changed", "attachments")),
+           "held": sum((result.get("held") or {}).values()), "doubles": result.get("doubles") or 0}
+    return {k: n for k, n in out.items() if n}
+
+
 def head(task: dict, result: dict, numbers: dict[str, int], now: float) -> str:
     """Righe di OllaDesk: niente percorsi, nomi di file o testi di errore."""
     lines = [task["name"], task_text.moment(result.get("started") or now, now) + ": "
@@ -65,7 +72,8 @@ def head(task: dict, result: dict, numbers: dict[str, int], now: float) -> str:
     if result["outcome"] == "failed":
         lines.append(task_text.reason(result) or _("Il motivo è in OllaDesk."))
     labels = {"mail": _("Mail aperte: {n}"), "files": _("File letti: {n}"),
-              "web": _("Ricerche web: {n}")}
+              "web": _("Ricerche web: {n}"), "written": _("File scritti: {n}"),
+              "held": _("Scritture fermate: {n}"), "doubles": _("Righe doppie: {n}")}
     if numbers:
         lines.append(" · ".join(labels[k].format(n=n) for k, n in numbers.items()))
     if result.get("missing"):
@@ -81,8 +89,9 @@ def request(task: dict, answer: str, numbers: dict[str, int], options: dict) -> 
     `num_ctx` farebbe ricaricare il modello."""
     if len(answer) > MAX_ANSWER:
         answer = answer[:MAX_ANSWER // 2] + "\n[…]\n" + answer[-MAX_ANSWER // 2:]
-    facts = ", ".join(f"{k} read: {n}" if k != "web" else f"web searches: {n}"
-                      for k, n in numbers.items()) or "none"
+    names = {"web": "web searches", "written": "files written", "held": "writes refused by OllaDesk",
+             "doubles": "rows that are probably duplicates"}
+    facts = ", ".join(f"{names.get(k, k + ' read')}: {n}" for k, n in numbers.items()) or "none"
     return {
         "model": task["model"], "stream": True, "think": False,
         "options": {**options, "num_predict": MAX_TOKENS},
@@ -127,7 +136,7 @@ class TaskReporter(QObject):
         last = chat["messages"][-1] if chat and chat["messages"] else {}
         if last.get("role") != "assistant":
             last = {}
-        numbers = counts(last)
+        numbers = {**counts(last), **written(result)}
         job = {"task": t, "result": result, "chat": chat["id"] if chat else "",
                "head": head(t, result, numbers, self._clock()), "text": ""}
         answer = str(last.get("content") or "").strip()

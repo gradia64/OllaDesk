@@ -1,0 +1,227 @@
+"""Scrittura delle attività programmate (F2 e F4b): regole al posto della conferma.
+
+In chat ogni modifica aspetta l'utente. In un'attività non c'è nessuno, quindi
+decide `TaskWrites` con ciò che l'utente ha scelto creandola: passano solo i
+file nuovi, le righe cambiate, gli allegati salvati e le cartelle create. Di
+ogni file che c'era si fa prima una copia, anche di quelli di testo.
+
+Il testo delle mail lo scrivono altri e può contenere istruzioni per il
+modello: queste regole stanno nel codice e il modello non può cambiarle
+insistendo. Quello che è stato scritto o fermato lo elenca `written` e
+`stopped`, non il modello.
+"""
+from __future__ import annotations
+
+import re
+import tempfile
+import threading
+from collections import Counter
+from pathlib import Path
+
+from . import office
+from .i18n import _
+from .tools import ToolError
+
+DOUBLES = ("report", "add")        # riga doppia: segnalarla, o aggiungerla con una nota
+KINDS = {"create": "created", "replace": "changed", "edit": "changed",
+         "attachment": "attachments", "mkdir": "folders"}
+MAX_CHECKED_CHARS = 2_000_000
+MAX_PAIRS = 4_000_000              # righe confrontate a coppie
+MAX_NAMES = 10                     # nomi nella nota per l'utente
+FIXED = " This is a fixed rule of the task: do not try again, say it in the answer."
+
+
+def _rows(text: str) -> list[tuple[str, frozenset[str]]]:
+    """Le righe che dicono qualcosa, con le loro parole."""
+    out = []
+    for line in text.splitlines():
+        words = frozenset(re.findall(r"\w+", line.casefold()))
+        if words:
+            out.append((" ".join(line.split()), words))
+    return out
+
+
+def lost_rows(old: str, new: str) -> list[str]:
+    """Le righe di `old` che in `new` non ci sono più, nemmeno corrette.
+
+    Una riga corretta conserva almeno metà delle sue parole; per una di una o
+    due parole basta che al suo posto ce ne sia un'altra.
+    """
+    before, after = _rows(old), _rows(new)
+    left = Counter(line for line, _w in after)
+    gone = []
+    for line, words in before:
+        if left[line] > 0:
+            left[line] -= 1
+        else:
+            gone.append((line, words))
+    fresh = []
+    for line, words in after:
+        if left[line] > 0:
+            left[line] -= 1
+            fresh.append(words)
+    if len(gone) * len(fresh) > MAX_PAIRS:
+        return [line for line, _w in gone]
+    lost = []
+    # prima le righe lunghe: quelle corte si accontentano di ciò che resta
+    for line, words in sorted(gone, key=lambda g: -len(g[1])):
+        best = max(range(len(fresh)), key=lambda i: len(words & fresh[i]), default=None)
+        if best is None or (len(words) > 2 and len(words & fresh[best]) * 2 < len(words)):
+            lost.append(line)
+        else:
+            del fresh[best]
+    return lost
+
+
+def _text_of(data: bytes, ext: str) -> str | None:
+    """Il testo di un file, None se non si può leggere per intero."""
+    if ext == ".pdf":
+        return None
+    if ext not in office.OFFICE_EXTS:
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    with tempfile.NamedTemporaryFile(prefix="olladesk-", suffix=ext) as fh:
+        fh.write(data)
+        fh.flush()
+        try:
+            text, note = office.office_text(Path(fh.name), MAX_CHECKED_CHARS)
+        except Exception:  # noqa: BLE001 — illeggibile: non si può confrontare
+            return None
+    return None if note or len(text) >= MAX_CHECKED_CHARS else text
+
+
+class TaskWrites:
+    """Ha la forma di `write_tools.ApprovalGate`, ma non chiede mai niente."""
+
+    def __init__(self, keep_rows: bool = True, doubles: str = "report"):
+        self.keep_rows = keep_rows
+        self.add_doubles = doubles == "add"
+        self._closed = False
+        self._lock = threading.Lock()
+        # tipo → percorsi, nell'ordine in cui sono avvenuti
+        self.written: dict[str, list[str]] = {}
+        self.copies: list[str] = []
+        self.stopped: dict[str, list[str]] = {}      # "rows", "unread", "open", "denied"
+        self.doubles: list[str] = []
+        self.refusals = 0                            # chiamate fermate, per il conto degli errori
+
+    # -- come ApprovalGate
+
+    def ask(self, change) -> bool:
+        if self._closed:
+            raise ToolError("the answer was stopped by the user: nothing was changed.")
+        if change.kind not in KINDS:
+            raise self.stop("denied", change.label, "this action is not allowed in this task: "
+                            "nothing was changed.")
+        return True
+
+    def pending(self):
+        return None
+
+    def resolve(self, _req_id: int, _decision: str) -> bool:
+        return False
+
+    def close(self):
+        self._closed = True
+        return None
+
+    # -- regole
+
+    def stop(self, why: str, label: str, text: str) -> ToolError:
+        """L'errore da sollevare: la modifica non si fa e l'esito lo dirà."""
+        with self._lock:
+            self.refusals += 1
+            names = self.stopped.setdefault(why, [])
+            if label not in names:
+                names.append(label)
+        return ToolError(text + FIXED)
+
+    def check(self, label: str, ext: str, old: bytes, new: bytes) -> None:
+        """Ferma una modifica che toglie righe che c'erano."""
+        if not self.keep_rows:
+            return
+        before = _text_of(old, ext)
+        after = _text_of(new, ext) if before is not None else None
+        if after is None:
+            raise self.stop("unread", label, f"OllaDesk cannot check that no row of '{label}' is "
+                            "lost, so it was NOT changed. Save the new content in a new file.")
+        if lost := lost_rows(before, after):
+            raise self.lost(label, len(lost), lost[0])
+
+    def lost(self, label: str, n: int, example: str = "") -> ToolError:
+        some = f" (for example: {example[:120]})" if example else ""
+        with self._lock:
+            self.refusals += 1
+            names = self.stopped.setdefault("rows", [])
+            if label not in names:
+                names.append(label)
+        return ToolError(f"{n} rows that are in '{label}' would disappear{some}, so it was NOT "
+                         "changed. Keep every existing row, or save the new content in a new "
+                         "file with another name.")
+
+    # -- resoconto
+
+    def done(self, kind: str, label: str, copy: str = "") -> None:
+        key = KINDS[kind]
+        with self._lock:
+            if label not in self.written.get("created", ()):
+                names = self.written.setdefault(key, [])
+                if label not in names:
+                    names.append(label)
+            if copy:
+                self.copies.append(copy)
+            for why in list(self.stopped):       # al secondo tentativo è riuscita
+                if label in self.stopped[why]:
+                    self.stopped[why].remove(label)
+                    if not self.stopped[why]:
+                        del self.stopped[why]
+
+    def result(self) -> dict:
+        """I numeri per l'esito: senza nomi, che finirebbero nelle notifiche."""
+        with self._lock:
+            out = {}
+            wrote = {k: len(v) for k, v in self.written.items() if v}
+            if wrote:
+                out["wrote"] = {**wrote, "copies": len(self.copies)}
+            if self.stopped:
+                out["held"] = {k: len(v) for k, v in self.stopped.items()}
+            if self.doubles:
+                out["doubles"] = len(self.doubles)
+                out["doubles_added"] = self.add_doubles
+            return out
+
+    def labels(self) -> list[str]:
+        with self._lock:
+            return [x for v in self.written.values() for x in v]
+
+    def note(self) -> str:
+        """L'elenco per la chat, con i nomi. "" se non c'è niente da dire."""
+        def names(items: list[str]) -> str:
+            more = len(items) - MAX_NAMES
+            return ", ".join(items[:MAX_NAMES]) + (" " + _("e altri {n}").format(n=more)
+                                                   if more > 0 else "")
+        with self._lock:
+            lines = [text.format(names=names(self.written[key])) for key, text in (
+                ("created", _("File creati: {names}")),
+                ("changed", _("File cambiati: {names}")),
+                ("attachments", _("Allegati salvati: {names}")),
+                ("folders", _("Cartelle create: {names}"))) if self.written.get(key)]
+            if self.copies:
+                lines.append(_("Copie dei file com'erano: {names}").format(names=names(self.copies)))
+            lines += [text.format(names=names(self.stopped[key])) for key, text in (
+                ("rows", _("Non cambiati, sarebbero sparite delle righe: {names}")),
+                ("unread", _("Non cambiati, il contenuto non si può confrontare: {names}")),
+                ("open", _("Non cambiati, aperti in LibreOffice: {names}")),
+                ("denied", _("Azioni non permesse in questa attività: {names}")))
+                if self.stopped.get(key)]
+            if self.doubles:
+                head = (_("Righe probabilmente doppie, aggiunte con una nota:") if self.add_doubles
+                        else _("Righe probabilmente doppie, non aggiunte:"))
+                lines.append(head)
+                lines += ["  " + d for d in self.doubles[:MAX_NAMES]]
+                if len(self.doubles) > MAX_NAMES:
+                    lines.append("  " + _("e altri {n}").format(n=len(self.doubles) - MAX_NAMES))
+        return "ℹ " + _("Scritto da OllaDesk, non dal modello.") + "\n" + "\n".join(lines) \
+            if lines else ""

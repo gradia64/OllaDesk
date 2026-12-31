@@ -10886,7 +10886,7 @@ def test_task_dialog():
         full = dict(name="Mattino", prompt="Riassumi", model="a:1b", think=False, catch_up=False,
                     paths=[tmp, "/non/esiste"], mail=True, mail_account="mb2", calendar=True,
                     web=True, check_queries=False, notify=False, telegram=True,
-                    period={"kind": "days", "days": 30})
+                    period={"kind": "days", "days": 30}, write=True, keep_rows=False, doubles="add")
         for when in ({"kind": "once", "date": "2027-02-28", "time": "23:59"},
                      {"kind": "daily", "time": "00:00"},
                      {"kind": "weekly", "days": [1, 6], "time": "08:05"},
@@ -11340,6 +11340,179 @@ def test_mail_dates_in_local_time():
     finally:
         os.environ.pop("TZ") if old is None else os.environ.update(TZ=old)
         time.tzset()
+
+
+def test_task_lost_rows():
+    """F2: una riga corretta non è persa, una che sparisce sì."""
+    from olladesk.task_writes import lost_rows
+    old = "Fornitore;Data;Importo\nAcme;2026-05-10;30,50\nBeta srl;2026-06-01;4\n\n---\n"
+    assert lost_rows(old, old + "Gamma;2026-07-01;9\n") == []
+    assert lost_rows(old, old.replace("30,50", "31,50")) == []
+    assert lost_rows(old, "\n".join(reversed(old.splitlines()))) == []
+    assert lost_rows(old, old.replace("Beta srl;2026-06-01;4\n", "")) == ["Beta srl;2026-06-01;4"]
+    # riscritto da capo, anche con lo stesso numero di righe
+    assert len(lost_rows(old, "uno due tre\nquattro cinque sei\nsette otto nove\n")) == 3
+    assert lost_rows("aperto\n", "chiuso\n") == [] and lost_rows("aperto\n", "") == ["aperto"]
+    # due righe uguali: toglierne una è una perdita
+    assert lost_rows("Bar;1;2\nBar;1;2\n", "Bar;1;2\n") == ["Bar;1;2"]
+
+
+def test_task_writes_rules():
+    """F2 e F4b: senza conferma, con copia, righe che restano e doppioni."""
+    import re
+
+    from olladesk import file_tools, office, spreadsheet, tools, write_tools
+    from olladesk.task_writes import TaskWrites
+
+    assert "approve" not in write_tools.TASK_WRITE_NOTE and "of this task" in write_tools.TASK_WRITE_NOTE
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        jr = None
+
+        def make(**k):
+            nonlocal jr
+            jr, rules = write_tools.WriteJournal(), TaskWrites(**k)
+            reg = tools.ToolRegistry(write_tools.make_write_tools(
+                [file_tools.Shared("doc", root, True)], rules.ask, jr, task=rules, full=True))
+            assert not any("approves" in t["function"]["description"] for t in reg.schemas())
+            return rules, lambda name, **a: tools.run_call(reg, {"name": name, "arguments": a})
+        rules, call = make()
+        note = root / "note.md"
+        note.write_text("latte e pane\ntelefonare al medico\n")
+        # testo: copia una volta per esecuzione, com'era prima
+        out, err = call("edit_file", path="doc/note.md", old_text="latte e pane", new_text="latte e riso")
+        assert not err and "safety copy" in out, out
+        out, err = call("write_file", path="doc/note.md",
+                        content="latte e riso\ntelefonare al medico\nposta\n")
+        assert not err, out
+        copy, = (root / "Copie di sicurezza").iterdir()
+        assert copy.read_text() == "latte e pane\ntelefonare al medico\n"
+        # righe che spariscono: fermata, anche se il modello insiste
+        for _n in range(2):
+            out, err = call("write_file", path="doc/note.md", content="posta\n")
+            assert err and "2 rows" in out and "NOT changed" in out, out
+        out, err = call("edit_file", path="doc/note.md", old_text="telefonare al medico\n", new_text="")
+        assert err and rules.refusals == 3 and "posta" in note.read_text()
+        assert not call("write_file", path="doc/nuovo.md", content="a\n")[1]
+        assert not call("make_dir", path="doc/sotto")[1]
+        # un file creato e poi cambiato conta come creato, senza copia
+        assert not call("write_file", path="doc/nuovo.md", content="a\nb\n")[1]
+        # spostare e cestinare: rifiutati anche se gli strumenti ci fossero
+        for name, args in (("move_file", {"source": "doc/nuovo.md", "destination": "doc/x.md"}),
+                           ("delete_file", {"path": "doc/nuovo.md"})):
+            out, err = call(name, **args)
+            assert err and "not allowed" in out and (root / "nuovo.md").exists(), out
+        r = rules.result()
+        assert r == {"wrote": {"changed": 1, "created": 1, "folders": 1, "copies": 1},
+                     "held": {"rows": 1, "denied": 1}}, r
+        text = rules.note()
+        assert "File creati: doc/nuovo.md\n" in text and "Cartelle create: doc/sotto/" in text
+        assert "sarebbero sparite delle righe: doc/note.md" in text, text
+        assert not jr.undo([root]) and note.read_text().startswith("latte e pane")
+
+        # foglio
+        f = root / "indice.xlsx"
+        first = spreadsheet.build(".xlsx", [{"name": "A", "rows": [
+            ["Fornitore", "Data", "Importo", "Note"], ["Acme", "2026-05-10", 30.5, ""],
+            ["Beta", "2026-06-01", 4, "ok"]]}])
+        f.write_bytes(first)
+        pay = {"Fornitore": "PayPal", "Data": "2026-05-10", "Importo": "30,50"}
+        rules, call = make()
+        for _n in range(3):         # insistere non serve
+            out, err = call("edit_spreadsheet", path="doc/indice.xlsx", add=[pay])
+            assert not err and "was not changed" in out and "do not add them" in out, out
+        assert f.read_bytes() == first and rules.result() == {"doubles": 1, "doubles_added": False}
+        assert "PayPal | 2026-05-10 | 30.5  ≈  Acme" in rules.note(), rules.note()
+        rows = [["Fornitore", "Data", "Importo", "Note"], ["Acme", "2026-05-10", 30.5, ""]]
+        out, err = call("write_spreadsheet", path="doc/indice.xlsx", sheets=[{"name": "A", "rows": rows}])
+        assert err and "1 rows" in out and f.read_bytes() == first, out
+        out, err = call("write_spreadsheet", path="doc/indice.xlsx", sheets=[
+            {"name": "A", "rows": [*rows, ["Beta", "2026-06-01", 5, "ok"], ["C", "2026-06-02", 1, ""]]}])
+        assert not err and "held" not in rules.result(), out       # riuscita dopo: non resta fermata
+        f.write_bytes(first)
+        rules, call = make(doubles="add")
+        out, err = call("edit_spreadsheet", path="doc/indice.xlsx", add=[pay])
+        assert not err and "1 rows added" in out and "Added as the user chose" in out, out
+        assert re.search(r"PayPal.*possibile doppione", office.office_text(f, 9999)[0])
+        assert rules.result()["doubles_added"] and rules.result()["wrote"]["changed"] == 1
+        # svuotare una riga è perderla
+        before = f.read_bytes()
+        gone = {"where": {"Fornitore": "Beta"},
+                "set": {"Fornitore": "", "Data": "", "Importo": "", "Note": ""}}
+        out, err = call("edit_spreadsheet", path="doc/indice.xlsx", change=[gone])
+        assert err and "would disappear" in out and f.read_bytes() == before, out
+        # aperto in LibreOffice
+        lock = root / ".~lock.indice.xlsx#"
+        lock.write_text("x")
+        out, err = call("edit_spreadsheet", path="doc/indice.xlsx", add=[{"Fornitore": "Z"}])
+        assert err and rules.result()["held"]["open"] == 1 and f.read_bytes() == before
+        lock.unlink()
+        # un PDF non si confronta; senza la regola si sostituisce, con la copia
+        assert not call("write_document", path="doc/r.pdf", content="uno")[1]
+        rules, call = make()
+        out, err = call("write_document", path="doc/r.pdf", content="due")
+        assert err and rules.result()["held"] == {"unread": 1}, out
+        rules, call = make(keep_rows=False)
+        assert not call("write_document", path="doc/r.pdf", content="due")[1]
+        assert not call("write_file", path="doc/note.md", content="")[1]
+        assert rules.result()["wrote"] == {"changed": 2, "copies": 2}
+        # dopo lo Stop niente
+        rules.close()
+        assert call("write_file", path="doc/tardi.md", content="x")[1] and not (root / "tardi.md").exists()
+
+
+def test_task_write_fields():
+    from PySide6.QtWidgets import QApplication
+
+    from olladesk import schedule, task_text
+    from olladesk.widgets.task_dialog import TaskDialog
+    _app = QApplication.instance() or QApplication([])
+    when = {"kind": "daily", "time": "08:00"}
+    # un'attività di prima, o senza cartelle, legge soltanto
+    old = schedule.new_task("a", "b", when, 1.0, model="m")
+    for k in ("write", "keep_rows", "doubles"):
+        old.pop(k)
+    t = schedule.clean_task(old)
+    assert (t["write"], t["keep_rows"], t["doubles"]) == (False, True, "report")
+    assert schedule.clean_task({**old, "write": True})["write"] is False
+    with tempfile.TemporaryDirectory() as tmp:
+        assert schedule.clean_task({**old, "write": True, "paths": [tmp]})["write"] is True
+        assert schedule.clean_task({**old, "write": 1, "paths": [tmp]})["write"] is False
+        d = TaskDialog({"name": "a", "prompt": "b", "model": "m", "paths": [tmp]}, ["m"], [], False)
+        assert not d.write_check.isChecked() and d.rows_check.isHidden() and d.doubles.isHidden()
+        d.write_check.setChecked(True)
+        assert d.fields()["write"] and d.fields()["keep_rows"] and d.fields()["doubles"] == "report"
+        assert not d.rows_check.isHidden() and "Nessuno conferma" in d.hint.text()
+    d = TaskDialog({"name": "a", "prompt": "b", "model": "m", "write": True}, ["m"], [], False)
+    assert not d.write_check.isEnabled() and d.fields()["write"] is False
+    text = task_text.notification({"outcome": "done", "started": 1.0, "ended": 1.0, "doubles": 2,
+                                   "wrote": {"created": 1, "copies": 0}, "held": {"open": 1}}, 1.0)
+    assert "Scritto: file creati: 1." in text and "LibreOffice: 1." in text and "non aggiunte: 2" in text
+
+
+def test_attachment_name_with_slashes():
+    """Le barre nel nome di un allegato non diventano cartelle."""
+    from olladesk import file_tools, tools, write_tools
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "doc"
+        root.mkdir()
+        reg = tools.ToolRegistry(write_tools.make_write_tools(
+            [file_tools.Shared("doc", root, True)], lambda _c: True, write_tools.WriteJournal(),
+            attachments=lambda a: {"name": "INV/2026/78.pdf", "data": b"%PDF " + a["uid"].encode(),
+                                   "from": "a@b.it", "subject": "s", "date": "2026-12-22"}))
+
+        def save(uid, path):
+            out, err = tools.run_call(reg, {"name": "save_mail_attachment", "arguments": {
+                "uid": uid, "name": "INV/2026/78.pdf", "path": path}})
+            assert not err, out
+        save("1", "doc/Fatture/INV/2026/78.pdf")
+        save("2", "doc/INV/2026/78.pdf")
+        save("3", "doc/Altre/")
+        save("4", "doc/2026/78.pdf")        # una cartella scelta davvero resta
+        got = sorted(str(p.relative_to(root)) for p in root.rglob("*.pdf"))
+        assert got == ["2026/78.pdf", "Altre/INV_2026_78.pdf", "Fatture/INV_2026_78.pdf",
+                       "INV_2026_78.pdf"], got
 
 if __name__ == "__main__":
     sys.exit(main())

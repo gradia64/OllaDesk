@@ -104,8 +104,10 @@ Licenza: **GPL-3.0** · Python 3.10+ · PySide6 6.6+
   nome. Si fa tutto sul PC, senza passare da un modello.
 - **Attività programmate** («Attività» nella barra laterale, Ctrl+T): una richiesta che
   parte da sola una volta, ogni giorno, in certi giorni della settimana o del mese, oppure ogni tot
-  ore, con il modello, le cartelle, la casella, il calendario e la ricerca web scelti per lei. Può
-  soltanto leggere. Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione
+  ore, con il modello, le cartelle, la casella, il calendario e la ricerca web scelti per lei.
+  Legge soltanto, se non le permetti di scrivere nelle cartelle scelte: allora crea e cambia file
+  senza chiedere, fa una copia di ogni file prima di cambiarlo, si ferma se sparirebbero delle righe
+  ed elenca nella chat ciò che ha scritto. Se scegli un periodo (mese precedente, ultimi giorni, dall'ultima esecuzione
   riuscita) le date le calcola OllaDesk, e le ricerche nella posta non ne escono. Le risposte si raccolgono nella sua chat. OllaDesk deve essere
   aperta, anche solo nella tray; un orario saltato si recupera una volta sola. Alla fine una
   notifica dice com'è andata, senza la risposta del modello, e il clic apre la chat. Se lo
