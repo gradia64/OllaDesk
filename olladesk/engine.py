@@ -78,6 +78,12 @@ _BAD_CALL = re.compile(r"\b(?:invalid|malformed|pars\w+)\b.{0,60}\btool.?call|"
 BAD_CALL_REQUEST = ("[OllaDesk] Your last tool call was not valid JSON, so it was NOT run. Make it again, "
                     "with one complete JSON object as arguments. If it was long, split the work into "
                     "smaller calls.")
+# un'attività finita senza una risposta: gli strumenti restano, perché il
+# lavoro può essere a metà e una risposta scritta adesso lo darebbe per finito
+ANSWER_REQUEST = ("[OllaDesk] You stopped without writing an answer. Do not think it all over "
+                  "again. If the task still needs a tool, call it now; otherwise write the final answer, in "
+                  "the user's language: what was done, and what was NOT done. Say that something was done "
+                  "only if a tool confirmed it above.")
 
 
 def failure_hint(err: str, server: str = servers.DEFAULT_NAME) -> str:
@@ -281,6 +287,7 @@ class ChatEngine(QObject):
         self._cut_calls: set[str] = set()
         self._cut_told = False                # avviso già dato in questa risposta
         self._bad_calls = 0                   # chiamate scritte male in questa risposta
+        self._answer_asked = False            # già chiesta di nuovo la risposta
         self._round_base = 0                  # giri già fatti all'inizio del gruppo (mail_jobs)
         self._turn_start = 0                  # primo messaggio dopo la domanda, nella richiesta
         self._sent_cost = 0                   # token stimati dell'ultima richiesta
@@ -1901,6 +1908,7 @@ class ChatEngine(QObject):
         self._cut_calls = set()
         self._round_base = 0
         self._bad_calls = 0
+        self._answer_asked = False
         self._cut_told = False
         self._end_note = ""
 
@@ -2144,7 +2152,7 @@ class ChatEngine(QObject):
                                                min(1.5, count / self._sent_cost))
             self._run_tools(calls)
             return
-        if self._resume_job():
+        if self._resume_job() or (not held and self._ask_answer()):
             return
         if self._run is not None and self._mail_box is not None and self._mail_box.job is not None \
                 and self._mail_box.job.unfinished:
@@ -2549,6 +2557,11 @@ class ChatEngine(QObject):
         self._release_held()
         if self._retry_call(err):
             return
+        if self._answer_asked and "think" in err.lower():
+            # non accetta "think": false: resta com'era, finita senza una risposta
+            self._end_note = "⚠ " + empty_answer_note(True)
+            self._finalize("done", "")
+            return
         n = context_size_from_error(err)
         if n and self._payload and self._payload.get("model") and (
                 self.fixed_context() or not (self._payload.get("options") or {}).get("num_ctx")):
@@ -2573,6 +2586,26 @@ class ChatEngine(QObject):
             self._stream_mark = len(self._pending_stream)
         self._think_mark = len(self._pending_think)
         self._payload["messages"].append({"role": "user", "content": BAD_CALL_REQUEST})
+        self._launch_chat()
+        return True
+
+    def _ask_answer(self) -> bool:
+        """Attività finita senza testo: con il solo ragionamento (Inkling in tondo
+        fino al tetto dei token, prova del 2026-12-31) o senza nulla, se il tetto
+        arriva mentre scrive una chiamata. Si chiede la risposta una volta, con il
+        ragionamento spento da lì in poi. In una chat decide chi legge."""
+        if self._run is None or self._answer_asked or self._pending_stream[self._stream_mark:].strip():
+            return False
+        self._answer_asked = True
+        self._think_mark = len(self._pending_think)
+        self._payload["think"] = False
+        self._think_off_sent = True
+        self._payload["messages"].append({"role": "user", "content": ANSWER_REQUEST})
+        if not self._end_note:
+            self._end_note = "ℹ " + _(
+                "Il modello si era fermato senza rispondere: OllaDesk gli ha chiesto di nuovo la "
+                "risposta, con il ragionamento spento.")
+            self.notice.emit(self._active_id, self._end_note)
         self._launch_chat()
         return True
 

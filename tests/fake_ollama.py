@@ -33,6 +33,8 @@ class FakeOllama:
         # come sopra ma uno per richiesta, senza contare i messaggi: nei lavori su
         # molte mail il motore toglie dalla richiesta i giri già fatti
         self.script: list[list[dict]] = []
+        self.only_think = 0                # prossime risposte con il solo ragionamento
+        self.refuse_think_off = False      # come un modello che non sa spegnerlo
         self.release = threading.Event()   # sblocca le risposte «lente»
         self.models = list(MODELS)         # installati: /api/pull li aggiunge, /api/delete li toglie
         self.pull_release = threading.Event()   # sblocca un /api/pull in attesa
@@ -165,7 +167,13 @@ class FakeOllama:
                     if m["role"] == "assistant" and m.get("tool_calls"):
                         done_rounds += 1
                 try:
-                    if fake.script and offers and isinstance(fake.script[0], str):
+                    if fake.refuse_think_off and body.get("think") is False:
+                        self._line({"error": "model does not support disabling thinking"})
+                    elif fake.only_think and not (fake.script and offers):
+                        fake.only_think -= 1
+                        self._line({"message": {"thinking": "aspetta, ricontrollo"}})
+                        self._line({"done": True, "done_reason": "length", "eval_count": 16384})
+                    elif fake.script and offers and isinstance(fake.script[0], str):
                         # come Ollama con una chiamata scritta male: 200, poi l'errore
                         self._line({"message": {"content": fake.script.pop(0)}})
                         self._line({"error": "invalid Inkling2 tool call: invalid character '}' "

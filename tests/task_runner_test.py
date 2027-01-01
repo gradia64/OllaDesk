@@ -371,7 +371,8 @@ assert idle() and last_result(tid)["outcome"] == "done"
 # risposta vuota, errore del server
 tid = add("pieno")
 fake.capabilities = ["completion", "tools"]
-assert runner.run_now(tid) and idle()
+fake.only_think = 2        # anche la richiesta ripetuta
+assert runner.run_now(tid) and idle() and not fake.only_think
 assert last_result(tid)["reason"] == "empty" and last_result(tid)["notice"]
 runner.update(tid, prompt="errore")
 assert runner.run_now(tid) and idle()
@@ -688,6 +689,56 @@ assert r["outcome"] == "failed" and "tool call" in r["error"], r
 assert len(fake.payloads) - before == engine_mod.MAX_BAD_CALLS + 1 and engine_mod.failure_hint(r["error"])
 assert not engine_mod.failure_hint("Errore dal server: modello esploso")
 fake.script = []
+# finita solo con il ragionamento: la risposta si chiede una volta, senza (0.12.1)
+clear()
+tid = add("leggi", paths=[docs])
+fake.capabilities = ["completion", "tools", "thinking"]
+fake.script, fake.only_think, before = [LIST], 0, len(fake.payloads)
+
+
+def think_after(_cid, state):       # il giro di strumenti è riuscito, poi solo ragionamento
+    if state.get("state") == "done" and state["round"] == 1:
+        fake.only_think = thinks
+
+
+engine.tool_activity.connect(think_after)
+for thinks, refuse_off, sent, outcome in ((1, False, 3, "done"), (2, False, 3, "failed"), (1, True, 3, "failed")):
+    fake.script, before, fake.refuse_think_off = [LIST], len(fake.payloads), refuse_off
+    assert runner.run_now(tid) and idle()
+    r, last = last_result(tid), engine.chat(runner.task(tid)["chat"])["messages"][-1]
+    new = fake.payloads[before:]
+    assert r["outcome"] == outcome and len(new) == sent, (thinks, r, len(new))
+    assert "think" not in new[1] and new[2]["think"] is False and new[2]["tools"]
+    assert new[2]["messages"][-1]["content"] == engine_mod.ANSWER_REQUEST
+    assert len(last["tool_rounds"]) == 1                  # il lavoro fatto resta nella chat
+    assert (r.get("reason") == "empty") == (outcome == "failed"), r
+    assert ("ragionamento spento" in last["notice"]) == (outcome == "done"), last["notice"]
+# se dopo serve ancora uno strumento lo usa, e il ragionamento resta spento
+fake.refuse_think_off, thinks = False, 1
+fake.script, before = [LIST], len(fake.payloads)
+
+
+def one_more(_cid, _text):
+    if engine.think_off_sent() and not fake.script and len(fake.payloads) - before < 4:
+        fake.script = [[{"name": "search_text", "arguments": {"query": "x"}}]]
+
+
+engine.notice.connect(one_more)
+assert runner.run_now(tid) and idle() and last_result(tid)["outcome"] == "done", last_result(tid)
+new = fake.payloads[before:]
+assert len(new) == 4 and [p.get("think") for p in new] == [None, None, False, False], len(new)
+engine.notice.disconnect(one_more)
+engine.tool_activity.disconnect(think_after)
+# fermata senza scrivere nulla, nemmeno il ragionamento: lo stesso, una volta
+runner.update(tid, prompt="vuota")
+before = len(fake.payloads)
+assert runner.run_now(tid) and idle() and last_result(tid)["outcome"] == "done", last_result(tid)
+assert len(fake.payloads) == before + 2 and fake.payloads[-1]["think"] is False
+# in una chat non si ripete niente: decide l'utente
+fake.only_think, before = 1, len(fake.payloads)
+chat = engine.send(None, "ciao", "finto")
+assert idle() and len(fake.payloads) == before + 1, len(fake.payloads) - before
+fake.script, fake.only_think = [], 0
 print("9. posta che rifiuta e chiamate scritte male OK")
 
 (mail_account.account_from_entry, mail_account.configured,

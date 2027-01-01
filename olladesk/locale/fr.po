@@ -342,7 +342,7 @@ msgid "nessuno scaricamento in corso"
 msgstr "aucun téléchargement en cours"
 
 #: olladesk/companion.py:500
-#: olladesk/engine.py:956
+#: olladesk/engine.py:963
 msgid "modello non installato"
 msgstr "modèle non installé"
 
@@ -647,110 +647,115 @@ msgstr ""
 msgid "Attenzione: questa mail è troppo lunga e qui manca la fine. L'originale è nella casella."
 msgstr "Attention : cet e-mail est trop long et sa fin manque ici. L'original est dans la boîte."
 
-#: olladesk/engine.py:101
+#: olladesk/engine.py:100
+#, python-brace-format
+msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token). Aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette, oppure riduci allegati e cronologia o inizia una nuova chat."
+msgstr "Conseil : la requête ({used} jetons) dépasse la fenêtre de contexte du modèle ({limit} jetons). Augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet, ou réduisez les pièces jointes et l'historique, ou commencez une nouvelle conversation."
+
+#: olladesk/engine.py:107
 #, python-brace-format
 msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token), che su questo server si decide quando lo si avvia. Riduci allegati e cronologia o inizia una nuova chat."
 msgstr "Conseil : la requête ({used} tokens) dépasse la fenêtre de contexte du modèle ({limit} tokens), fixée sur ce serveur à son démarrage. Réduisez les pièces jointes et l'historique ou commencez une nouvelle discussion."
 
-#: olladesk/engine.py:107
+#: olladesk/engine.py:113
 msgid "Suggerimento: il modello ha scritto male la chiamata a uno strumento, anche riprovando. Ripeti la richiesta o dividila, oppure prova un altro modello."
 msgstr "Conseil : le modèle a mal écrit l'appel d'un outil, même après de nouveaux essais. Répétez la demande ou divisez-la, ou essayez un autre modèle."
 
-#: olladesk/engine.py:111
-msgid "Suggerimento: il server non ha mandato nulla per 10 minuti. Il modello si è probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara uno strumento: riprova, oppure prova un altro modello."
-msgstr "Conseil : le serveur n'a rien envoyé pendant 10 minutes. Le modèle s'est probablement bloqué en répétant le même texte, souvent en préparant un outil : réessayez, ou essayez un autre modèle."
-
-#: olladesk/engine.py:1137
+#: olladesk/engine.py:1144
 #, python-brace-format
 msgid "«{name}» non c'è più o non si legge"
 msgstr "« {name} » n'existe plus ou n'est pas lisible"
 
-#: olladesk/engine.py:1143
-#: olladesk/engine.py:1615
+#: olladesk/engine.py:1150
+#: olladesk/engine.py:1622
 #: olladesk/main_window.py:1726
 msgid "la casella di posta non è più configurata"
 msgstr "la boîte mail n'est plus configurée"
 
-#: olladesk/engine.py:1147
+#: olladesk/engine.py:1154
 msgid "il calendario non è più configurato"
 msgstr "le calendrier n'est plus configuré"
 
-#: olladesk/engine.py:115
-#, python-brace-format
-msgid "Suggerimento: avvia {server} e controlla il suo indirizzo nelle impostazioni (Ctrl+,)."
-msgstr "Conseil : démarrez {server} et vérifiez son adresse dans les paramètres (Ctrl+,)."
-
-#: olladesk/engine.py:1157
+#: olladesk/engine.py:1164
 #, python-brace-format
 msgid "il modello {model} non è installato"
 msgstr "le modèle {model} n'est pas installé"
 
 #: olladesk/engine.py:117
+msgid "Suggerimento: il server non ha mandato nulla per 10 minuti. Il modello si è probabilmente bloccato ripetendo lo stesso testo, spesso mentre prepara uno strumento: riprova, oppure prova un altro modello."
+msgstr "Conseil : le serveur n'a rien envoyé pendant 10 minutes. Le modèle s'est probablement bloqué en répétant le même texte, souvent en préparant un outil : réessayez, ou essayez un autre modèle."
+
+#: olladesk/engine.py:121
+#, python-brace-format
+msgid "Suggerimento: avvia {server} e controlla il suo indirizzo nelle impostazioni (Ctrl+,)."
+msgstr "Conseil : démarrez {server} et vérifiez son adresse dans les paramètres (Ctrl+,)."
+
+#: olladesk/engine.py:123
 msgid "Suggerimento: avvia Ollama con `ollama serve` e verifica l'URL nelle impostazioni (Ctrl+,)."
 msgstr "Conseil : lancez Ollama avec `ollama serve` et vérifiez l'URL dans les paramètres (Ctrl+,)."
 
-#: olladesk/engine.py:125
+#: olladesk/engine.py:131
 msgid "Il modello ha ragionato ma non ha scritto la risposta. Riprova, oppure spegni il ragionamento (🧠) o prova un altro modello."
 msgstr "Le modèle a réfléchi mais n'a pas écrit la réponse. Réessayez, ou désactivez la réflexion (🧠) ou essayez un autre modèle."
 
-#: olladesk/engine.py:127
+#: olladesk/engine.py:133
 msgid "Il modello ha terminato senza scrivere nulla. Può dipendere dal modello o dal suo template: prova un altro modello o, se il ragionamento (🧠) è acceso, spegnilo."
 msgstr "Le modèle a terminé sans rien écrire. Cela peut dépendre du modèle ou de son template : essayez un autre modèle ou, si la réflexion (🧠) est activée, désactivez-le."
 
-#: olladesk/engine.py:1359
+#: olladesk/engine.py:1366
 #, python-brace-format
 msgid "La casella «{name}» non ha la password nel portachiavi: in questa risposta la posta è spenta."
 msgstr "La boîte «{name}» n'a pas de mot de passe dans le trousseau : le courrier est désactivé pour cette réponse."
 
-#: olladesk/engine.py:1370
+#: olladesk/engine.py:1377
 #, python-brace-format
 msgid "La casella scelta per questa chat non c'è più: uso quella predefinita ({name})."
 msgstr "La boîte choisie pour cette discussion n'existe plus : j'utilise celle par défaut ({name})."
 
-#: olladesk/engine.py:1373
+#: olladesk/engine.py:1380
 #, python-brace-format
 msgid "La casella «{chosen}» non ha la password nel portachiavi: uso quella predefinita ({name})."
 msgstr "La boîte « {chosen} » n'a pas de mot de passe dans le trousseau : j'utilise celle par défaut ({name})."
 
-#: olladesk/engine.py:138
-#, python-brace-format
-msgid "La GPU è occupata da un altro server ({what}). Su {server} la risposta può essere molto più lenta."
-msgstr "Le GPU est occupé par un autre serveur ({what}). Sur {server}, la réponse peut être beaucoup plus lente."
-
-#: olladesk/engine.py:1401
+#: olladesk/engine.py:1408
 #, python-brace-format
 msgid "La risposta in corso usa ancora la casella «{used}»: «{chosen}» vale dal prossimo messaggio."
 msgstr "La réponse en cours utilise encore la boîte «{used}» : «{chosen}» s'applique à partir du prochain message."
 
-#: olladesk/engine.py:146
+#: olladesk/engine.py:144
+#, python-brace-format
+msgid "La GPU è occupata da un altro server ({what}). Su {server} la risposta può essere molto più lenta."
+msgstr "Le GPU est occupé par un autre serveur ({what}). Sur {server}, la réponse peut être beaucoup plus lente."
+
+#: olladesk/engine.py:152
 #, python-brace-format
 msgid "Il contesto del modello è pieno ({limit} token): la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta: su questo server la finestra si decide quando lo si avvia."
 msgstr "Le contexte du modèle est plein ({limit} tokens) : la réponse s'est arrêtée faute de place. Commencez une nouvelle discussion ou faites une demande plus restreinte : sur ce serveur, la fenêtre est fixée à son démarrage."
 
-#: olladesk/engine.py:151
-#, python-brace-format
-msgid "Il contesto del modello è pieno ({limit} token): la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
-msgstr "Le contexte du modèle est plein ({limit} jetons) : la réponse s'est arrêtée faute de place. Commencez une nouvelle conversation ou faites une demande plus ciblée, ou augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet."
-
-#: olladesk/engine.py:155
-msgid "Il contesto del modello è pieno: la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
-msgstr "Le contexte du modèle est plein : la réponse s'est arrêtée faute de place. Commencez une nouvelle conversation ou faites une demande plus ciblée, ou augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet."
-
-#: olladesk/engine.py:1551
+#: olladesk/engine.py:1558
 #, python-brace-format
 msgid "il modello «{model}» è in eliminazione"
 msgstr "le modèle « {model} » est en cours de suppression"
 
-#: olladesk/engine.py:1599
+#: olladesk/engine.py:157
+#, python-brace-format
+msgid "Il contesto del modello è pieno ({limit} token): la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
+msgstr "Le contexte du modèle est plein ({limit} jetons) : la réponse s'est arrêtée faute de place. Commencez une nouvelle conversation ou faites une demande plus ciblée, ou augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet."
+
+#: olladesk/engine.py:1606
 #, python-brace-format
 msgid "file non leggibile: {name}"
 msgstr "fichier illisible : {name}"
 
-#: olladesk/engine.py:1603
+#: olladesk/engine.py:161
+msgid "Il contesto del modello è pieno: la risposta si è fermata perché non c'era più spazio. Inizia una nuova chat o fai una richiesta più ristretta, oppure aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette."
+msgstr "Le contexte du modèle est plein : la réponse s'est arrêtée faute de place. Commencez une nouvelle conversation ou faites une demande plus ciblée, ou augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet."
+
+#: olladesk/engine.py:1610
 msgid "Ricerca web saltata: scrivi una domanda insieme agli allegati."
 msgstr "Recherche web ignorée : écrivez une question avec les pièces jointes."
 
-#: olladesk/engine.py:1722
+#: olladesk/engine.py:1729
 #, python-brace-format
 msgid ""
 "⚠ Ricerca web non riuscita ({err}).\n"
@@ -759,70 +764,69 @@ msgstr ""
 "⚠ Échec de la recherche web ({err}).\n"
 "Je continue sans les résultats web."
 
-#: olladesk/engine.py:1750
+#: olladesk/engine.py:1757
 msgid "Allegati"
 msgstr "Pièces jointes"
 
-#: olladesk/engine.py:1935
+#: olladesk/engine.py:1943
 #, python-brace-format
 msgid "impossibile preparare la richiesta: {error}"
 msgstr "impossible de préparer la requête : {error}"
 
-#: olladesk/engine.py:2156
+#: olladesk/engine.py:2164
 msgid "Il modello ha provato a chiamare uno strumento non disponibile invece di rispondere: la chiamata è stata tolta dalla risposta."
 msgstr "Le modèle a essayé d'appeler un outil non disponible au lieu de répondre : l'appel a été retiré de la réponse."
 
-#: olladesk/engine.py:2181
+#: olladesk/engine.py:2189
 #, python-brace-format
 msgid "La risposta si è fermata al limite di {n} token: il modello potrebbe essersi ripetuto. Se ti serve una risposta più lunga, alza «num_predict» in Impostazioni → Parametri modelli."
 msgstr "La réponse s'est arrêtée à la limite de {n} tokens : le modèle s'est peut-être répété. Si vous avez besoin d'une réponse plus longue, augmentez « num_predict » dans Paramètres → Paramètres des modèles."
 
-#: olladesk/engine.py:2337
+#: olladesk/engine.py:2345
 msgid "Non c'è più spazio nel contesto per usare altri strumenti: il modello risponde con quello che ha letto e il lavoro può essere incompleto. Continua in una nuova chat o con una richiesta più ristretta."
 msgstr "Il n'y a plus de place dans le contexte pour utiliser d'autres outils : le modèle répond avec ce qu'il a lu et le travail peut être incomplet. Continuez dans une nouvelle conversation ou avec une demande plus ciblée."
 
-#: olladesk/engine.py:2370
+#: olladesk/engine.py:2378
 #, python-brace-format
 msgid "La ricerca web non risponde ({count} tentativi falliti di fila): il modello continua senza."
 msgstr "La recherche web ne répond pas ({count} tentatives échouées d'affilée) : le modèle continue sans elle."
 
-#: olladesk/engine.py:2525
+#: olladesk/engine.py:2533
 #, python-brace-format
 msgid "Le modifiche ai file non si potranno annullare: {error}"
 msgstr "Les modifications des fichiers ne pourront pas être annulées : {error}"
 
-#: olladesk/engine.py:2771
+#: olladesk/engine.py:2605
+msgid "Il modello si era fermato senza rispondere: OllaDesk gli ha chiesto di nuovo la risposta, con il ragionamento spento."
+msgstr "Le modèle s'était arrêté sans répondre : OllaDesk lui a redemandé la réponse, avec la réflexion désactivée."
+
+#: olladesk/engine.py:2804
 msgid "I risultati più vecchi degli strumenti sono stati accorciati per lasciare spazio alla risposta. Per un lavoro nuovo conviene iniziare una nuova chat."
 msgstr "Les résultats les plus anciens des outils ont été raccourcis pour laisser de la place à la réponse. Pour un nouveau travail, il vaut mieux commencer une nouvelle conversation."
 
-#: olladesk/engine.py:932
-#: olladesk/engine.py:952
+#: olladesk/engine.py:939
+#: olladesk/engine.py:959
 msgid "OllaDesk si sta chiudendo"
 msgstr "OllaDesk est en cours de fermeture"
 
-#: olladesk/engine.py:934
+#: olladesk/engine.py:941
 msgid "nome del modello mancante"
 msgstr "nom du modèle manquant"
 
-#: olladesk/engine.py:936
-#: olladesk/engine.py:954
+#: olladesk/engine.py:943
+#: olladesk/engine.py:961
 msgid "un'altra operazione sui modelli è già in corso"
 msgstr "une autre opération sur les modèles est déjà en cours"
 
-#: olladesk/engine.py:94
-#, python-brace-format
-msgid "Suggerimento: la richiesta ({used} token) supera la finestra di contesto del modello ({limit} token). Aumenta «num_ctx» in Impostazioni → Parametri modelli, se la memoria della GPU lo permette, oppure riduci allegati e cronologia o inizia una nuova chat."
-msgstr "Conseil : la requête ({used} jetons) dépasse la fenêtre de contexte du modèle ({limit} jetons). Augmentez « num_ctx » dans Paramètres → Paramètres des modèles, si la mémoire du GPU le permet, ou réduisez les pièces jointes et l'historique, ou commencez une nouvelle conversation."
-
-#: olladesk/engine.py:958
+#: olladesk/engine.py:965
 msgid "il PC sta rispondendo: riprova alla fine"
 msgstr "le PC est en train de répondre : réessayez à la fin"
 
-#: olladesk/engine.py:975
+#: olladesk/engine.py:982
 msgid "scaricamento annullato"
 msgstr "téléchargement annulé"
 
-#: olladesk/engine.py:992
+#: olladesk/engine.py:999
 msgid "⚠ Impossibile salvare la conversazione su disco: spazio esaurito o permessi mancanti?"
 msgstr "⚠ Impossible d'enregistrer la conversation sur le disque : espace épuisé ou permissions manquantes ?"
 
