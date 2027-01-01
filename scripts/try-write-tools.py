@@ -11,7 +11,7 @@ Uso:
     scripts/try-write-tools.py lfm2.5:24b qwen3.5:9b [--host URL] [--only S1,S4]
         [--out DIR] [--think] [--full]
 
-Con --full il livello è «Accesso completo» (anche move_file e delete_file,
+Con --full il livello è «Accesso completo» (anche delete_file,
 con un cestino finto nella cartella della prova) e ci sono anche gli
 scenari S7–S9.
 

@@ -595,8 +595,8 @@ def project_settings(raw: object) -> dict:
     """Impostazioni di un progetto, tutte presenti e del tipo giusto.
 
     Valgono alla nascita delle sue chat, tranne `instructions`, letta a ogni
-    risposta. `tools` arriva al massimo a "write": spostare, cancellare ed
-    eseguire comandi si accende chat per chat. La ricerca web non c'è di
+    risposta. `tools` arriva al massimo a "write": cancellare ed eseguire
+    comandi si accende chat per chat. La ricerca web non c'è di
     proposito: manda testo fuori dal PC e la accende l'utente ogni volta.
     """
     raw = raw if isinstance(raw, dict) else {}

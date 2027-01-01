@@ -4102,6 +4102,11 @@ def test_autostart_settings():
             d = dialog()
             assert d.autostart_chk.isChecked() and d._save_autostart()
             assert "# mio" in autostart.path().read_text()
+            # tolta e rimessa con un solo salvataggio (0.12.1): indicava i sorgenti
+            d.autostart_chk.click()
+            d.autostart_chk.click()
+            assert d._save_autostart() and "# mio" not in autostart.path().read_text()
+            assert autostart.state() == (True, True)
             d.autostart_chk.setChecked(False)
             assert d._save_autostart() and not autostart.path().exists()
             d.done(0)
@@ -6001,6 +6006,7 @@ def test_write_tools():
         "path": "p/a.txt", "content": "x" * 50_000}}}])
     assert "_too_long" not in big[0]["arguments"]
     assert "write_file" in write_tools.WRITE_NOTE and "approves" in write_tools.WRITE_NOTE
+    assert "rename files and folders with move_file, only as the user asked" in write_tools.WRITE_NOTE
 
 
 def test_full_access_tools():
@@ -6043,9 +6049,22 @@ def test_full_access_tools():
             changes.append(ch)
             return decision["ok"]
 
-        # «Scrivere file»: niente move_file né delete_file
-        names = {t.name for t in write_tools.make_write_tools(shared, approve)}
-        assert "move_file" not in names and "delete_file" not in names
+        # «Scrivere file» (0.12.1): sposta e rinomina con conferma, ma non cestina
+        reg = tools.ToolRegistry(write_tools.make_write_tools(shared, approve))
+        assert "move_file" in reg.names() and "delete_file" not in reg.names()
+        mv = {"name": "move_file", "arguments": {"source": "progetto/docs",
+                                                 "destination": "progetto/Anno 2026/docs"}}
+        decision["ok"] = False
+        out, err = tools.run_call(reg, mv)
+        assert err and (root / "docs" / "img" / "b.png").exists(), out
+        decision["ok"] = True
+        out, err = tools.run_call(reg, {**mv, "arguments": {**mv["arguments"],
+                                                            "destination": "progetto/Anno 2027/docs"}})
+        assert not err and (root / "Anno 2027" / "docs" / "img" / "b.png").exists(), out
+        assert [c.kind for c in changes] == ["move", "move"] and not (root / "docs").exists()
+        os.rename(root / "Anno 2027" / "docs", root / "docs")
+        os.rmdir(root / "Anno 2027")
+        changes.clear()
         journal = write_tools.WriteJournal()
         reg = tools.ToolRegistry(write_tools.make_write_tools(
             shared, approve, journal, full=True, trash=fake_trash))
@@ -12025,6 +12044,10 @@ def test_task_writes_rules():
     from olladesk.task_writes import TaskWrites
 
     assert "approve" not in write_tools.TASK_WRITE_NOTE and "of this task" in write_tools.TASK_WRITE_NOTE
+    # nelle attività spostare resta un permesso a parte
+    assert "cannot move, rename or delete" in write_tools.TASK_WRITE_NOTE
+    assert "move_file" not in write_tools.TASK_WRITE_NOTE
+    assert "move_file, only as the task asks" in write_tools.TASK_MOVE_NOTE
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "doc"
         root.mkdir()

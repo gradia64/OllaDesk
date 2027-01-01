@@ -276,6 +276,7 @@ class SettingsDialog(QDialog):
         self.close_tray_chk.setEnabled(self.tray_chk.isChecked())
 
         self._autostart = autostart.state()
+        self._autostart_clicked = False
         self._tray_choice: bool | None = None
         self.autostart_chk = QCheckBox(_("Avvia OllaDesk quando accedi al PC"), w)
         self.autostart_chk.setChecked(self._autostart[0])
@@ -290,6 +291,8 @@ class SettingsDialog(QDialog):
         form.addRow("", self.autostart_tray_chk)
         for chk in (self.autostart_chk, self.tray_chk):
             chk.toggled.connect(self._sync_autostart)
+        for chk in (self.autostart_chk, self.autostart_tray_chk):
+            chk.clicked.connect(self._on_autostart_clicked)
         self._sync_autostart()
 
         lay.addLayout(form)
@@ -306,13 +309,20 @@ class SettingsDialog(QDialog):
             self._tray_choice = None
         chk.setEnabled(self.autostart_chk.isChecked() and tray)
 
+    def _on_autostart_clicked(self) -> None:
+        self._autostart_clicked = True
+
     def _save_autostart(self) -> bool:
-        """Il file si riscrive solo se la scelta è cambiata: l'utente può averlo
-        modificato dalle impostazioni del desktop."""
+        """Il file si riscrive solo se l'utente ha toccato le caselle: può averlo
+        modificato dalle impostazioni del desktop, e chi salva altro dai sorgenti
+        non deve ritrovarseli all'accesso. Tolta e rimessa la spunta, la scelta
+        è quella di prima ma il programma indicato può essere un altro."""
         on = self.autostart_chk.isChecked()
         # senza l'icona nella tray partirebbe senza niente da cui aprirla
         new = (on, on and self.tray_chk.isChecked() and self.autostart_tray_chk.isChecked())
-        return new == self._autostart or autostart.set_state(*new)
+        if new == self._autostart and not self._autostart_clicked:
+            return True
+        return autostart.set_state(*new)
 
     def _build_look_page(self, s: dict) -> QWidget:
         page, lay = self._page(_("Aspetto"), _("Tema, dimensione del carattere e orario dei messaggi."))

@@ -831,7 +831,7 @@ engine.send(c9h, "correggi la nota", "finto", tools="write")
 assert wait_until(lambda: not engine.busy())
 assert config.load_chat(c9h)["tools"] == "write"
 assert [t["function"]["name"] for t in payloads[n0]["tools"]] == [
-    "edit_file", "edit_spreadsheet", "list_files", "make_dir", "read_file", "search_text",
+    "edit_file", "edit_spreadsheet", "list_files", "make_dir", "move_file", "read_file", "search_text",
     "write_document", "write_file", "write_spreadsheet"]
 assert payloads[n0]["messages"][0]["content"] == (
     "sei un test\n\n" + write_tools.WRITE_NOTE + "\n\n" + file_tools.shared_note(file_tools.shared_from_chat(config.load_chat(c9h))))

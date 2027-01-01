@@ -1198,9 +1198,10 @@ class ChatArea(QWidget):
                "con la ricerca web accesa, cercare da solo sul web.")),
             ("write", _("Scrivere file"),
              _("Come «Solo lettura», e in più il modello può creare e modificare file di "
-               "testo nelle cartelle e nei file allegati. Ogni modifica va confermata.")),
+               "testo nelle cartelle e nei file allegati, e spostare o rinominare file e "
+               "cartelle. Ogni modifica va confermata.")),
             ("full", _("Accesso completo"),
-             _("Come «Scrivere file», e in più il modello può spostare, rinominare e "
+             _("Come «Scrivere file», e in più il modello può "
                "cancellare file (nel cestino) ed eseguire comandi della shell con i tuoi "
                "permessi. Ogni modifica e ogni comando vanno confermati.")),
         ]

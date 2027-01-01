@@ -1,9 +1,9 @@
 """Tool di scrittura sui file condivisi in chat (0.5, voci W2 e W3).
 
 Il modello può creare o sostituire un file di testo (`write_file`),
-cambiarne un pezzo esatto (`edit_file`) e creare cartelle (`make_dir`);
-con «Accesso completo» anche spostare o rinominare (`move_file`) e
-mandare nel cestino (`delete_file`) file e cartelle,
+cambiarne un pezzo esatto (`edit_file`), creare cartelle (`make_dir`) e
+spostare o rinominare file e cartelle (`move_file`); con «Accesso
+completo» anche mandarli nel cestino (`delete_file`),
 solo dentro le cartelle e i file allegati alla conversazione e con le
 stesse esclusioni della lettura (`file_tools`): nascosti, dipendenze,
 `.gitignore`, credenziali, collegamenti. Un file allegato da solo si può
@@ -67,26 +67,27 @@ WRITE_NOTE = (
     "before changing it. For a small change use edit_file with an exact piece of the "
     "current text; use write_file only for new files or to rewrite a whole short file. "
     "The user sees and approves every change: if a change is rejected, do not try the "
-    "same change again. You cannot move, rename or delete files and you cannot run "
-    "commands. For a new spreadsheet (.xlsx or .ods) use write_spreadsheet; to add rows to an "
+    "same change again. You can move or rename files and folders with move_file, only as the "
+    "user asked. You cannot delete files and you cannot run commands. For a new spreadsheet (.xlsx or .ods) use write_spreadsheet; to add rows to an "
     "existing .xlsx or correct its cells use edit_spreadsheet. For a .pdf, .docx "
     "or .odt document use write_document. You cannot create other binary files (images, "
     "archives, presentations). Never claim a change that a tool did not confirm."
 )
 
-# con il livello «full»: anche spostare e cestinare. Sui comandi la nota la
+# con il livello «full»: anche cestinare. Sui comandi la nota la
 # completa il motore: COMMAND_NOTE (command_tools) se c'è una cartella
 # condivisa, altrimenti NO_COMMANDS_NOTE
 NO_COMMANDS_NOTE = "You cannot run commands."
 # in un'attività programmata nessuno conferma
 _APPROVED = ("The user sees and approves every change: if a change is rejected, do not try the "
              "same change again. ")
-TASK_WRITE_NOTE = WRITE_NOTE.replace(_APPROVED, "").replace("shared in this conversation",
-                                                            "of this task")
-TASK_MOVE_NOTE = TASK_WRITE_NOTE.replace(
-    "You cannot move, rename or delete files and you cannot run commands.",
+TASK_MOVE_NOTE = (WRITE_NOTE.replace(_APPROVED, "").replace("shared in this conversation", "of this task")
+                  .replace("only as the user asked", "only as the task asks"))
+# lì spostare è un permesso a parte, spento all'inizio
+TASK_WRITE_NOTE = TASK_MOVE_NOTE.replace(
     "You can move or rename files and folders with move_file, only as the task asks. You cannot delete "
-    "files and you cannot run commands.")
+    "files and you cannot run commands.",
+    "You cannot move, rename or delete files and you cannot run commands.")
 FULL_NOTE = (
     "You can create and change text files in the folders and files shared in this "
     "conversation with write_file, edit_file and make_dir, move or rename files and "
@@ -972,8 +973,9 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
     """I tool di scrittura sulle voci condivise; nessuno se non c'è nulla.
 
     `approve` decide ogni modifica (None = approvate tutte: solo prototipo e
-    test). `journal` raccoglie le copie per l'annullamento. Con `full`
-    (livello «Accesso completo») anche `move_file` e `delete_file`; `trash`
+    test). `journal` raccoglie le copie per l'annullamento. `move_file` c'è
+    sempre in chat, in un'attività solo con il suo permesso. Con `full`
+    (livello «Accesso completo») anche `delete_file`; `trash`
     manda nel cestino (predefinito: `move_to_trash`; i test ne passano uno
     finto, per non riempire il cestino vero). `attachments`
     (`Mailbox.fetch_file`, con ✉ acceso) aggiunge `save_mail_attachment`.
@@ -1992,12 +1994,14 @@ def make_write_tools(shared: list[Shared], approve: Callable[[Change], bool] | N
                     "answer.")},
             }},
             read_only=False))
-    if full or (task is not None and "move" in task.allow):
+    if full or task is None or "move" in task.allow:
         result += [
             Tool("move_file",
                  f"Move or rename a file or folder inside the shared folders ({names}). The "
                  "destination must not exist (nothing is overwritten); missing folders are "
-                 "created. The user approves every move.",
+                 "created. A folder moves with everything inside: one call is enough. A spreadsheet "
+                 "that lists the old paths is not updated: after moving, tell the user or, if "
+                 "asked, correct it. The user approves every move.",
                  move_file,
                  {"type": "object", "required": ["source", "destination"], "properties": {
                      "source": path_prop,
